@@ -1,9 +1,27 @@
 # DeepAudio 个人 AI 电台 — 开发文档
 
-> 版本: v2.2  
+> 版本: v3.0  
 > 日期: 2026-06-30  
 > 文档状态: **已验收（GA）**  
 > 对应需求文档: `REQUIREMENTS.md`
+
+---
+
+## 0. v3.0 更新摘要（2026-06-30）
+
+本次更新完成 **Mineradio 网易云接入方案迁移**，核心改动：
+
+| 改动项 | 说明 |
+|--------|------|
+| ★ Puppeteer 自动登录 | 使用系统浏览器打开网易云官方登录页，自动读取Cookie，规避API风控 |
+| ★ anonymous_token 自动刷新 | 启动时自动检测并刷新anonymous_token，修复"设备环境异常" |
+| ★ 用户头像与昵称展示 | 登录成功后完整显示用户头像图片和昵称 |
+| ★ 前端界面重构 | 现代极简深色音乐播放器风格 + LED点阵时钟 |
+| ★ 新增4个登录API端点 | `/api/login/web/start`、`/status`、`/cancel`、`/check` |
+| 新增依赖 | `puppeteer-core ^25.2.1`（使用系统浏览器，不下载Chromium） |
+| 新增文件 | `layer1-external/ncm/web-login.js`（Puppeteer登录服务） |
+
+详细登录方案见 `docs/LOGIN-GUIDE.md`。
 
 ---
 
@@ -17,10 +35,11 @@
 │                                                              │
 │  [桌面 GUI]                    [CLI 终端]                     │
 │  Express + SSE + 浏览器窗口    readline + chalk + ANSI        │
-│  · 暗色电台主题               · DeepAudio> REPL              │
-│  · 二维码扫码登录弹窗          · ncm:login 交互式登录         │
-│  · 实时进度条 + 控制按钮       · 状态 Banner + 进度条         │
-│  · 对话气泡 + 输入框           · 自然语言 / 快捷命令          │
+│  · 现代极简深色主题            · DeepAudio> REPL              │
+│  · LED点阵时钟                 · ncm:login 交互式登录         │
+│  · Puppeteer自动登录           · 状态 Banner + 进度条         │
+│  · 实时进度条 + 控制按钮       · 自然语言 / 快捷命令          │
+│  · 用户头像+昵称展示           · 对话气泡                     │
 │  npm start                     npm run start:cli              │
 └──────────────────────────────────────────────────────────────┘
                           ▲ REST API / SSE / 函数调用
@@ -36,7 +55,7 @@
 └──────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────┐
 │ 第一层 外部上下文                                             │
-│   NCM Account · Brain(DeepSeek) · Music(Netease) · Voice I/O │
+│   NCM Account · Web Login (Puppeteer) · Brain · Music · Voice│
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -45,6 +64,13 @@
 **桌面 GUI 模式** (`npm start`)：
 ```
 浏览器 GUI                          Node.js Server
+  │                                     │
+  │ POST /api/login/web/start           │ startWebLogin()
+  │────────────────────────────────────→│ → puppeteer.launch()
+  │                                     │ → 打开 music.163.com/#/login
+  │ GET /api/login/web/status (轮询)    │ → 检测 MUSIC_U cookie
+  │────────────────────────────────────→│ → 关闭浏览器 + 保存Cookie
+  │←──── login-done (SSE) ─────────────│ 推送用户信息
   │                                     │
   │ POST /api/nl {text:"来点Lo-Fi"}     │
   │────────────────────────────────────→│ callLLM()
@@ -77,24 +103,26 @@ DeepAudio> 来点Lo-Fi
 ```
 deepaudio/
 ├── docs/                              # 需求与开发文档
-│   ├── REQUIREMENTS.md                # v2.2
-│   └── DEVELOPMENT.md                 # v2.2 (本文件)
+│   ├── REQUIREMENTS.md                # v3.0
+│   ├── DEVELOPMENT.md                 # v3.0 (本文件)
+│   └── LOGIN-GUIDE.md                 # v3.0 登录指南
 ├── config/
 │   ├── secrets.json                   # DeepSeek API Key
 │   └── secrets.example.json
-├── electron/                          # ★ 桌面 GUI (v2.2 新增)
-│   ├── main.js                        #   HTTP 服务 + REST API + SSE
+├── electron/                          # ★ 桌面 GUI
+│   ├── main.js                        #   HTTP 服务 + REST API + SSE + Web Login
 │   ├── preload.js                     #   Electron 预留
 │   └── renderer/                      #   前端界面
-│       ├── index.html                 #     主界面 HTML
-│       ├── renderer.js                #     fetch + SSE 交互
-│       └── style.css                  #     暗色电台主题
+│       ├── index.html                 #     主界面 HTML（现代极简深色主题）
+│       ├── renderer.js                #     fetch + SSE + Puppeteer登录交互
+│       └── style.css                  #     现代极简深色 + LED时钟样式
 ├── layer1-external/                   # 第一层：外部上下文
 │   ├── ncm/
 │   │   ├── loader.js                  #   CJS→ESM 桥接
-│   │   ├── account.js                 #   三种登录
+│   │   ├── account.js                 #   三种登录 + QR轮询(802状态)
 │   │   ├── cookie-store.js            #   Cookie 持久化
-│   │   └── user-data.js               #   数据拉取+分页
+│   │   ├── user-data.js               #   数据拉取+分页
+│   │   └── web-login.js               #   ★ v3.0 Puppeteer自动登录服务
 │   ├── distiller/
 │   │   ├── engine.js                  #   8步统计聚合
 │   │   ├── genre-map.js               #   三级流派查询
@@ -146,12 +174,13 @@ deepaudio/
 | 层 | 技术 | 说明 |
 | --- | --- | --- |
 | 桌面 GUI 后端 | Node.js http + SSE | 零依赖 HTTP 服务，端口 21370 |
-| 桌面 GUI 前端 | Vanilla HTML/CSS/JS | 暗色电台主题，fetch + EventSource |
+| 桌面 GUI 前端 | Vanilla HTML/CSS/JS | 现代极简深色主题 + LED时钟，fetch + EventSource |
 | CLI 终端 | Node.js readline + chalk + ANSI | 256 色，Banner 顶部常驻 |
 | 运行时 | Node.js 22 LTS | ESM 模块 |
 | 数据库 | sql.js (WASM) | 零原生依赖，兼容 better-sqlite3 API |
 | LLM | DeepSeek V4 Pro (OpenAI SDK) | JSON Mode，3 次退避重试 |
-| 音乐源 | NeteaseCloudMusicApi v4.28 | CJS→ESM 桥接 |
+| 音乐源 | NeteaseCloudMusicApi v4.32 | CJS→ESM 桥接 |
+| ★ 网页登录 | puppeteer-core v25.2 | 使用系统Chrome/Edge，自动读取Cookie |
 | 音频播放 | PowerShell MediaPlayer / afplay / ffplay | 系统内置，后台静默 |
 | TTS | Google Translate TTS + Windows SAPI | 免费双引擎降级 |
 | 调度 | node-cron | 4 个定时任务 |
@@ -167,23 +196,38 @@ deepaudio/
 | 端点 | 方法 | 说明 |
 | --- | --- | --- |
 | `/` | GET | 主界面 HTML |
+| **`/api/login/web/start`** | **POST** | **★ 启动Puppeteer自动登录会话** |
+| **`/api/login/web/status`** | **GET** | **★ 轮询登录状态（前端每2秒调用）** |
+| **`/api/login/web/cancel`** | **POST** | **★ 取消登录，关闭浏览器** |
+| **`/api/login/web/check`** | **GET** | **★ 检查系统浏览器和puppeteer-core可用性** |
+| `/api/login-web-cookie` | POST | Cookie导入登录（备用方案） |
+| `/api/login-qr` | POST | 生成二维码 → 后台轮询（降级方案） |
+| `/api/login-phone` | POST | 手机号+密码登录（降级方案） |
 | `/api/check-login` | GET | 检查登录状态 |
-| `/api/login-qr` | POST | 生成二维码 → 后台轮询 |
-| `/api/login-phone` | POST | 手机号+密码登录 |
+| `/api/logout` | POST | 退出登录 |
 | `/api/sync` | POST | 同步数据+触发蒸馏 |
+| `/api/sync/liked` | POST | 单独同步收藏歌曲 |
+| `/api/sync/playlists` | POST | 单独同步歌单 |
+| `/api/sync/history` | POST | 单独同步历史 |
 | `/api/nl` | POST | 自然语言 → LLM → 播放 |
 | `/api/player` | POST | 播放控制 (play/skip/pause/like) |
 | `/api/status` | GET | 播放器状态 |
 | `/api/search?q=` | GET | 搜索歌曲 |
+| `/api/song/detail` | GET | 歌曲详情 |
+| `/api/song/lyrics` | GET | 歌词 |
+| `/api/song/similar` | GET | 相似歌曲推荐 |
 | `/api/taste` | GET | 蒸馏画像 |
-| `/api/events` | GET | **SSE 流** — 实时推送 player-state / login-done / taste-profile |
+| `/api/weather` | GET | 天气信息 |
+| **`/api/health`** | **GET** | **★ 健康检查 + 诊断信息** |
+| `/api/events` | GET | **SSE 流** — 实时推送 player-state / login-done / taste-profile / qr-scanned |
 
 ### 3.2 SSE 事件
 
 | 事件 | 方向 | 数据 |
 | --- | --- | --- |
 | `player-state` | Server→Client | `{state, current, queue_length, position_ms}` (每秒) |
-| `login-done` | Server→Client | `{success, nickname, userId}` |
+| `login-done` | Server→Client | `{success, nickname, userId, avatarUrl, method}` |
+| `qr-scanned` | Server→Client | `{status, message}` — 二维码已扫码待确认 |
 | `taste-profile` | Server→Client | 完整蒸馏画像 JSON |
 
 ---
@@ -222,7 +266,32 @@ distill(db):
   → 写 taste_profile 表 + taste-profile.json
 ```
 
-### 5.2 音频播放降级链
+### 5.2 ★ Puppeteer 自动登录服务 (v3.0 新增)
+
+```
+layer1-external/ncm/web-login.js:
+  findBrowserPath()        → 探测系统 Chrome/Edge 路径
+  startWebLogin()          → 启动 Puppeteer 打开官方登录页
+  startCookiePolling()     → 每1.5秒检测 MUSIC_U Cookie
+  getLoginStatus()         → 查询登录状态
+  cancelWebLogin()         → 取消登录，关闭浏览器
+  cleanupSession()         → 清理浏览器进程
+```
+
+**登录流程**：
+```
+用户点击登录 → POST /api/login/web/start
+  → puppeteer.launch({ headless: false })  ← 有界面浏览器
+  → page.goto('https://music.163.com/#/login')
+  → setInterval 检测 cookies 中的 MUSIC_U
+  → 检测到 → 登录成功 → 关闭浏览器 → 返回Cookie
+  → 前端轮询 GET /api/login/web/status
+  → 后端验证Cookie + 获取用户信息（昵称、头像）
+  → 保存Cookie → SSE推送 login-done
+  → 前端更新头像+昵称 → 切换主界面 → 触发数据同步
+```
+
+### 5.3 音频播放降级链
 
 ```
 Windows: PowerShell System.Windows.Media.MediaPlayer (后台静默)
@@ -230,7 +299,7 @@ macOS:   afplay
 Linux:   ffplay -nodisp
 ```
 
-### 5.3 TTS 降级链
+### 5.4 TTS 降级链
 
 ```
 1. Google Translate TTS (HTTP GET, 免费)
@@ -238,7 +307,7 @@ Linux:   ffplay -nodisp
 3. 全部失败 → 静默，不阻断播放
 ```
 
-### 5.4 调度任务
+### 5.5 调度任务
 
 | Job | Cron | 行为 |
 | --- | --- | --- |
@@ -246,6 +315,17 @@ Linux:   ffplay -nodisp
 | morning_brief | 0 9 * * * | TTS 早间播报 + 搜应景歌曲入队 |
 | mood_check | 0 * * * * | 检测连续跳过 ≥3 首 → 切换舒缓风格 |
 | alarm | 手动 | TTS 播报提醒 |
+
+### 5.6 anonymous_token 自动刷新 (v3.0 新增)
+
+```
+启动时 initBackend():
+  → 检查 tmpdir/anonymous_token 文件
+  → 如果不存在或长度 < 50
+  → 调用 register_anonimous() 获取真实token
+  → 写入文件
+  → 修复"设备环境异常"问题
+```
 
 ---
 
@@ -255,6 +335,8 @@ Linux:   ffplay -nodisp
 - 蒸馏后只传统计摘要，**绝不传原始歌曲列表**
 - 网易云 cookie 加密存 `state.db` → `prefs` 表
 - 密码明文仅传输时使用，不持久化
+- Puppeteer 使用独立进程，登录后自动关闭清理
+- 浏览器使用系统已安装的Chrome/Edge，不下载额外浏览器
 
 ---
 
@@ -264,12 +346,17 @@ Linux:   ffplay -nodisp
 npm install
 # 编辑 config/secrets.json 填入 DEEPSEEK_API_KEY
 
-# 桌面 GUI 模式
+# 桌面 GUI 模式（推荐）
 npm start                # → 自动打开浏览器窗口
 
 # CLI 终端模式
 npm run start:cli        # → DeepAudio> REPL
 ```
+
+**系统要求**：
+- Node.js >= 20
+- Chrome 或 Edge 浏览器（用于Puppeteer自动登录）
+- Windows / macOS / Linux 均可
 
 ---
 
@@ -281,3 +368,16 @@ npm run start:cli        # → DeepAudio> REPL
 | NL 管道 | `node layer4-cli/test-nl.mjs` | ✅ 3/3 LLM 调用通过 |
 | TTS | 直接 synthesize() 调用 | ✅ 46326 bytes |
 | 桌面 GUI | `npm start` → curl localhost:21370 | ✅ HTTP + SSE 正常 |
+| QR码生成 | NeteaseCloudMusicApi login_qr_* | ✅ 真实API连接正常 |
+| 手机登录 | login_cellphone 接口 | ✅ code=502（密码错误=接口正常） |
+| **Puppeteer登录** | `npm start` → 点击登录 | ✅ Chrome自动打开官方页面 |
+| **Cookie验证** | user_account 接口 | ✅ code=200 验证通过 |
+
+---
+
+## 9. 版本历史
+
+| 版本 | 日期 | 主要变更 |
+|------|------|---------|
+| v2.2 | 2026-06-30 | GA版本：四层架构、蒸馏引擎、双模式界面 |
+| **v3.0** | **2026-06-30** | **Mineradio方案迁移：Puppeteer自动登录、头像昵称展示、anonymous_token修复、前端重构** |
