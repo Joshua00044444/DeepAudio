@@ -1,0 +1,468 @@
+/**
+ * 品味蒸馏引擎 — 核心模块
+ *
+ * 从 ncm_songs 和 plays 表中统计聚合，生成结构化口味画像。
+ * 蒸馏结果仅传统计摘要给 DeepSeek，不传原始歌曲列表（隐私保护）。
+ *
+ * 对应需求：NCM-005, NCM-006, NCM-007
+ * 对应开发文档：§5
+ */
+
+import logger from '../../layer2-local-brain/logger.js';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { getArtistsGenresBatch } from './genre-map.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const OUTPUT_PATH = join(__dirname, 'taste-profile.json');
+
+// ---------------------------------------------------------------------------
+// Types (JSDoc)
+// ---------------------------------------------------------------------------
+
+/**
+ * @typedef {Object} TasteProfile
+ * @property {number} total_songs
+ * @property {Object<string, number>} genre_distribution
+ * @property {Array<{name: string, count: number, genres: string[]}>} top_artists
+ * @property {Object<string, string[]>} hourly_preference
+ * @property {Array<{mood: string, artists: string[], weight: number}>} mood_clusters
+ * @property {number} skip_rate
+ * @property {number} novelty_preference
+ */
+
+// ---------------------------------------------------------------------------
+// Default profile
+// ---------------------------------------------------------------------------
+
+function emptyProfile() {
+  return {
+    total_songs: 0,
+    genre_distribution: {},
+    top_artists: [],
+    hourly_preference: {},
+    mood_clusters: [],
+    skip_rate: 0,
+    novelty_preference: 0.5,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Mood tag mapping (genre → mood tags)
+// ---------------------------------------------------------------------------
+
+/**
+ * 流派 → 心情标签映射
+ */
+const GENRE_MOOD_MAP = {
+  '流行': ['pop vibe', 'upbeat'],
+  '摇滚': ['energetic', 'power'],
+  '民谣': ['acoustic', 'calm', 'nostalgic'],
+  '说唱': ['energetic', 'street', 'power'],
+  'R&B': ['chill', 'smooth', 'romantic'],
+  '电子': ['electronic', 'focus', 'energetic'],
+  '爵士': ['chill', 'sophisticated', 'night'],
+  '古典': ['focus', 'calm', 'sophisticated'],
+  '金属': ['energetic', 'power', 'intense'],
+  '朋克': ['energetic', 'rebellious'],
+  '蓝调': ['smooth', 'night', 'nostalgic'],
+  '放克': ['groovy', 'upbeat', 'energetic'],
+  '灵魂': ['smooth', 'romantic', 'nostalgic'],
+  '舞曲': ['energetic', 'upbeat', 'party'],
+  '独立': ['indie', 'chill', 'alternative'],
+  '古风': ['nostalgic', 'elegant', 'calm'],
+  '中国风': ['nostalgic', 'elegant', 'calm'],
+  '世界音乐': ['exotic', 'calm', 'world'],
+  '雷鬼': ['chill', 'laid-back', 'beach'],
+  '新世纪': ['calm', 'focus', 'spiritual'],
+  '轻音乐': ['calm', 'focus', 'relaxing'],
+  'OST': ['cinematic', 'emotional', 'epic'],
+  '纯音乐': ['focus', 'calm', 'relaxing'],
+  'Lo-Fi': ['chill', 'focus', 'lofi'],
+  'J-Pop': ['upbeat', 'energetic', 'japanese'],
+  'J-Rock': ['energetic', 'japanese', 'power'],
+  'K-Pop': ['upbeat', 'energetic', 'dance'],
+  '后摇': ['atmospheric', 'emotional', 'focus'],
+  '梦泡': ['dreamy', 'chill', 'ethereal'],
+  'Shoegaze': ['dreamy', 'noisy', 'ethereal'],
+  '氛围': ['ambient', 'calm', 'focus'],
+  '迷幻': ['psychedelic', 'trippy', 'experimental'],
+  'Trip-Hop': ['chill', 'dark', 'atmospheric'],
+  'Synthwave': ['retro', 'energetic', 'focus'],
+  'House': ['upbeat', 'dance', 'groovy'],
+  'Trance': ['energetic', 'trance', 'uplifting'],
+  'Techno': ['dark', 'focus', 'industrial'],
+  'Drum&Bass': ['energetic', 'intense', 'fast'],
+  '粤语': ['nostalgic', 'cantonese', 'classic'],
+  '数学摇滚': ['complex', 'energetic', 'math'],
+};
+
+/**
+ * 时段 → 默认心情标签
+ */
+const HOUR_MOOD_DEFAULT = {
+  '0': ['night', 'chill'],
+  '1': ['night', 'chill'],
+  '2': ['night', 'dark'],
+  '3': ['night', 'ambient'],
+  '4': ['night', 'ambient'],
+  '5': ['dawn', 'calm'],
+  '6': ['morning', 'fresh'],
+  '7': ['morning', 'energetic'],
+  '8': ['morning', 'upbeat'],
+  '9': ['focus', 'productive'],
+  '10': ['focus'],
+  '11': ['focus'],
+  '12': ['break', 'relaxing'],
+  '13': ['focus', 'relaxing'],
+  '14': ['focus'],
+  '15': ['focus'],
+  '16': ['focus', 'upbeat'],
+  '17': ['evening', 'upbeat'],
+  '18': ['evening', 'relaxing'],
+  '19': ['evening', 'chill'],
+  '20': ['night', 'chill'],
+  '21': ['night', 'chill'],
+  '22': ['night', 'lofi'],
+  '23': ['night', 'lofi'],
+};
+
+// ---------------------------------------------------------------------------
+// Main distill function
+// ---------------------------------------------------------------------------
+
+/**
+ * 执行品味蒸馏
+ *
+ * @param {Object} db - DBWrapper 实例
+ * @returns {Promise<TasteProfile>}
+ */
+export async function distill(db) {
+  const startTime = Date.now();
+  logger.info('distill: ============ starting taste distillation ============');
+
+  const profile = emptyProfile();
+
+  try {
+    // Step 0: 获取歌曲总数
+    const countRow = db.prepare('SELECT COUNT(*) as cnt FROM ncm_songs').get();
+    profile.total_songs = countRow?.cnt || 0;
+
+    if (profile.total_songs === 0) {
+      logger.warn('distill: no songs in ncm_songs — returning empty profile');
+      saveProfile(profile, db);
+      return profile;
+    }
+
+    logger.info(`distill: processing ${profile.total_songs} songs...`);
+
+    // Step 1: 按艺人聚合
+    const artistRows = db.prepare(`
+      SELECT artist, COUNT(*) as cnt
+      FROM ncm_songs
+      WHERE artist IS NOT NULL AND artist != ''
+      GROUP BY artist
+      ORDER BY cnt DESC
+    `).all();
+
+    const artists = artistRows.map(r => r.artist);
+    const artistCounts = {};
+    for (const r of artistRows) {
+      artistCounts[r.artist] = r.cnt;
+    }
+
+    logger.info(`distill: ${artists.length} unique artists — resolving genres...`);
+
+    // Step 2: 流派映射（批量并发）
+    const genreMap = await getArtistsGenresBatch(artists);
+
+    // Step 3: 计算 genre_distribution
+    const genreTotal = {};  // 加权计数
+    let totalWeighted = 0;
+
+    for (const r of artistRows) {
+      const genres = genreMap.get(r.artist);
+      const genreList = (genres && genres.genres.length > 0) ? genres.genres : ['其他'];
+      const weight = r.cnt;  // 按歌曲数加权
+
+      for (const g of genreList) {
+        genreTotal[g] = (genreTotal[g] || 0) + weight / genreList.length;
+        totalWeighted += weight / genreList.length;
+      }
+    }
+
+    // 归一化
+    for (const g of Object.keys(genreTotal)) {
+      genreTotal[g] = totalWeighted > 0
+        ? Math.round((genreTotal[g] / totalWeighted) * 1000) / 1000
+        : 0;
+    }
+    profile.genre_distribution = genreTotal;
+
+    // Step 4: top_artists (top 50)
+    profile.top_artists = artistRows.slice(0, 50).map(r => ({
+      name: r.artist,
+      count: r.cnt,
+      genres: genreMap.get(r.artist)?.genres || ['其他'],
+    }));
+
+    // Step 5: hourly_preference (从 plays 表按小时聚合)
+    try {
+      const hourlyRows = db.prepare(`
+        SELECT
+          CAST(strftime('%H', started_at / 1000, 'unixepoch') AS INTEGER) as hour,
+          artist,
+          COUNT(*) as plays
+        FROM plays
+        WHERE artist IS NOT NULL AND artist != ''
+        GROUP BY hour, artist
+        ORDER BY hour, plays DESC
+      `).all();
+
+      const hourlyMap = {};
+      for (const r of hourlyRows) {
+        const h = String(r.hour);
+        if (!hourlyMap[h]) hourlyMap[h] = new Map();
+        hourlyMap[h].set(r.artist, (hourlyMap[h].get(r.artist) || 0) + r.plays);
+      }
+
+      // 每个时段取 top 2 艺人，推导 mood
+      profile.hourly_preference = {};
+      for (const [hour, artistPlays] of Object.entries(hourlyMap)) {
+        const topArtists = [...artistPlays.entries()]
+          .sort(([, a], [, b]) => b - a)
+          .slice(0, 3);
+
+        const moods = new Set();
+        // 加入时段默认 mood
+        if (HOUR_MOOD_DEFAULT[hour]) {
+          HOUR_MOOD_DEFAULT[hour].forEach(m => moods.add(m));
+        }
+        // 从 top 艺人流派推导 mood
+        for (const [artist] of topArtists) {
+          const gi = genreMap.get(artist);
+          if (gi && gi.genres) {
+            for (const g of gi.genres) {
+              const moodTags = GENRE_MOOD_MAP[g];
+              if (moodTags) moodTags.forEach(m => moods.add(m));
+            }
+          }
+        }
+
+        profile.hourly_preference[hour] = [...moods].slice(0, 5);
+      }
+    } catch (e) {
+      logger.warn('distill: hourly_preference skipped (no plays data)', { error: e.message });
+    }
+
+    // Step 6: mood_clusters (基于 genre + hourly 聚类)
+    profile.mood_clusters = buildMoodClusters(artistRows, genreMap, profile.hourly_preference);
+
+    // Step 7: skip_rate
+    try {
+      const skipRow = db.prepare(`
+        SELECT
+          COUNT(*) as total,
+          SUM(CASE WHEN skip_reason = 'manual' THEN 1 ELSE 0 END) as manual_skips
+        FROM plays
+      `).get();
+
+      if (skipRow && skipRow.total > 0) {
+        profile.skip_rate = Math.round((skipRow.manual_skips / skipRow.total) * 1000) / 1000;
+      }
+    } catch (e) {
+      logger.warn('distill: skip_rate skipped (no plays data)', { error: e.message });
+    }
+
+    // Step 8: novelty_preference (history 中不在 liked/playlist 中的歌曲占比)
+    try {
+      const historyRow = db.prepare(`
+        SELECT
+          (SELECT COUNT(*) FROM ncm_songs WHERE source = 'history') as history_total,
+          (SELECT COUNT(*) FROM ncm_songs WHERE source = 'history' AND song_id NOT IN (
+            SELECT song_id FROM ncm_songs WHERE source = 'liked' OR source LIKE 'playlist:%'
+          )) as novel
+      `).get();
+
+      if (historyRow && historyRow.history_total > 0) {
+        profile.novelty_preference = Math.round((historyRow.novel / historyRow.history_total) * 1000) / 1000;
+      }
+    } catch (e) {
+      logger.warn('distill: novelty_preference skipped', { error: e.message });
+    }
+
+    // 持久化
+    saveProfile(profile, db);
+
+    const elapsed = Date.now() - startTime;
+    logger.info(`distill: completed in ${elapsed}ms`);
+    logger.info(`  songs: ${profile.total_songs} | genres: ${Object.keys(profile.genre_distribution).length} | artists: ${profile.top_artists.length}`);
+
+  } catch (e) {
+    logger.error('distill: failed', { error: e.message, stack: e.stack });
+  }
+
+  return profile;
+}
+
+// ---------------------------------------------------------------------------
+// Mood clustering
+// ---------------------------------------------------------------------------
+
+/**
+ * 构建情感聚类
+ */
+function buildMoodClusters(artistRows, genreMap, hourlyPreference) {
+  // 聚合每个 mood 下的艺人
+  const moodArtists = {};
+  const moodWeights = {};
+
+  for (const r of artistRows) {
+    const gi = genreMap.get(r.artist);
+    if (!gi || !gi.genres) continue;
+
+    for (const genre of gi.genres) {
+      const moodTags = GENRE_MOOD_MAP[genre];
+      if (!moodTags) continue;
+
+      for (const mood of moodTags) {
+        if (!moodArtists[mood]) {
+          moodArtists[mood] = [];
+          moodWeights[mood] = 0;
+        }
+        moodArtists[mood].push(r.artist);
+        moodWeights[mood] += r.cnt;
+      }
+    }
+  }
+
+  // 去重艺人和归一化权重
+  const totalWeight = Object.values(moodWeights).reduce((s, w) => s + w, 0);
+
+  const clusters = Object.entries(moodArtists)
+    .map(([mood, artists]) => ({
+      mood,
+      artists: [...new Set(artists)].slice(0, 15),
+      weight: totalWeight > 0
+        ? Math.round((moodWeights[mood] / totalWeight) * 1000) / 1000
+        : 0,
+    }))
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, 12);
+
+  return clusters;
+}
+
+// ---------------------------------------------------------------------------
+// Persistence
+// ---------------------------------------------------------------------------
+
+/**
+ * 保存蒸馏画像到文件 + DB
+ */
+function saveProfile(profile, db) {
+  // 写 JSON 文件
+  try {
+    writeFileSync(OUTPUT_PATH, JSON.stringify(profile, null, 2), 'utf-8');
+    logger.debug('saveProfile: written to taste-profile.json');
+  } catch (e) {
+    logger.error('saveProfile: file write failed', { error: e.message });
+  }
+
+  // 写 taste_profile 表
+  if (db) {
+    try {
+      db.prepare(
+        `INSERT OR REPLACE INTO taste_profile
+         (id, genre_distribution, top_artists, hourly_preference, mood_clusters, total_songs, updated_at)
+         VALUES (1, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        JSON.stringify(profile.genre_distribution),
+        JSON.stringify(profile.top_artists),
+        JSON.stringify(profile.hourly_preference),
+        JSON.stringify(profile.mood_clusters),
+        profile.total_songs,
+        Date.now()
+      );
+      logger.debug('saveProfile: written to taste_profile table');
+    } catch (e) {
+      logger.error('saveProfile: DB write failed', { error: e.message });
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Read / incremental
+// ---------------------------------------------------------------------------
+
+/**
+ * 获取当前蒸馏画像（优先从文件读取）
+ * @returns {TasteProfile}
+ */
+export function getTasteProfile() {
+  if (existsSync(OUTPUT_PATH)) {
+    try {
+      const raw = readFileSync(OUTPUT_PATH, 'utf-8');
+      return JSON.parse(raw);
+    } catch (e) {
+      logger.error('getTasteProfile: parse failed', { error: e.message });
+    }
+  }
+  return emptyProfile();
+}
+
+/**
+ * 增量更新（当前为全量重算，P1 优化为增量）
+ * @param {Object} db
+ * @returns {Promise<TasteProfile>}
+ */
+export async function incrementalUpdate(db) {
+  logger.info('incrementalUpdate: running full distill (incremental not yet implemented)');
+  return distill(db);
+}
+
+// ---------------------------------------------------------------------------
+// LLM context text
+// ---------------------------------------------------------------------------
+
+/**
+ * 将蒸馏画像格式化为 LLM Context 摘要文本
+ * 隐私保护：仅传统计摘要，不含原始歌曲列表
+ *
+ * @param {TasteProfile} profile
+ * @returns {string}
+ */
+export function profileToContextText(profile) {
+  const topArtists = (profile.top_artists || [])
+    .slice(0, 10)
+    .map(a => `${a.name}(x${a.count})`)
+    .join(' | ');
+
+  const genres = Object.entries(profile.genre_distribution || {})
+    .sort(([, a], [, b]) => b - a)
+    .slice(0, 8)
+    .map(([g, p]) => `${g} ${(p * 100).toFixed(0)}%`)
+    .join(' | ');
+
+  const hourly = Object.entries(profile.hourly_preference || {})
+    .slice(0, 5)
+    .map(([h, moods]) => `${h}:00 ${moods.slice(0, 3).join('/')}`)
+    .join(' | ');
+
+  const topMoods = (profile.mood_clusters || [])
+    .slice(0, 4)
+    .map(m => `${m.mood}(${(m.weight * 100).toFixed(0)}%)`)
+    .join(' | ');
+
+  return [
+    '=== 用户音乐画像（基于网易云蒸馏数据） ===',
+    `- 收藏歌曲：${(profile.total_songs || 0).toLocaleString()} 首`,
+    genres ? `- 流派偏好：${genres}` : '- 流派偏好：暂无数据',
+    topArtists ? `- Top 艺人：${topArtists}` : '- Top 艺人：暂无数据',
+    hourly ? `- 时段偏好：${hourly}` : '',
+    topMoods ? `- 情感聚类：${topMoods}` : '',
+    `- 跳过率：${((profile.skip_rate || 0) * 100).toFixed(0)}%`,
+    `- 新歌偏好：${((profile.novelty_preference || 0) * 100).toFixed(0)}%`,
+  ].filter(Boolean).join('\n');
+}

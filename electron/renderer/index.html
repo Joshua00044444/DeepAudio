@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DeepAudio</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Login Overlay -->
+<div id="login-overlay">
+  <div class="login-modal">
+    <div class="login-header">
+      <div class="login-avatar">♪</div>
+      <h1 class="login-title">DeepAudio</h1>
+    </div>
+    
+    <p class="login-subtitle">连接网易云音乐，开始个性化体验</p>
+    
+    <!-- 官方网页自动登录面板 -->
+    <div id="web-login-panel" class="panel-content">
+      <div class="web-login-intro">
+        <p class="web-login-title">🎵 网易云音乐登录</p>
+        <p class="web-login-desc">点击下方按钮打开网易云音乐官方登录页<br>扫码或输入账号密码登录<br><strong>登录成功后自动同步</strong>，无需手动操作</p>
+      </div>
+      
+      <button id="btn-open-web-login" class="primary-btn">🔐 打开网易云音乐登录</button>
+      <p id="web-login-status" class="status-text"></p>
+      <div id="web-login-progress" class="login-progress hidden">
+        <div class="progress-spinner"></div>
+        <span id="web-login-progress-text">等待登录...</span>
+      </div>
+      <p class="login-tip">💡 浏览器窗口会自动打开，登录后自动关闭</p>
+      <button id="btn-cancel-web-login" class="skip-btn hidden">取消登录</button>
+    </div>
+    
+    <button id="btn-skip-login" class="skip-btn">跳过，直接使用</button>
+  </div>
+</div>
+
+<!-- Main Application -->
+<div id="app" class="hidden">
+  
+  <!-- Top Navigation -->
+  <nav class="top-nav">
+    <div class="nav-left">
+      <div class="user-avatar" id="user-avatar">?</div>
+      <span class="user-name" id="user-info">未登录</span>
+    </div>
+    <div class="nav-right">
+      <button id="btn-login" class="nav-btn">登录</button>
+      <button id="btn-sync" class="icon-btn" title="同步数据">↻</button>
+    </div>
+  </nav>
+
+  <!-- Main Content Area -->
+  <main class="main-content">
+    
+    <!-- Clock Section -->
+    <section class="clock-section">
+      <div class="led-clock" id="led-clock">
+        <span class="digit">0</span><span class="digit">0</span><span class="colon">:</span><span class="digit">0</span><span class="digit">0</span>
+      </div>
+      <div class="date-display" id="date-display"></div>
+    </section>
+
+    <!-- Now Playing Card -->
+    <section class="now-playing-card">
+      <div class="player-controls-row">
+        <button class="control-icon" id="btn-like" title="喜欢">♡</button>
+        <button class="control-icon" id="btn-prev" title="上一首">⏮</button>
+        <button class="play-button-large" id="btn-play" title="暂停/播放">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+        <button class="control-icon" id="btn-next" title="下一首">⏭</button>
+        <button class="control-icon" id="btn-dislike" title="不喜欢">✕</button>
+      </div>
+      
+      <div class="track-info-row">
+        <div class="track-details">
+          <div class="track-name" id="track-title">DeepAudio</div>
+          <div class="track-artist" id="track-artist">准备就绪</div>
+        </div>
+        <div class="track-time" id="progress-time">--:-- / --:--</div>
+      </div>
+      
+      <div class="progress-bar-wrapper">
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" id="progress-fill"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Chat Section -->
+    <section class="chat-section">
+      <div class="chat-header">
+        <span class="chat-title">DeepAudio</span>
+        <span class="chat-badge" id="queue-badge">0 TRACKS</span>
+      </div>
+      <div class="chat-messages" id="chat-messages"></div>
+    </section>
+
+    <!-- Input Section -->
+    <section class="input-section">
+      <div class="input-wrapper">
+        <input type="text" id="user-input" placeholder="Say something to the DJ..." class="message-input" autofocus>
+        <button id="btn-send" class="send-btn">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+        </button>
+      </div>
+      <div class="bottom-bar">
+        <span class="app-version">DEEPAUDIO v2.2</span>
+        <span class="connection-status">CONNECTED</span>
+      </div>
+    </section>
+
+  </main>
+
+</div>
+
+<script src="renderer.js"></script>
+</body>
+</html>

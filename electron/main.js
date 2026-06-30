@@ -1,0 +1,720 @@
+/**
+ * DeepAudio Desktop — 本地服务 + 浏览器窗口
+ *
+ * 启动后端服务 → 打开浏览器 → GUI 电台界面
+ * 无需 Electron 100MB 下载，即刻可用。
+ */
+
+import http from 'node:http';
+import { readFileSync, existsSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { exec } from 'node:child_process';
+import { platform } from 'node:os';
+import logger from '../layer2-local-brain/logger.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PORT = 21370;
+
+// ---------------------------------------------------------------------------
+// Backend Init
+// ---------------------------------------------------------------------------
+
+async function initBackend() {
+  logger.info('Desktop: initializing backend...');
+  
+  // ★ 修复"设备环境异常"：确保 anonymous_token 存在且有效
+  try {
+    const { existsSync, readFileSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { createRequire } = await import('node:module');
+    
+    const tokenPath = join(tmpdir(), 'anonymous_token');
+    let needRefresh = true;
+    
+    if (existsSync(tokenPath)) {
+      const content = readFileSync(tokenPath, 'utf-8');
+      if (content && content.length > 50) {
+        needRefresh = false;
+        logger.debug('Desktop: ✓ anonymous_token already exists');
+      }
+    }
+    
+    if (needRefresh) {
+      logger.info('Desktop: ⚠ anonymous_token missing/invalid, refreshing...');
+      const require = createRequire(import.meta.url);
+      const NCM = require('NeteaseCloudMusicApi');
+      
+      if (typeof NCM.register_anonimous === 'function') {
+        const result = await NCM.register_anonimous({});
+        const cookies = result?.cookie || [];
+        
+        for (const cookie of cookies) {
+          if (cookie.includes('MUSIC_A=')) {
+            const match = cookie.match(/MUSIC_A=([^;]+)/);
+            if (match && match[1].length > 50) {
+              writeFileSync(tokenPath, match[1], 'utf-8');
+              logger.info(`Desktop: ✓ anonymous_token refreshed (len=${match[1].length})`);
+              break;
+            }
+          }
+        }
+      }
+    }
+  } catch (tokenError) {
+    logger.warn(`Desktop: ⚠ Could not refresh anonymous_token: ${tokenError.message}`);
+    logger.warn('Desktop:   QR login may show "device environment abnormal"');
+  }
+  
+  const { initDB } = await import('../layer2-local-brain/state.js');
+  await initDB();
+  const { startScheduler } = await import('../layer2-local-brain/scheduler.js');
+  startScheduler();
+  logger.info('Desktop: backend ready');
+}
+
+// ---------------------------------------------------------------------------
+// HTTP Server
+// ---------------------------------------------------------------------------
+
+function serveFile(res, path, contentType) {
+  const fullPath = join(__dirname, 'renderer', path);
+  if (existsSync(fullPath)) {
+    res.writeHead(200, { 'Content-Type': contentType });
+    res.end(readFileSync(fullPath, 'utf-8'));
+  } else {
+    res.writeHead(404);
+    res.end('Not found');
+  }
+}
+
+function json(res, data, code = 200) {
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+  res.end(JSON.stringify(data));
+}
+
+async function handleAPI(req, res, body) {
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+  const path = url.pathname;
+
+  try {
+    // ═══════════════════════════════════════════════════════════
+    //  WEB LOGIN (Puppeteer 自动登录 — 核心方案)
+    //  使用系统浏览器打开网易云官方登录页，自动读取Cookie
+    //  对应 Mineradio: desktop/main.js → openNeteaseMusicLoginWindow()
+    // ═══════════════════════════════════════════════════════════
+
+    // 启动网页登录会话
+    if (path === '/api/login/web/start' && req.method === 'POST') {
+      try {
+        const { startWebLogin } = await import('../layer1-external/ncm/web-login.js');
+        logger.info('API: Starting web login session...');
+        
+        const { sessionId } = await startWebLogin();
+        
+        logger.info(`API: ✓ Web login session started — ${sessionId}`);
+        
+        return json(res, { 
+          success: true, 
+          sessionId,
+          message: '登录窗口已打开，请在浏览器中完成登录',
+        });
+        
+      } catch (startErr) {
+        logger.error('API: Web login start failed', { error: startErr.message });
+        return json(res, { 
+          success: false, 
+          error: startErr.message || '启动登录失败',
+        }, 500);
+      }
+    }
+
+    // 查询登录状态（前端轮询）
+    if (path === '/api/login/web/status') {
+      try {
+        const { getLoginStatus } = await import('../layer1-external/ncm/web-login.js');
+        const sessionId = url.searchParams.get('sessionId');
+        
+        if (!sessionId) {
+          return json(res, { success: false, error: '缺少 sessionId' }, 400);
+        }
+        
+        const status = getLoginStatus(sessionId);
+        
+        // 如果登录成功，保存Cookie并获取用户信息
+        if (status.status === 'success' && status.cookie) {
+          const { saveCookie } = await import('../layer1-external/ncm/cookie-store.js');
+          const { user_account } = await import('../layer1-external/ncm/loader.js');
+          
+          await saveCookie(status.cookie);
+          
+          // 验证Cookie并获取完整用户信息
+          let userInfo = status.userInfo || {};
+          try {
+            const accountRes = await user_account({ cookie: status.cookie });
+            if (accountRes?.body?.code === 200) {
+              const account = accountRes.body.account || {};
+              const profile = accountRes.body.profile || {};
+              userInfo = {
+                userId: String(account.id || profile.userId || ''),
+                nickname: profile.nickname || userInfo.nickname || '网易云用户',
+                avatarUrl: profile.avatarUrl || userInfo.avatarUrl || '',
+              };
+              logger.info(`API: ✓ Web login verified — ${userInfo.nickname} (UID:${userInfo.userId})`);
+            }
+          } catch (verifyErr) {
+            logger.warn('API: Cookie verification failed (non-critical)', { error: verifyErr.message });
+          }
+          
+          // 推送登录成功事件
+          broadcastSSE('login-done', {
+            success: true,
+            nickname: userInfo.nickname,
+            userId: userInfo.userId,
+            avatarUrl: userInfo.avatarUrl,
+            method: 'web',
+          });
+          
+          return json(res, {
+            success: true,
+            status: 'success',
+            ...userInfo,
+          });
+        }
+        
+        // 返回当前状态
+        return json(res, {
+          success: status.status === 'success',
+          status: status.status,
+          error: status.error,
+          elapsed: status.elapsed,
+        });
+        
+      } catch (statusErr) {
+        logger.error('API: Login status check failed', { error: statusErr.message });
+        return json(res, { success: false, error: statusErr.message }, 500);
+      }
+    }
+
+    // 取消登录
+    if (path === '/api/login/web/cancel' && req.method === 'POST') {
+      try {
+        const { cancelWebLogin } = await import('../layer1-external/ncm/web-login.js');
+        const sessionId = body.sessionId;
+        
+        if (sessionId) {
+          await cancelWebLogin(sessionId);
+        }
+        
+        return json(res, { success: true, message: '登录已取消' });
+      } catch (cancelErr) {
+        return json(res, { success: false, error: cancelErr.message }, 500);
+      }
+    }
+
+    // 检查系统浏览器是否可用
+    if (path === '/api/login/web/check') {
+      try {
+        const { existsSync } = await import('node:fs');
+        const { platform } = await import('node:os');
+        const os = platform();
+        
+        let browserPath = null;
+        let browserName = '';
+        
+        if (os === 'win32') {
+          const candidates = [
+            { path: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', name: 'Chrome' },
+            { path: 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe', name: 'Chrome' },
+            { path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', name: 'Edge' },
+            { path: 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe', name: 'Edge' },
+          ];
+          for (const c of candidates) {
+            if (existsSync(c.path)) { browserPath = c.path; browserName = c.name; break; }
+          }
+        }
+        
+        // 检查 puppeteer-core 是否安装
+        let puppeteerAvailable = false;
+        try {
+          await import('puppeteer-core');
+          puppeteerAvailable = true;
+        } catch (_) {}
+        
+        return json(res, {
+          available: !!(browserPath && puppeteerAvailable),
+          browser: browserName,
+          browserPath,
+          puppeteerCore: puppeteerAvailable,
+        });
+      } catch (checkErr) {
+        return json(res, { available: false, error: checkErr.message });
+      }
+    }
+
+    // --- 旧版 API 二维码登录（保留作为降级方案） ---
+    if (path === '/api/login-qr' && req.method === 'POST') {
+      try {
+        const { loginByQR } = await import('../layer1-external/ncm/account.js');
+        logger.info('API: Generating QR code...');
+        
+        const { qrKey, qrImgBase64, waitForScan } = await loginByQR();
+        
+        // 验证数据完整性
+        if (!qrImgBase64) {
+          throw new Error('二维码图片数据为空');
+        }
+        
+        logger.info(`API: QR generated successfully (key=${qrKey?.slice(0,8)}..., base64 length=${qrImgBase64.length})`);
+        
+        // ★ 注册全局回调：监听扫码中间状态（code=802）
+        globalThis._onQRScanned = (scanData) => {
+          logger.info(`API: QR scanned event received — ${scanData.message}`);
+          broadcastSSE('qr-scanned', scanData);
+        };
+        
+        // 启动轮询（不阻塞响应）
+        waitForScan()
+          .then(r => {
+            logger.info(`API: QR scan success — user: ${r.nickname}`);
+            
+            // 清理全局回调
+            delete globalThis._onQRScanned;
+            
+            broadcastSSE('login-done', { 
+              success: true, 
+              nickname: r.nickname, 
+              userId: r.userId,
+              avatarUrl: r.avatarUrl 
+            });
+          })
+          .catch(e => {
+            logger.error(`API: QR scan failed: ${e.message}`);
+            
+            // 清理全局回调
+            delete globalThis._onQRScanned;
+            
+            // 区分不同的失败类型
+            let errorMsg = e.message;
+            if (e.message === 'QR_EXPIRED') {
+              errorMsg = '二维码已过期，请重新生成';
+            } else if (e.message === 'TIMEOUT') {
+              errorMsg = '等待超时（3分钟），请重试';
+            } else if (e.message.startsWith('POLL_ERROR')) {
+              errorMsg = '网络异常，请检查连接后重试';
+            }
+            
+            broadcastSSE('login-done', { success: false, error: errorMsg });
+          });
+        
+        // 标准化base64数据（确保前端能正确渲染）
+        let standardizedBase64 = qrImgBase64;
+        
+        // 如果已经包含了data URI前缀，提取纯base64部分
+        if (standardizedBase64.includes(',')) {
+          standardizedBase64 = standardizedBase64.split(',')[1];
+          logger.debug('API: Stripped existing data URI prefix from base64');
+        }
+        
+        // 如果不是纯base64字符，记录警告
+        if (!/^[A-Za-z0-9+/=]+$/.test(standardizedBase64)) {
+          logger.warn('API: QR base64 data may contain non-base64 characters!');
+        }
+        
+        return json(res, { 
+          success: true,
+          qrKey, 
+          qrImgBase64: standardizedBase64,
+          expiresIn: 120000  // 二维码有效期120秒
+        });
+        
+      } catch (qrError) {
+        logger.error(`API: QR generation failed: ${qrError.message}`, {
+          stack: qrError.stack
+        });
+        return json(res, { 
+          success: false, 
+          error: qrError.message || '二维码生成失败',
+          details: process.env.NODE_ENV === 'development' ? qrError.stack : undefined
+        }, 500);
+      }
+    }
+
+    // ★ 官方网页登录代理（核心方案）
+    // 前端会打开一个新窗口加载网易云官方登录页面
+    // 用户在官方页面登录后，前端通过postMessage回传Cookie
+    // 这个端点接收Cookie并验证保存
+    if (path === '/api/login-web-cookie' && req.method === 'POST') {
+      try {
+        const { saveCookie } = await import('../layer1-external/ncm/cookie-store.js');
+        const { user_account } = await import('../layer1-external/ncm/loader.js');
+        
+        let cookie = (body.cookie || '').trim();
+        
+        if (!cookie) {
+          return json(res, { success: false, error: 'Cookie不能为空' }, 400);
+        }
+        
+        // 清理Cookie格式
+        cookie = cookie.replace(/\s+/g, ' ').replace(/\r?\n/g, '').trim();
+        
+        // 检查必要字段
+        if (!cookie.includes('MUSIC_U')) {
+          return json(res, { 
+            success: false, 
+            error: 'Cookie中缺少MUSIC_U字段，请确保已在官方页面完成登录' 
+          }, 400);
+        }
+        
+        logger.info('API: Web login - validating cookie with NCM server...');
+        
+        // 验证Cookie是否有效
+        const accountRes = await user_account({ cookie });
+        const code = accountRes?.body?.code;
+        
+        if (code !== 200) {
+          return json(res, { 
+            success: false, 
+            error: `Cookie无效或已过期 (code=${code})，请重新登录` 
+          }, 401);
+        }
+        
+        // Cookie有效，保存到本地
+        await saveCookie(cookie);
+        
+        const account = accountRes.body.account || {};
+        const profile = accountRes.body.profile || {};
+        
+        const userInfo = {
+          userId: String(account.id || profile.userId || ''),
+          nickname: profile.nickname || '网易云用户',
+          avatarUrl: profile.avatarUrl || '',
+        };
+        
+        logger.info(`API: ✓ Web login success — ${userInfo.nickname} (UID:${userInfo.userId})`);
+        
+        broadcastSSE('login-done', { 
+          success: true, 
+          nickname: userInfo.nickname, 
+          userId: userInfo.userId,
+          avatarUrl: userInfo.avatarUrl,
+          method: 'web'
+        });
+        
+        return json(res, { 
+          success: true, 
+          ...userInfo,
+        });
+        
+      } catch (webError) {
+        logger.error(`API: Web login failed: ${webError.message}`);
+        return json(res, { 
+          success: false, 
+          error: `Cookie验证失败: ${webError.message}` 
+        }, 500);
+      }
+    }
+
+    if (path === '/api/login-phone' && req.method === 'POST') {
+      try {
+        const { loginByPhone } = await import('../layer1-external/ncm/account.js');
+        logger.info(`API: Phone login attempt for ${body.phone?.slice(0,3)}****${body.phone?.slice(-4)}`);
+        
+        const result = await loginByPhone(body.phone, body.password);
+        
+        logger.info(`API: ✓ Phone login success — ${result.nickname} (UID:${result.userId})`);
+        
+        broadcastSSE('login-done', { 
+          success: true, 
+          nickname: result.nickname, 
+          userId: result.userId,
+          avatarUrl: result.avatarUrl,
+          method: 'phone'
+        });
+        
+        return json(res, { 
+          success: true, 
+          nickname: result.nickname, 
+          userId: result.userId,
+          avatarUrl: result.avatarUrl,
+        });
+      } catch (phoneError) {
+        logger.error(`API: Phone login failed: ${phoneError.message}`);
+        
+        // 友好化错误提示
+        let errMsg = phoneError.message || '登录失败';
+        let statusCode = 400;
+        
+        if (errMsg.includes('密码错误')) {
+          statusCode = 401;
+        } else if (errMsg.includes('不存在')) {
+          statusCode = 404;
+        } else if (errMsg.includes('验证码')) {
+          statusCode = 423;
+        }
+        
+        return json(res, { 
+          success: false, 
+          error: errMsg,
+          code: statusCode,
+        }, statusCode);
+      }
+    }
+
+    if (path === '/api/check-login') {
+      const { checkCookie } = await import('../layer1-external/ncm/account.js');
+      return json(res, { loggedIn: await checkCookie() });
+    }
+
+    // ★ 新增：Cookie导入登录（最可靠的方式）
+    if (path === '/api/login-cookie' && req.method === 'POST') {
+      try {
+        const { saveCookie } = await import('../layer1-external/ncm/cookie-store.js');
+        const { user_account } = await import('../layer1-external/ncm/loader.js');
+        
+        let cookie = (body.cookie || '').trim();
+        
+        if (!cookie) {
+          return json(res, { success: false, error: 'Cookie不能为空' }, 400);
+        }
+        
+        // 清理Cookie格式（去除换行、多余空格）
+        cookie = cookie.replace(/\s+/g, ' ').replace(/\r?\n/g, '').trim();
+        
+        // 检查是否包含必要字段
+        if (!cookie.includes('MUSIC_U')) {
+          return json(res, { 
+            success: false, 
+            error: 'Cookie中缺少MUSIC_U字段，请确保你已登录网易云后再复制Cookie' 
+          }, 400);
+        }
+        
+        logger.info('API: Cookie login - validating with NCM server...');
+        
+        // 验证Cookie是否有效
+        const accountRes = await user_account({ cookie });
+        const code = accountRes?.body?.code;
+        
+        if (code !== 200) {
+          return json(res, { 
+            success: false, 
+            error: `Cookie无效或已过期 (code=${code})，请重新登录网易云后复制新的Cookie` 
+          }, 401);
+        }
+        
+        // Cookie有效，保存到本地
+        await saveCookie(cookie);
+        
+        const account = accountRes.body.account || {};
+        const profile = accountRes.body.profile || {};
+        
+        const userInfo = {
+          userId: String(account.id || profile.userId || ''),
+          nickname: profile.nickname || '网易云用户',
+          avatarUrl: profile.avatarUrl || '',
+        };
+        
+        logger.info(`API: ✓ Cookie login success — ${userInfo.nickname} (UID:${userInfo.userId})`);
+        
+        broadcastSSE('login-done', { 
+          success: true, 
+          nickname: userInfo.nickname, 
+          userId: userInfo.userId,
+          avatarUrl: userInfo.avatarUrl,
+          method: 'cookie'
+        });
+        
+        return json(res, { 
+          success: true, 
+          ...userInfo,
+        });
+        
+      } catch (cookieError) {
+        logger.error(`API: Cookie login failed: ${cookieError.message}`);
+        return json(res, { 
+          success: false, 
+          error: `Cookie验证失败: ${cookieError.message}` 
+        }, 500);
+      }
+    }
+
+    // --- Sync ---
+    if (path === '/api/sync' && req.method === 'POST') {
+      const { syncAll } = await import('../layer1-external/ncm/user-data.js');
+      const result = await syncAll();
+      const { getTasteProfile } = await import('../layer1-external/distiller/engine.js');
+      broadcastSSE('taste-profile', getTasteProfile());
+      return json(res, { success: true, ...result });
+    }
+
+    // --- NL Query ---
+    if (path === '/api/nl' && req.method === 'POST') {
+      const { callLLM } = await import('../layer2-local-brain/deepseek.js');
+      const { decision, mode, latency_ms } = await callLLM({ userInput: body.text });
+
+      // Resolve URLs
+      const { getBestUrl, search } = await import('../layer1-external/music/netease.js');
+      const tracks = [];
+      for (const s of (decision.play || [])) {
+        if (!s.song_id) continue;
+        const u = await getBestUrl(s.song_id);
+        if (u?.url) tracks.push({ song_id: s.song_id, title: s.title || '', artist: s.artist || '', url: u.url, source: 'llm_recommend' });
+      }
+      if (tracks.length === 0 && decision.play?.length > 0) {
+        for (const s of decision.play) {
+          const q = s.artist ? `${s.artist} ${s.title || ''}` : s.title;
+          if (!q) continue;
+          const results = await search(q, 1);
+          if (results.length > 0) {
+            const u = await getBestUrl(results[0].song_id);
+            if (u?.url) { tracks.push({ song_id: results[0].song_id, title: results[0].title, artist: results[0].artist, url: u.url, source: 'user_command' }); break; }
+          }
+        }
+      }
+      if (tracks.length > 0) {
+        const { play } = await import('../layer2-local-brain/player.js');
+        await play(tracks);
+      }
+
+      return json(res, { success: true, decision: { say: decision.say, reason: decision.reason, play: tracks.map(t => ({ song_id: t.song_id, title: t.title, artist: t.artist })) }, mode, latency_ms });
+    }
+
+    // --- Player ---
+    if (path === '/api/player' && req.method === 'POST') {
+      const player = await import('../layer2-local-brain/player.js');
+      const { action, payload } = body;
+      switch (action) {
+        case 'skip': await player.skip('manual'); break;
+        case 'pause': player.pause(); break;
+        case 'resume': await player.resume(); break;
+        case 'like': await player.feedback(1); break;
+        case 'dislike': await player.feedback(-1); break;
+        case 'play': {
+          if (payload) {
+            const { getBestUrl } = await import('../layer1-external/music/netease.js');
+            const u = await getBestUrl(payload.song_id);
+            if (u?.url) await player.play([{ ...payload, url: u.url, source: 'user_command' }]);
+          }
+          break;
+        }
+      }
+      return json(res, player.getStatus());
+    }
+
+    if (path === '/api/status') {
+      const { getStatus } = await import('../layer2-local-brain/player.js');
+      return json(res, getStatus());
+    }
+
+    if (path === '/api/search') {
+      const q = url.searchParams.get('q');
+      const { search } = await import('../layer1-external/music/netease.js');
+      return json(res, await search(q || '', 8));
+    }
+
+    if (path === '/api/taste') {
+      const { getTasteProfile } = await import('../layer1-external/distiller/engine.js');
+      return json(res, getTasteProfile());
+    }
+
+    if (path === '/api/weather') {
+      const { getCurrentWeather } = await import('../layer1-external/voice/weather.js');
+      return json(res, await getCurrentWeather());
+    }
+
+    json(res, { error: 'unknown endpoint' }, 404);
+  } catch (e) {
+    logger.error('API error', { path, error: e.message });
+    json(res, { error: e.message }, 500);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// SSE (Server-Sent Events) for real-time push
+// ---------------------------------------------------------------------------
+
+const sseClients = new Set();
+
+function broadcastSSE(event, data) {
+  const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const c of sseClients) c.write(msg);
+}
+
+// Push player state every second
+setInterval(() => {
+  import('../layer2-local-brain/player.js').then(p => {
+    broadcastSSE('player-state', p.getStatus());
+  }).catch(() => {});
+}, 1000);
+
+// ---------------------------------------------------------------------------
+// Server
+// ---------------------------------------------------------------------------
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+
+  // SSE stream
+  if (url.pathname === '/api/events') {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      'Connection': 'keep-alive',
+      'Access-Control-Allow-Origin': '*',
+    });
+    sseClients.add(res);
+    req.on('close', () => sseClients.delete(res));
+    return;
+  }
+
+  // CORS preflight
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST', 'Access-Control-Allow-Headers': 'Content-Type' });
+    return res.end();
+  }
+
+  // API
+  if (url.pathname.startsWith('/api/')) {
+    let body = '';
+    req.on('data', c => body += c);
+    req.on('end', () => {
+      try { body = body ? JSON.parse(body) : {}; } catch { body = {}; }
+      handleAPI(req, res, body);
+    });
+    return;
+  }
+
+  // Static files
+  if (url.pathname === '/' || url.pathname === '/index.html') return serveFile(res, 'index.html', 'text/html');
+  if (url.pathname === '/style.css') return serveFile(res, 'style.css', 'text/css');
+  if (url.pathname === '/renderer.js') return serveFile(res, 'renderer.js', 'application/javascript');
+
+  res.writeHead(404); res.end('Not found');
+});
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
+
+async function boot() {
+  await initBackend();
+
+  // Player state listener → SSE
+  const { onStateChange } = await import('../layer2-local-brain/player.js');
+  onStateChange(() => {}); // SSE polling already handles this
+
+  server.listen(PORT, () => {
+    logger.info(`Desktop: http://localhost:${PORT}`);
+
+    // Open browser
+    const url = `http://localhost:${PORT}`;
+    const cmd = platform() === 'win32' ? `start "" "${url}"` :
+                platform() === 'darwin' ? `open "${url}"` : `xdg-open "${url}"`;
+    exec(cmd);
+
+    console.log(`\n  🎵 DeepAudio Desktop 已启动\n  🌐 ${url}\n`);
+  });
+}
+
+boot();

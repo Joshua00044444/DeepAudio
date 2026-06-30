@@ -1,0 +1,10 @@
+{
+  "description": "本地歌单映射 — 可手动添加自定义歌单，与云端歌单合并",
+  "playlists": [
+    {
+      "name": "我的自定义合辑",
+      "source": "local",
+      "song_ids": []
+    }
+  ]
+}
