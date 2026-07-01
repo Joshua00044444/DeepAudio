@@ -213,24 +213,56 @@ function esc(s) {
 }
 
 // ---------------------------------------------------------------------------
-// Songs List
+// Songs List (with pagination)
 // ---------------------------------------------------------------------------
-async function loadSongs(source = '') {
+let _songsPage = 1, _songsSource = '';
+const SONGS_PAGE_SIZE = 100;
+
+async function loadSongs(source = '', append = false) {
   const el = $('#songs-list');
-  el.innerHTML = '<div class="empty-state">加载中...</div>';
+  if (!append) {
+    _songsPage = 1;
+    _songsSource = source;
+    el.innerHTML = '<div class="empty-state">加载中...</div>';
+  }
+
   try {
-    const r = await api(`/api/songs?source=${encodeURIComponent(source)}&limit=200`);
-    if (!r.success || !r.songs?.length) { el.innerHTML = '<div class="empty-state">暂无歌曲，请先同步数据</div>'; return; }
-    $('#songs-count').textContent = `${r.songs.length} 首`;
-    el.innerHTML = '';
+    const r = await api(`/api/songs?source=${encodeURIComponent(source)}&limit=${SONGS_PAGE_SIZE}&page=${_songsPage}`);
+    if (!r.success || !r.songs?.length) {
+      if (!append) el.innerHTML = '<div class="empty-state">暂无歌曲，请先同步数据</div>';
+      else _songsPage--; // 回退页码
+      return;
+    }
+
+    if (!append) el.innerHTML = '';
+
     r.songs.forEach((s, i) => {
+      const num = append ? (SONGS_PAGE_SIZE * (_songsPage - 1) + i + 1) : i + 1;
       const item = document.createElement('div');
       item.className = 'list-item';
-      item.innerHTML = `<span class="list-item-num">${i+1}</span><div class="list-item-info"><div class="list-item-title">${esc(s.title)}</div><div class="list-item-sub">${esc(s.artist)}</div></div><span class="list-item-tag">${tagSource(s.source)}</span>`;
+      item.innerHTML = `<span class="list-item-num">${num}</span><div class="list-item-info"><div class="list-item-title">${esc(s.title)}</div><div class="list-item-sub">${esc(s.artist)}</div></div><span class="list-item-tag">${tagSource(s.source)}</span>`;
       item.addEventListener('click', () => playFromCache(s));
       el.appendChild(item);
     });
-  } catch { el.innerHTML = '<div class="empty-state">加载失败</div>'; }
+
+    const total = r.pagination?.total || r.counts?.[source] || r.counts?.total || 0;
+    $('#songs-count').textContent = `${Math.min(_songsPage * SONGS_PAGE_SIZE, total)} / ${total.toLocaleString()} 首`;
+
+    // ★ 加载更多按钮
+    const existingBtn = el.querySelector('.load-more-btn');
+    if (existingBtn) existingBtn.remove();
+
+    if (_songsPage * SONGS_PAGE_SIZE < total) {
+      const btn = document.createElement('button');
+      btn.className = 'toolbar-btn load-more-btn';
+      btn.textContent = `↓ 加载更多 (${total - _songsPage * SONGS_PAGE_SIZE} 首剩余)`;
+      btn.style.cssText = 'display:block;width:calc(100% - 40px);margin:10px 20px;padding:10px;';
+      btn.addEventListener('click', () => { _songsPage++; loadSongs(_songsSource, true); });
+      el.appendChild(btn);
+    }
+  } catch {
+    if (!append) el.innerHTML = '<div class="empty-state">加载失败</div>';
+  }
 }
 
 async function playFromCache(song) {

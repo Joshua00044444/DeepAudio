@@ -95,12 +95,19 @@ export function getCachedSongs(filters = {}) {
     let sql = 'SELECT * FROM ncm_songs WHERE 1=1';
     const params = [];
 
+    // ★ 统一使用参数化查询，避免硬编码字符串带来的问题
     if (filters.source) {
       if (filters.source === 'liked') {
-        sql += " AND source = 'liked'";
+        sql += ' AND source = ?';
+        params.push('liked');
       } else if (filters.source === 'history') {
-        sql += " AND source = 'history'";
+        sql += ' AND source = ?';
+        params.push('history');
       } else if (filters.source.startsWith('playlist:')) {
+        sql += ' AND source = ?';
+        params.push(filters.source);
+      } else {
+        // 其他来源直接参数化匹配
         sql += ' AND source = ?';
         params.push(filters.source);
       }
@@ -113,9 +120,10 @@ export function getCachedSongs(filters = {}) {
     sql += ' LIMIT ? OFFSET ?';
     params.push(limit, offset);
 
+    logger.debug(`getCachedSongs: source="${filters.source || 'all'}" limit=${limit} offset=${offset} params=${params.length}`);
     return db.prepare(sql).all(...params);
   } catch (e) {
-    logger.error('getCachedSongs: failed', { error: e.message });
+    logger.error('getCachedSongs: failed', { error: e.message, source: filters.source });
     return [];
   }
 }

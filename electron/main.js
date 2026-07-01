@@ -635,21 +635,29 @@ async function handleAPI(req, res, body) {
       }
     }
 
-    // ★ v3.1: 获取本地缓存的歌曲列表
+    // ★ v3.1: 获取本地缓存的歌曲列表（支持分页）
     if (path === '/api/songs') {
       const { getCachedSongs, getCachedSongCounts } = await import('../layer1-external/ncm/sync-manager.js');
       const source = url.searchParams.get('source') || '';
-      const page = parseInt(url.searchParams.get('page') || '1');
-      const limit = Math.min(parseInt(url.searchParams.get('limit') || '50'), 500);
+      const page = Math.max(1, parseInt(url.searchParams.get('page') || '1'));
+      const limit = Math.min(parseInt(url.searchParams.get('limit') || '100'), 500);
       const offset = (page - 1) * limit;
 
       const songs = getCachedSongs({ source: source || undefined, limit, offset });
       const counts = getCachedSongCounts();
+      
+      // 根据 source 计算正确总数
+      let total = counts.total;
+      if (source === 'liked') total = counts.liked;
+      else if (source === 'history') total = counts.history;
+      else if (source === 'playlists') total = counts.playlists;
+      else if (source && source.startsWith('playlist:')) total = songs.length; // 单个歌单无法预知总数
+
       return json(res, {
         success: true,
         songs,
         counts,
-        pagination: { page, limit, total: source ? (counts[source] || 0) : counts.total }
+        pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
       });
     }
 
