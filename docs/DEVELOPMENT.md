@@ -1,13 +1,36 @@
 # DeepAudio 个人 AI 电台 — 开发文档
 
-> 版本: v3.0  
-> 日期: 2026-06-30  
-> 文档状态: **已验收（GA）**  
+> 版本: v3.1  
+> 日期: 2026-07-01  
+> 文档状态: **已更新（v3.1 功能增强）**  
 > 对应需求文档: `REQUIREMENTS.md`
 
 ---
 
-## 0. v3.0 更新摘要（2026-06-30）
+## 0. v3.1 更新摘要（2026-07-01）
+
+本次更新完成 **数据存储、播放器、LLM 推荐、语音调度、UI 重构** 五大模块增强，同时借鉴 Mineradio 架构进行核心能力迁移：
+
+| 改动项 | 说明 |
+|--------|------|
+| ★ 智能同步缓存 | 新增 `sync-manager.js`，24h缓存优先 + 增量策略，启动自动同步 |
+| ★ 5级音质降级 | 借鉴 Mineradio：jymaster→hires→lossless→exhigh→standard |
+| ★ 音频代理端点 | `/api/audio?url=` 解决 CORS/Referer，支持 HTTP Range |
+| ★ Web Audio API | gainNode 淡入淡出（460ms/420ms），音频代理URL |
+| ★ 统一 NL 处理 | `nl-handler.js` 三层降级：精确ID→模糊搜索→偏好推荐 |
+| ★ edge-tts 引擎 | 替换 Google TTS，中文高质量且国内可用 |
+| ★ wttr.in 天气 | 真实天气 API 替换硬编码stub |
+| ★ UI 完全重构 | 全宽 Tab 分区布局：TopBar→PlayerBar→TabNav→TabContent→InputBar |
+| ★ 歌曲库分页 | 移除200首硬限制，100首/页 + "加载更多" 按钮 |
+| ★ 历史记录面板 | `plays` 表持久化 → `/api/history` → GUI 历史Tab |
+| ★ 流派映射修复 | 修复 DB 缓存永不命中的 Promise 问题，限流并发3+800ms延迟 |
+| ★ 播放器修复 | PowerShell 脚本语法修复，增加 stderr 错误捕获 |
+| 新增文件 | `sync-manager.js`、`nl-handler.js`、`docs/MINERADIO-ANALYSIS.md`、`docs/BUGFIX-PLAN.md` |
+| 借鉴 Mineradio | 音频代理模式、5级音质降级、gainNode淡入淡出、mapSongRecord规范化 |
+
+---
+
+## 1. v3.0 更新摘要（2026-06-30）
 
 本次更新完成 **Mineradio 网易云接入方案迁移**，核心改动：
 
@@ -398,4 +421,5 @@ npm run start:cli        # → DeepAudio> REPL
 |------|------|---------|
 | v2.2 | 2026-06-30 | GA版本：四层架构、蒸馏引擎、双模式界面 |
 | v3.0 | 2026-06-30 | Mineradio方案迁移：Puppeteer自动登录、头像昵称展示、anonymous_token修复、前端重构 |
-| **v3.0.1** | **2026-07-01** | **CLI Puppeteer网页登录支持、DEVELOPMENT.md审计校正（双模式确认已实现）** |
+| v3.0.1 | 2026-07-01 | CLI Puppeteer网页登录支持、DEVELOPMENT.md审计校正（双模式确认已实现） |
+| **v3.1** | **2026-07-01** | **智能缓存同步、5级音质降级、音频代理、Web Audio淡入淡出、统一NL三层降级、edge-tts语音、真实天气、UI全宽Tab重构、歌曲分页加载、历史记录面板、流派映射DB修复、PlayShell修复** |
