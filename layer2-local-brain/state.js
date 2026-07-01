@@ -196,6 +196,17 @@ CREATE TABLE IF NOT EXISTS genre_cache (
   confidence REAL DEFAULT 0.7,
   updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS ncm_sync_state (
+  id              INTEGER PRIMARY KEY DEFAULT 1,
+  last_sync_at    INTEGER NOT NULL DEFAULT 0,
+  sync_type       TEXT    NOT NULL DEFAULT 'full',
+  liked_count     INTEGER DEFAULT 0,
+  playlist_count  INTEGER DEFAULT 0,
+  history_count   INTEGER DEFAULT 0,
+  status          TEXT    NOT NULL DEFAULT 'never',
+  error_message   TEXT
+);
 `;
 
 const INDEXES = `

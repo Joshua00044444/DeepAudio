@@ -33,6 +33,7 @@ export const {
   playlist_detail,
   playlist_create,
   playlist_tracks,
+  playlist_track_all,
 
   // 搜索
   search,

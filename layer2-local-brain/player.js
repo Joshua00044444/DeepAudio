@@ -61,26 +61,52 @@ let _listeners = [];
 
 /**
  * 用 PowerShell MediaPlayer 后台播放（Windows — 零 UI）
+ * v3.1: 增加详细错误日志 + URL 转义
  */
 function spawnWindows(url) {
-  // System.Windows.Media.MediaPlayer 在后台播放，不弹任何窗口
+  // 转义 URL 中的特殊字符
+  const escapedUrl = url.replace(/"/g, '`"').replace(/\$/g, '`$').replace(/`/g, '``');
+
   const psScript = `
-Add-Type -AssemblyName presentationCore
-$Player = New-Object System.Windows.Media.MediaPlayer
-$Player.Open("${url}")
-$Player.Play()
-# 持续运行直到被 kill
-while ($Player.Position.TotalSeconds -lt $Player.NaturalDuration.TimeSpan.TotalSeconds -and $Player.Position.TotalSeconds -ge 0) {
-  Start-Sleep -Milliseconds 500
+$ErrorActionPreference = 'Stop'
+try {
+  Add-Type -AssemblyName presentationCore
+  $Player = New-Object System.Windows.Media.MediaPlayer
+  $Player.Open("${escapedUrl}")
+  $Player.Play()
+  $timeout = 600
+  $elapsed = 0
+  while ($elapsed -lt $timeout -and $Player.Position.TotalSeconds -lt $Player.NaturalDuration.TimeSpan.TotalSeconds -and $Player.Position.TotalSeconds -ge 0) {
+    Start-Sleep -Milliseconds 500
+    $elapsed += 0.5
+  }
+  $Player.Close()
+} catch {
+  Write-Error "PLAYER_ERROR: $_"
+  exit 1
 }
-$Player.Close()
 `.replace(/\n/g, ' ');
 
-  return spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
+  logger.debug(`spawnWindows: launching PowerShell player`);
+  logger.debug(`spawnWindows: URL preview: ${url.slice(0, 100)}...`);
+
+  const proc = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
     detached: false,
-    stdio: 'ignore',
+    stdio: ['ignore', 'pipe', 'pipe'],  // ★ 捕获 stderr 以记录错误
     windowsHide: true,
   });
+
+  proc.stderr?.on('data', (data) => {
+    const msg = data.toString().trim();
+    if (msg) logger.error(`Player stderr: ${msg}`);
+  });
+
+  proc.stdout?.on('data', (data) => {
+    const msg = data.toString().trim();
+    if (msg) logger.debug(`Player stdout: ${msg}`);
+  });
+
+  return proc;
 }
 
 /**
@@ -199,6 +225,10 @@ async function advanceQueue() {
   _startedAt = Date.now();
   _accumulatedMs = 0;
 
+  // ★ v3.1: 通过 SSE 向 GUI 前端推送播放指令（HTML5 Audio 优先）
+  broadcastPlayCommand(_current.url, _current);
+
+  // 系统播放器作为后台备选方案
   _playerProc = spawnPlayer(_current.url);
 
   logger.info(`▶ ${_current.artist} - ${_current.title} [queue:${_queue.length}]`);
@@ -371,8 +401,131 @@ function notifyListeners() {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers
+// v3.1: NCM 缓存加载到播放队列
 // ---------------------------------------------------------------------------
+
+/**
+ * 从本地 ncm_songs 缓存加载歌曲到播放队列
+ * @param {{ sources?: string[], limit?: number, shuffle?: boolean }} options
+ * @returns {Track[]} 实际入队的歌曲列表
+ */
+export function loadNCMToQueue(options = {}) {
+  const { sources = ['liked', 'history'], limit = 100, shuffle = true } = options;
+
+  try {
+    const db = getDB();
+
+    let allRows = [];
+    for (const source of sources) {
+      let sql = 'SELECT song_id, title, artist, album, source FROM ncm_songs';
+      if (source === 'liked') {
+        sql += " WHERE source = 'liked'";
+      } else if (source === 'history') {
+        sql += " WHERE source = 'history'";
+      } else if (source === 'playlists') {
+        sql += " WHERE source LIKE 'playlist:%'";
+      }
+      sql += ' ORDER BY added_at DESC LIMIT ?';
+      const rows = db.prepare(sql).all(limit);
+      allRows.push(...rows);
+    }
+
+    if (allRows.length === 0) {
+      logger.warn('loadNCMToQueue: no songs in cache');
+      return [];
+    }
+
+    // 去重
+    const seen = new Set();
+    const unique = [];
+    for (const s of allRows) {
+      if (seen.has(s.song_id)) continue;
+      seen.add(s.song_id);
+      unique.push(s);
+    }
+
+    // 打乱
+    if (shuffle) {
+      for (let i = unique.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [unique[i], unique[j]] = [unique[j], unique[i]];
+      }
+    }
+
+    const tracks = unique.slice(0, limit).map(s => ({
+      song_id: s.song_id,
+      title: s.title,
+      artist: s.artist,
+      album: s.album,
+      source: s.source,
+    }));
+
+    // 入队
+    enqueue(tracks);
+    logger.info(`loadNCMToQueue: loaded ${tracks.length} tracks from cache`);
+
+    // 如果当前空闲，开始播放
+    if (_state === 'idle') {
+      advanceQueue();
+    }
+
+    return tracks;
+  } catch (e) {
+    logger.error('loadNCMToQueue: failed', { error: e.message });
+    return [];
+  }
+}
+
+/**
+ * 获取当前播放队列快照
+ * @returns {{ current: Track|null, queue: Track[], state: PlayerState }}
+ */
+export function getQueue() {
+  return {
+    current: _current,
+    queue: [..._queue],
+    state: _state,
+  };
+}
+
+/**
+ * 通过 SSE 广播播放指令给 GUI 前端（用于 HTML5 Audio 播放）
+ */
+let _sseBroadcaster = null;
+
+export function setSSEBroadcaster(fn) {
+  _sseBroadcaster = fn;
+}
+
+function broadcastPlayCommand(url, track) {
+  if (_sseBroadcaster) {
+    try {
+      _sseBroadcaster('play-command', {
+        action: 'play',
+        url,
+        track: {
+          song_id: track.song_id,
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          duration_ms: track.duration_ms,
+        },
+      });
+    } catch { /* ignore */ }
+  }
+}
+
+export function broadcastPauseCommand() {
+  if (_sseBroadcaster) {
+    try { _sseBroadcaster('play-command', { action: 'pause' }); } catch {}
+  }
+}
+
+export function broadcastResumeCommand() {
+  if (_sseBroadcaster) {
+    try { _sseBroadcaster('play-command', { action: 'resume' }); } catch {}
+  }
+}
 
 async function findAndQueueAlternative(failed) {
   try {

@@ -40,18 +40,27 @@ import {
 // DB helpers
 // ---------------------------------------------------------------------------
 
+// 延迟加载避免循环依赖
+let _getDBCache = null;
+function await_getDB() {
+  if (!_getDBCache) {
+    _getDBCache = import('../../layer2-local-brain/state.js');
+  }
+  return _getDBCache;  // 返回 Promise<Module>
+}
+
 /**
  * 批量写入歌曲到 ncm_songs 表（去重，幂等）
  * @param {SongRecord[]} songs
  * @param {string} source - liked / playlist:<name> / history
- * @returns {number} 实际写入行数
+ * @returns {Promise<number>} 实际写入行数
  */
-function writeSongsToDB(songs, source) {
+async function writeSongsToDB(songs, source) {
   if (!songs || songs.length === 0) return 0;
 
   try {
-    const { getDB } = await_getDB();
-    const db = getDB();
+    const stateModule = await await_getDB();
+    const db = stateModule.getDB();
     const stmt = db.prepare(
       `INSERT OR REPLACE INTO ncm_songs (song_id, title, artist, album, source, added_at)
        VALUES (?, ?, ?, ?, ?, ?)`
@@ -79,10 +88,10 @@ function writeSongsToDB(songs, source) {
  * @param {string} name
  * @param {number} songCount
  */
-function recordPlaylistSync(playlistId, name, songCount) {
+async function recordPlaylistSync(playlistId, name, songCount) {
   try {
-    const { getDB } = await_getDB();
-    const db = getDB();
+    const stateModule = await await_getDB();
+    const db = stateModule.getDB();
     db.prepare(
       `INSERT OR REPLACE INTO ncm_playlist_sync (playlist_id, name, song_count, last_synced_at)
        VALUES (?, ?, ?, ?)`
@@ -90,15 +99,6 @@ function recordPlaylistSync(playlistId, name, songCount) {
   } catch (e) {
     logger.error('recordPlaylistSync: failed', { error: e.message });
   }
-}
-
-// 延迟加载避免循环依赖
-let _getDBCache = null;
-function await_getDB() {
-  if (!_getDBCache) {
-    _getDBCache = import('../../layer2-local-brain/state.js');
-  }
-  return _getDBCache;
 }
 
 // ---------------------------------------------------------------------------
@@ -139,7 +139,7 @@ export async function fetchLikedSongs() {
   const tracks = await fetchSongsInBatches(songIds, cookie, song_detail);
 
   // 写入 DB
-  writeSongsToDB(tracks, 'liked');
+  await writeSongsToDB(tracks, 'liked');
 
   logger.info(`fetchLikedSongs: done — ${tracks.length} songs`);
   return tracks;
@@ -179,24 +179,44 @@ export async function fetchPlaylists() {
   let totalSongsWritten = 0;
   const results = [];
 
-  // 3) 逐个拉取歌单详细曲目
+  // 3) 使用 playlist/track/all 接口拉取全量曲目（支持分页）
+  const { playlist_track_all } = await import('./loader.js');
+
   for (const pl of myPlaylists) {
     try {
-      const plDetail = await playlist_detail({ id: pl.id, cookie });
-      const tracks = (plDetail?.body?.playlist?.tracks || [])
-        .map(t => ({
-          song_id: String(t.id),
-          title: t.name || '',
-          artist: (t.ar || []).map(a => a.name).join('/'),
-          album: t.al?.name || '',
-        }));
+      // 分页拉取全部歌曲（每页 500 首，避免遗漏大型歌单）
+      let allTracks = [];
+      let offset = 0;
+      const pageSize = 500;
+
+      while (true) {
+        const trackRes = await playlist_track_all({
+          id: pl.id,
+          cookie,
+          limit: pageSize,
+          offset,
+        });
+        const page = trackRes?.body?.songs || [];
+        if (page.length === 0) break;
+        allTracks.push(...page);
+        if (page.length < pageSize) break;
+        offset += pageSize;
+        logger.debug(`fetchPlaylists: "${pl.name}" page ${Math.ceil(offset / pageSize) + 1} — ${allTracks.length} tracks so far`);
+      }
+
+      const tracks = allTracks.map(t => ({
+        song_id: String(t.id),
+        title: t.name || '',
+        artist: (t.ar || []).map(a => a.name).join('/'),
+        album: t.al?.name || '',
+      }));
 
       const source = `playlist:${pl.name}`;
-      const written = writeSongsToDB(tracks, source);
+      const written = await writeSongsToDB(tracks, source);
       totalSongsWritten += written;
 
       // 记录同步时间
-      recordPlaylistSync(String(pl.id), pl.name, tracks.length);
+      await recordPlaylistSync(String(pl.id), pl.name, tracks.length);
 
       results.push({
         playlist_id: String(pl.id),
@@ -273,7 +293,7 @@ export async function fetchHistory(days = 365) {
   }
 
   // 写入 DB
-  writeSongsToDB(unique, 'history');
+  await writeSongsToDB(unique, 'history');
 
   logger.info(`fetchHistory: done — ${unique.length} unique tracks`);
   return unique;
@@ -292,6 +312,10 @@ export async function fetchHistory(days = 365) {
 export async function syncAll() {
   logger.info('syncAll: ============ starting full sync ============');
 
+  // 确保 cookie 有效
+  const cookie = await getCookie();
+  if (!cookie) throw new Error('Not logged in — cookie required');
+
   const result = {
     liked: 0,
     playlist_count: 0,
@@ -306,6 +330,7 @@ export async function syncAll() {
     logger.info(`syncAll: ✓ liked: ${result.liked} songs`);
   } catch (e) {
     logger.error('syncAll: ✗ liked failed', { error: e.message });
+    // 不阻断流程，继续同步其他数据
   }
 
   // 2) 歌单
@@ -327,11 +352,19 @@ export async function syncAll() {
     logger.error('syncAll: ✗ history failed', { error: e.message });
   }
 
-  // 4) 触发蒸馏
+  // 4) 验证 ncm_songs 表有数据后再蒸馏
+  const { getDB } = await import('../../layer2-local-brain/state.js');
+  const db = getDB();
+  const songCount = db.prepare('SELECT COUNT(*) as cnt FROM ncm_songs').get();
+  if (!songCount || songCount.cnt === 0) {
+    logger.warn('syncAll: no songs synced to ncm_songs — skipping distillation');
+    logger.info('syncAll: ============ sync complete (no data) ============');
+    return result;
+  }
+
+  // 5) 触发蒸馏
   try {
     const { distill } = await import('../distiller/engine.js');
-    const { getDB } = await import('../../layer2-local-brain/state.js');
-    const db = getDB();
     await distill(db);
     logger.info('syncAll: ✓ distillation complete');
   } catch (e) {
@@ -350,31 +383,53 @@ export async function syncAll() {
 
 /**
  * 从 cookie 中获取当前用户 UID
- * 备用方案：调用 user_account 接口
+ * 多重降级方案确保获取到有效 UID
  */
 async function getCurrentUserId(cookie) {
-  // 尝试从 cookie 中解析 MUSIC_U
-  const match = cookie.match(/MUSIC_U\s*=\s*([^;]+)/);
-  if (match) {
-    // MUSIC_U 不是 UID，需调接口
-  }
-
+  // 方案1：调用 /user/account 获取完整账号信息（最可靠）
   try {
     const { user_account } = await import('./loader.js');
     const res = await user_account({ cookie });
-    if (res?.body?.code === 200 && res?.body?.account?.id) {
-      return String(res.body.account.id);
+    if (res?.body?.code === 200) {
+      const id = res.body.account?.id || res.body.profile?.userId;
+      if (id) {
+        logger.debug(`getCurrentUserId: resolved UID=${id} via user_account`);
+        return String(id);
+      }
     }
-  } catch { /* fall through */ }
+  } catch (e) {
+    logger.warn('getCurrentUserId: user_account failed, trying fallback', { error: e.message });
+  }
 
-  // 最后兜底：用 profile 接口
+  // 方案2：调用 /login/status 获取（需要有效 cookie）
+  try {
+    const { login_status } = await import('./loader.js');
+    const res = await login_status({ cookie });
+    if (res?.body?.code === 200) {
+      const id = res.body.data?.account?.id || res.body.data?.profile?.userId;
+      if (id) {
+        logger.debug(`getCurrentUserId: resolved UID=${id} via login_status`);
+        return String(id);
+      }
+    }
+  } catch (e) {
+    logger.warn('getCurrentUserId: login_status failed, trying final fallback', { error: e.message });
+  }
+
+  // 方案3：解析 cookie 中的 MUSIC_U 并尝试 user_detail
   try {
     const { user_detail } = await import('./loader.js');
+    // 尝试用空 uid 调 user_detail（部分情况下返回当前登录用户）
     const res = await user_detail({ uid: '', cookie });
-    // 这通常不行，需要解析 cookie 里的 MUSIC_U 拿到 userId
-  } catch { /* ignore */ }
+    if (res?.body?.code === 200 && res?.body?.profile?.userId) {
+      logger.debug(`getCurrentUserId: resolved UID=${res.body.profile.userId} via user_detail`);
+      return String(res.body.profile.userId);
+    }
+  } catch (e) {
+    logger.warn('getCurrentUserId: all methods exhausted', { error: e.message });
+  }
 
-  // 如果还拿不到，返回空字符串（部分接口可能需要）
+  // 兜底：返回空字符串（部分接口可能仍能工作）
   logger.warn('getCurrentUserId: unable to determine UID, using empty string');
   return '';
 }

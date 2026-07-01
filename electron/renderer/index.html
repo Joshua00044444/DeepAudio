@@ -101,6 +101,25 @@
       <div class="chat-messages" id="chat-messages"></div>
     </section>
 
+    <!-- ★ v3.1: Songs Library Section -->
+    <section class="songs-section" id="songs-section">
+      <div class="songs-header">
+        <span class="songs-title">📋 我的歌曲库</span>
+        <div class="songs-actions">
+          <button id="btn-load-ncm" class="songs-action-btn" title="从缓存加载到播放队列">▶ 随机播放</button>
+          <select id="song-filter" class="songs-filter-select">
+            <option value="">全部歌曲</option>
+            <option value="liked">❤ 我喜欢</option>
+            <option value="history">🕐 听歌历史</option>
+            <option value="playlists">📋 歌单</option>
+          </select>
+        </div>
+      </div>
+      <div class="songs-list" id="songs-list">
+        <div class="songs-empty">登录后同步数据即可查看歌曲库</div>
+      </div>
+    </section>
+
     <!-- Input Section -->
     <section class="input-section">
       <div class="input-wrapper">

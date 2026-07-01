@@ -172,16 +172,27 @@ function buildUserSlot(slots) {
   // 状态
   if (slots.state) {
     const lines = [];
+    // ★ v3.1: 注入最近播放的具体歌曲名（帮助 LLM 生成个性化推荐理由）
     if (slots.state.recent_plays?.length > 0) {
-      lines.push('最近播放（越后越新）:');
-      slots.state.recent_plays.slice(-10).forEach(p => {
-        lines.push(`  - ${p.artist} - ${p.title}${p.skip_reason ? ' (跳过)' : ''}`);
-      });
+      const recentTrackNames = slots.state.recent_plays
+        .slice(-15)
+        .map((p, i) => `${i + 1}. ${p.artist} - ${p.title}${p.skip_reason ? ' [用户跳过]' : ''}`)
+        .join('\n');
+      lines.push(`## 用户最近播放记录（越靠后越新）\n${recentTrackNames}`);
     }
     if (slots.state.recent_messages?.length > 0) {
       lines.push(`对话历史: ${slots.state.recent_messages.length} 条`);
     }
-    if (lines.length > 0) parts.push(`## 近期状态\n${lines.join('\n')}`);
+    // ★ v3.1: 会话上下文
+    if (slots.state.session_context) {
+      const ctx = slots.state.session_context;
+      lines.push(`## 会话上下文
+- 用户连续跳过次数：${ctx.consecutive_skips || 0}
+- 用户最近点赞：${ctx.last_liked || '无'}
+- 当前时间：${new Date(slots.env?.now || Date.now()).toLocaleTimeString('zh-CN')}
+${slots.env?.weather ? `- 天气：${slots.env.weather.city} ${slots.env.weather.weather} ${slots.env.weather.temperature}°C` : ''}`);
+    }
+    if (lines.length > 0) parts.push(lines.join('\n'));
   }
 
   // 工具结果

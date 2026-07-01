@@ -1,10 +1,12 @@
 /**
  * 实时天气获取
  *
+ * v3.1: 使用 wttr.in（免费，无需 API Key）
  * 对应需求：VOC-004
  */
 
 import logger from '../../layer2-local-brain/logger.js';
+import https from 'node:https';
 
 /**
  * @typedef {Object} WeatherData
@@ -13,6 +15,7 @@ import logger from '../../layer2-local-brain/logger.js';
  * @property {number} temperature - 当前温度 (℃)
  * @property {number} humidity - 湿度 (%)
  * @property {number} windSpeed - 风速 (km/h)
+ * @property {number} feelsLike - 体感温度 (℃)
  */
 
 /**
@@ -21,16 +24,53 @@ import logger from '../../layer2-local-brain/logger.js';
  * @returns {Promise<WeatherData>}
  */
 export async function getCurrentWeather(city = 'auto') {
-  // TODO: 接入和风天气 / OpenWeather API
-  // const apiKey = process.env.WEATHER_API_KEY;
-  // 若 city='auto'，先通过 IP 定位获取城市
+  try {
+    const weatherData = await fetchWeather(city);
+    logger.debug(`getCurrentWeather: ${weatherData.city} ${weatherData.weather} ${weatherData.temperature}°C`);
+    return weatherData;
+  } catch (e) {
+    logger.warn('getCurrentWeather: API failed, using fallback', { error: e.message });
+    return getFallbackWeather();
+  }
+}
 
-  logger.warn('getCurrentWeather: not implemented (stub)', { city });
+function fetchWeather(city) {
+  return new Promise((resolve, reject) => {
+    const url = `https://wttr.in/${encodeURIComponent(city)}?format=j1`;
+
+    https.get(url, { timeout: 8000 }, (res) => {
+      let data = '';
+      res.on('data', chunk => data += chunk);
+      res.on('end', () => {
+        try {
+          const parsed = JSON.parse(data);
+          const current = parsed.current_condition?.[0];
+          const location = parsed.nearest_area?.[0];
+
+          resolve({
+            city: location?.areaName?.[0]?.value || location?.region?.[0]?.value || '本地',
+            weather: current?.weatherDesc?.[0]?.value || '未知',
+            temperature: parseInt(current?.temp_C || '22'),
+            humidity: parseInt(current?.humidity || '50'),
+            windSpeed: parseInt(current?.windspeedKmph || '10'),
+            feelsLike: parseInt(current?.FeelsLikeC || current?.temp_C || '22'),
+          });
+        } catch (parseErr) {
+          reject(new Error(`Failed to parse weather data: ${parseErr.message}`));
+        }
+      });
+    }).on('error', reject)
+      .on('timeout', function() { this.destroy(); reject(new Error('Weather request timeout')); });
+  });
+}
+
+function getFallbackWeather() {
   return {
-    city: '北京',
-    weather: '晴',
-    temperature: 25,
-    humidity: 45,
-    windSpeed: 12,
+    city: '本地',
+    weather: '未知',
+    temperature: 22,
+    humidity: 50,
+    windSpeed: 10,
+    feelsLike: 22,
   };
 }

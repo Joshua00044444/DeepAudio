@@ -31,15 +31,15 @@
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ 第四层 用户界面（双模式）                                     │
+│ 第四层 用户界面（双模式 ✅ 已实现）                           │
 │                                                              │
 │  [桌面 GUI]                    [CLI 终端]                     │
 │  Express + SSE + 浏览器窗口    readline + chalk + ANSI        │
 │  · 现代极简深色主题            · DeepAudio> REPL              │
 │  · LED点阵时钟                 · ncm:login 交互式登录         │
-│  · Puppeteer自动登录           · 状态 Banner + 进度条         │
-│  · 实时进度条 + 控制按钮       · 自然语言 / 快捷命令          │
-│  · 用户头像+昵称展示           · 对话气泡                     │
+│  · Puppeteer自动登录 ★         · Puppeteer网页登录 ★         │
+│  · 实时进度条 + 控制按钮       · 状态 Banner + 进度条         │
+│  · 用户头像+昵称展示           · 自然语言 / 快捷命令          │
 │  npm start                     npm run start:cli              │
 └──────────────────────────────────────────────────────────────┘
                           ▲ REST API / SSE / 函数调用
@@ -85,11 +85,24 @@
 
 **CLI 终端模式** (`npm run start:cli`)：
 ```
+DeepAudio> ncm:login
+  → inquirer 交互选择登录方式
+  → ★ 网页自动登录 → startWebLogin() → puppeteer.launch()
+  → 用户在官方页面扫码/密码 → 检测 MUSIC_U → 自动关闭浏览器
+  → saveCookie() → 获取用户信息 → 提示输入 ncm:sync
+
 DeepAudio> 来点Lo-Fi
   → Router → handleNaturalLanguage()
   → callLLM() → printSay() + speakAsync()
   → getBestUrl() → player.play()
-  → Banner 顶部刷新
+  → Banner 顶部刷新（ANSI进度条█░）
+
+DeepAudio> play 周杰伦
+  → search() → 搜索结果列表 → play()
+  → Banner 进度条每秒刷新
+
+DeepAudio> taste
+  → getTasteProfile() → 流派/艺人/时段/聚类 → ANSI表格输出
 ```
 
 ### 1.3 部署形态
@@ -155,12 +168,12 @@ deepaudio/
 │   ├── window.js                      #   buildContextWindow()
 │   ├── parser.js                      #   Zod Decision
 │   └── prompts/persona.md             #   DJ 角色
-├── layer4-cli/                        # 第四层 CLI
-│   ├── repl.js                        #   readline REPL
-│   ├── commands.js                    #   快捷命令
-│   ├── banner.js                      #   状态栏
-│   ├── display.js                     #   美化输出
-│   ├── notifications.js               #   调度推送
+├── layer4-cli/                        # 第四层 CLI（★ 双模式之一）
+│   ├── repl.js                        #   readline REPL + 自然语言
+│   ├── commands.js                    #   快捷命令 + ★ Puppeteer网页登录
+│   ├── banner.js                      #   ANSI进度条+状态栏
+│   ├── display.js                     #   美化输出(DJ播报/播放/画像)
+│   ├── notifications.js               #   调度推送(ANSI无侵入)
 │   └── test-nl.mjs                    #   NL验证
 ├── bin/deepaudio.js                   # CLI 入口
 ├── package.json                       # start → node electron/main.js
@@ -368,9 +381,13 @@ npm run start:cli        # → DeepAudio> REPL
 | NL 管道 | `node layer4-cli/test-nl.mjs` | ✅ 3/3 LLM 调用通过 |
 | TTS | 直接 synthesize() 调用 | ✅ 46326 bytes |
 | 桌面 GUI | `npm start` → curl localhost:21370 | ✅ HTTP + SSE 正常 |
+| CLI REPL | `npm run start:cli` → DeepAudio> | ✅ readline + chalk + ANSI |
+| CLI Banner | Banner 进度条█░ + 状态刷新 | ✅ ANSI cursor save/restore |
+| CLI Commands | play/skip/like/taste/help 等 | ✅ 15+命令全部实现 |
+| CLI Login | ncm:login → inquirer → Puppeteer | ✅ 4种登录方式（★网页优先） |
 | QR码生成 | NeteaseCloudMusicApi login_qr_* | ✅ 真实API连接正常 |
 | 手机登录 | login_cellphone 接口 | ✅ code=502（密码错误=接口正常） |
-| **Puppeteer登录** | `npm start` → 点击登录 | ✅ Chrome自动打开官方页面 |
+| **Puppeteer登录** | GUI + CLI 双模式支持 | ✅ Chrome自动打开官方页面 |
 | **Cookie验证** | user_account 接口 | ✅ code=200 验证通过 |
 
 ---
@@ -380,4 +397,5 @@ npm run start:cli        # → DeepAudio> REPL
 | 版本 | 日期 | 主要变更 |
 |------|------|---------|
 | v2.2 | 2026-06-30 | GA版本：四层架构、蒸馏引擎、双模式界面 |
-| **v3.0** | **2026-06-30** | **Mineradio方案迁移：Puppeteer自动登录、头像昵称展示、anonymous_token修复、前端重构** |
+| v3.0 | 2026-06-30 | Mineradio方案迁移：Puppeteer自动登录、头像昵称展示、anonymous_token修复、前端重构 |
+| **v3.0.1** | **2026-07-01** | **CLI Puppeteer网页登录支持、DEVELOPMENT.md审计校正（双模式确认已实现）** |

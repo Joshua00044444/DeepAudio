@@ -1,8 +1,9 @@
 /**
  * TTS 语音合成 — 多引擎后端
  *
- * 1. Google Translate TTS（免费 HTTP，跨平台）
- * 2. Windows SAPI（内置离线，英文兜底）
+ * 1. edge-tts（Microsoft Edge TTS，免费中文，国内可用）★ v3.1 首选
+ * 2. Google Translate TTS（免费 HTTP）
+ * 3. Windows SAPI（内置离线，英文兜底）
  *
  * 对应需求：VOC-001, VOC-002
  */
@@ -13,7 +14,49 @@ import { writeFileSync, unlinkSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import https from 'node:https';
+import http from 'node:http';
 import logger from '../../layer2-local-brain/logger.js';
+
+// ---------------------------------------------------------------------------
+// Backend 0: edge-tts (首选 ★ v3.1)
+// ---------------------------------------------------------------------------
+
+/**
+ * edge-tts 使用 Microsoft Edge 在线 TTS
+ * 优点：免费、中文质量极高、国内可直接访问
+ * 使用 edge-tts npm 包（已安装）
+ */
+async function synthesizeEdge(text, voice = 'zh-CN-XiaoxiaoNeural') {
+  try {
+    const { EdgeTTS } = await import('edge-tts');
+    const tts = new EdgeTTS();
+    
+    // edge-tts 返回的是可读流或 buffer
+    const chunks = [];
+    const stream = await tts.synthesize(text, voice);
+    
+    if (Buffer.isBuffer(stream)) {
+      return stream;
+    }
+    
+    // 如果是流，收集所有 chunks
+    for await (const chunk of stream) {
+      if (chunk.type === 'audio' || Buffer.isBuffer(chunk)) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : chunk.data || chunk);
+      }
+    }
+    
+    const buf = Buffer.concat(chunks);
+    if (buf.length > 500) {
+      logger.debug(`TTS: edge-tts OK (${buf.length} bytes)`);
+      return buf;
+    }
+    throw new Error(`edge-tts returned small buffer: ${buf.length}b`);
+  } catch (e) {
+    logger.warn('TTS: edge-tts failed', { error: e.message });
+    throw e;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Backend 1: Google Translate TTS (free, no key, good Chinese)
@@ -108,20 +151,31 @@ $s.Dispose()
  * @param {string} [voice] - 保留参数，用于未来音色选择
  * @returns {Promise<Buffer>}
  */
-export async function synthesize(text, voice) {
+export async function synthesize(text, voice = 'default') {
   if (!text?.trim()) throw new Error('Empty TTS text');
 
-  // 1) Google Translate TTS (free, good Chinese)
+  // ★ 1) edge-tts (首选，中文质量高，国内可用)
   try {
-    logger.debug('TTS: Google...');
+    logger.debug('TTS: trying edge-tts...');
+    const buf = await synthesizeEdge(text);
+    if (buf && buf.length > 500) return buf;
+  } catch (e) {
+    logger.warn('TTS: edge-tts failed, falling back to Google', { error: e.message });
+  }
+
+  // 2) Google Translate TTS (free, good Chinese)
+  try {
+    logger.debug('TTS: trying Google...');
     const buf = await synthesizeGoogle(text);
-    logger.debug(`TTS: Google OK (${buf.length} bytes)`);
-    return buf;
+    if (buf && buf.length > 500) {
+      logger.debug(`TTS: Google OK (${buf.length} bytes)`);
+      return buf;
+    }
   } catch (e) {
     logger.warn('TTS: Google failed', { error: e.message });
   }
 
-  // 2) Windows SAPI (offline, English-only on most machines)
+  // 3) Windows SAPI (offline, English-only on most machines)
   if (platform() === 'win32') {
     try {
       const buf = await synthesizeSAPI(text);

@@ -1236,3 +1236,254 @@ input:focus-visible {
   background: rgba(29, 185, 84, 0.3);
   color: var(--text-primary);
 }
+
+/* ============================================
+   ★ v3.1: SONGS LIBRARY SECTION
+   ============================================ */
+.songs-section {
+  background: var(--bg-card);
+  margin: 0 16px 16px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.songs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border-color);
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.songs-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.songs-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.songs-action-btn {
+  padding: 6px 14px;
+  background: var(--accent-primary);
+  color: #000;
+  border: none;
+  font-family: var(--font-family);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.songs-action-btn:hover {
+  background: var(--accent-hover);
+  transform: translateY(-1px);
+}
+
+.songs-filter-select {
+  padding: 6px 10px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+  font-family: var(--font-family);
+  font-size: 12px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  outline: none;
+}
+
+.songs-filter-select:focus {
+  border-color: var(--accent-primary);
+}
+
+.songs-list {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.songs-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.songs-list::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 2px;
+}
+
+.song-item {
+  display: flex;
+  align-items: center;
+  padding: 10px 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+  transition: background 0.15s ease;
+  gap: 12px;
+}
+
+.song-item:hover {
+  background: var(--bg-elevated);
+}
+
+.song-item:last-child {
+  border-bottom: none;
+}
+
+.song-item-num {
+  font-size: 12px;
+  color: var(--text-muted);
+  min-width: 24px;
+  text-align: right;
+}
+
+.song-item-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.song-item-title {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.song-item-artist {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.song-item-source {
+  font-size: 10px;
+  color: var(--text-muted);
+  background: var(--bg-input);
+  padding: 2px 6px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.songs-empty {
+  padding: 32px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* ============================================
+   ★ v3.1: RECOMMENDATION REASON CARD
+   ============================================ */
+.msg.reason-card {
+  align-self: stretch;
+  max-width: 100%;
+}
+
+.reason-bubble {
+  background: linear-gradient(135deg, rgba(29, 185, 84, 0.08), rgba(29, 185, 84, 0.03));
+  border: 1px solid rgba(29, 185, 84, 0.2);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+
+.reason-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.reason-icon {
+  font-size: 14px;
+}
+
+.reason-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.reason-mode {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+.reason-text {
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+/* ============================================
+   ★ v3.1: MORNING BRIEF CARD
+   ============================================ */
+.msg.morning-brief {
+  align-self: stretch;
+  max-width: 100%;
+}
+
+.brief-card {
+  background: linear-gradient(135deg, rgba(255, 165, 0, 0.08), rgba(255, 140, 0, 0.03));
+  border: 1px solid rgba(255, 165, 0, 0.2);
+  border-radius: var(--radius-md);
+  padding: 16px;
+}
+
+.brief-header {
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffa500;
+  margin-bottom: 8px;
+}
+
+.brief-weather {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 165, 0, 0.1);
+}
+
+.brief-say {
+  font-size: 13px;
+  color: var(--text-primary);
+  line-height: 1.6;
+}
+
+/* ============================================
+   ★ v3.1: NL SAY EVENT (DJ播报高亮)
+   ============================================ */
+.msg.nl-say {
+  align-self: stretch;
+  max-width: 100%;
+}
+
+.nl-say-bubble {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02));
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  text-align: center;
+}
+
+.nl-say-text {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.6;
+}

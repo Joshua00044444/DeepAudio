@@ -219,18 +219,93 @@ async function cmdNcmLogin(_payload) {
   console.log(chalk.bold('\n🔐 网易云登录:'));
   console.log('');
 
+  // ★ v3.0: 增加 Puppeteer 网页登录选项（规避API风控）
   const { method } = await inquirer.prompt([{
     type: 'list',
     name: 'method',
     message: '请选择登录方式:',
     choices: [
+      { name: '★ 网页自动登录（推荐，无风控）', value: 'web' },
       { name: '手机号 + 密码', value: 'phone' },
       { name: '邮箱 + 密码',   value: 'email' },
-      { name: '二维码扫码',    value: 'qr' },
+      { name: '二维码扫码（可能被风控）', value: 'qr' },
     ],
   }]);
 
   try {
+    // ★ Puppeteer 网页登录（与GUI模式一致）
+    if (method === 'web') {
+      console.log(chalk.cyan('\n  🌐 正在启动浏览器...'));
+      console.log(chalk.gray('  系统Chrome/Edge将自动打开网易云音乐官方登录页'));
+      console.log(chalk.gray('  登录成功后浏览器自动关闭，无需手动操作'));
+      console.log('');
+
+      const { startWebLogin, getLoginStatus } = await import('../layer1-external/ncm/web-login.js');
+      const { sessionId } = await startWebLogin();
+
+      console.log(chalk.green('  ✓ 浏览器已打开，请在官方页面完成登录'));
+      console.log(chalk.gray('  等待登录中...'));
+
+      // 轮询登录状态（最多5分钟）
+      const maxWait = 300;
+      let waited = 0;
+
+      while (waited < maxWait) {
+        const status = getLoginStatus(sessionId);
+
+        if (status.status === 'success' && status.cookie) {
+          // 登录成功！保存Cookie
+          const { saveCookie } = await import('../layer1-external/ncm/cookie-store.js');
+          const { user_account } = await import('../layer1-external/ncm/loader.js');
+
+          await saveCookie(status.cookie);
+
+          // 获取用户信息
+          let userInfo = status.userInfo || {};
+          try {
+            const accountRes = await user_account({ cookie: status.cookie });
+            if (accountRes?.body?.code === 200) {
+              const profile = accountRes.body.profile || {};
+              userInfo = {
+                nickname: profile.nickname || userInfo.nickname || '用户',
+                userId: String(accountRes.body.account?.id || profile.userId || ''),
+                avatarUrl: profile.avatarUrl || '',
+              };
+            }
+          } catch (_) { /* 验证失败不阻断 */ }
+
+          console.log(chalk.green(`\n✅ 登录成功！欢迎 ${userInfo.nickname} (ID: ${userInfo.userId})`));
+          console.log(chalk.gray('  提示: 输入 ncm:sync 同步你的数据'));
+          return;
+        }
+
+        if (status.status === 'cancelled') {
+          console.log(chalk.yellow('\n  ⚠ 登录已取消'));
+          return;
+        }
+
+        if (status.status === 'timeout') {
+          console.log(chalk.yellow('\n  ⏰ 登录超时，请重试'));
+          return;
+        }
+
+        if (status.status === 'error') {
+          console.log(chalk.red(`\n  ❌ 登录出错: ${status.error}`));
+          return;
+        }
+
+        // 继续等待
+        waited++;
+        if (waited % 10 === 0) {
+          console.log(chalk.gray(`  ...等待中 (${waited}秒)`));
+        }
+        await new Promise(r => setTimeout(r, 1000));
+      }
+
+      console.log(chalk.yellow('\n  ⏰ 等待超时（5分钟），请重试'));
+      return;
+    }
+
     const { loginByPhone, loginByEmail, loginByQR } = await import('../layer1-external/ncm/account.js');
 
     if (method === 'phone') {
@@ -255,6 +330,7 @@ async function cmdNcmLogin(_payload) {
       const { waitForScan } = await loginByQR();
       console.log(chalk.cyan('\n📱 请打开网易云音乐 App 扫描二维码'));
       console.log(chalk.gray('  (二维码图片在浏览器中显示，如未自动打开请查看终端输出)'));
+      console.log(chalk.gray('  ⚠ 注意：API扫码可能触发"设备环境异常"，建议改用网页登录'));
       console.log(chalk.gray('  等待扫码中...'));
       try {
         const result = await waitForScan();
@@ -262,6 +338,9 @@ async function cmdNcmLogin(_payload) {
         console.log(chalk.gray('  提示: 输入 ncm:sync 同步你的数据'));
       } catch (e) {
         console.log(chalk.red(`\n❌ 扫码失败: ${e.message}`));
+        if (e.message.includes('环境异常')) {
+          console.log(chalk.yellow('  💡 提示：请改用"网页自动登录"方式'));
+        }
       }
     }
   } catch (e) {
@@ -272,25 +351,35 @@ async function cmdNcmLogin(_payload) {
 
 async function cmdNcmSync(_payload) {
   const spinner = (await import('ora')).default;
-  const spin = spinner('正在同步网易云数据...').start();
+  const spin = spinner('正在智能同步网易云数据...').start();
 
   try {
-    const { syncAll } = await import('../layer1-external/ncm/user-data.js');
-    const result = await syncAll();
+    // ★ v3.1: 使用智能同步（有缓存优先）
+    const { smartSync } = await import('../layer1-external/ncm/sync-manager.js');
+    const result = await smartSync({ force: true, maxCacheAge: 0 }); // ncm:sync 强制拉取
 
-    spin.succeed(chalk.green('数据同步完成！'));
+    if (result.fromCache && result.syncType === 'stale_cache') {
+      spin.warn(chalk.yellow(`同步失败，使用旧缓存 (${result.totalSongs} 首)`));
+    } else {
+      spin.succeed(chalk.green('数据同步完成！'));
+    }
+
     console.log('');
     console.log(chalk.bold('📊 同步结果:'));
-    console.log(`  ❤ 收藏歌曲: ${chalk.cyan(result.liked.toLocaleString())} 首`);
-    console.log(`  📋 歌单:     ${chalk.cyan(result.playlist_count)} 个 (${result.playlist_songs.toLocaleString()} 首)`);
-    console.log(`  🕐 听歌历史: ${chalk.cyan(result.history.toLocaleString())} 首`);
+    console.log(`  ❤ 收藏歌曲: ${chalk.cyan((result.counts?.liked || 0).toLocaleString())} 首`);
+    console.log(`  📋 歌单歌曲: ${chalk.cyan((result.counts?.playlists || 0).toLocaleString())} 首`);
+    console.log(`  🕐 听歌历史: ${chalk.cyan((result.counts?.history || 0).toLocaleString())} 首`);
+    console.log(`  📦 总计:     ${chalk.cyan((result.totalSongs || 0).toLocaleString())} 首`);
+    if (result.fromCache) {
+      console.log(chalk.gray(`  💾 来源: 本地缓存 (${result.ageStr || '未知'})`));
+    }
     console.log('');
     console.log(chalk.gray('  💡 输入 taste 查看蒸馏画像'));
   } catch (e) {
     spin.fail(chalk.red(`同步失败: ${e.message}`));
     logger.error('cmdNcmSync: failed', { error: e.message });
 
-    if (e.message.includes('Not logged in') || e.message.includes('cookie')) {
+    if (e.message.includes('Not logged in') || e.message.includes('cookie') || e.message.includes('Cannot determine user ID')) {
       console.log(chalk.yellow('  请先执行 ncm:login 登录网易云账号'));
     }
   }

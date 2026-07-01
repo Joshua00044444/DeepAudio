@@ -1,5 +1,6 @@
 // DeepAudio Desktop Renderer — Modern Minimal Dark Theme
 // UI Logic (fetch + SSE) with Clock Display
+// v3.1: HTML5 Audio player integration
 
 const API = 'http://localhost:21370';
 const $ = (s) => document.querySelector(s);
@@ -9,6 +10,55 @@ const $ = (s) => document.querySelector(s);
 // ---------------------------------------------------------------------------
 let isLoggedIn = false;
 let currentStatus = { state: 'idle', current: null, queue_length: 0, position_ms: 0 };
+
+// ---------------------------------------------------------------------------
+// ★ v3.1: HTML5 Audio Player (GUI 模式主要播放方案)
+// ---------------------------------------------------------------------------
+const audioPlayer = new Audio();
+audioPlayer.preload = 'auto';
+audioPlayer.volume = 0.8;
+let _audioTrackId = null;
+
+// 播放进度上报定时器
+let _progressTimer = null;
+
+audioPlayer.addEventListener('loadedmetadata', () => {
+  if (currentStatus.current && !currentStatus.current.duration_ms) {
+    currentStatus.current.duration_ms = audioPlayer.duration * 1000;
+  }
+});
+
+audioPlayer.addEventListener('timeupdate', () => {
+  if (audioPlayer.duration && currentStatus.current) {
+    currentStatus.position_ms = audioPlayer.currentTime * 1000;
+    currentStatus.current.duration_ms = audioPlayer.duration * 1000;
+  }
+});
+
+audioPlayer.addEventListener('ended', () => {
+  console.log('Audio ended, requesting next track');
+  currentStatus.state = 'idle';
+  api('/api/player', { action: 'skip', payload: { reason: 'track_end' } });
+});
+
+audioPlayer.addEventListener('error', (e) => {
+  console.error('Audio playback error:', audioPlayer.error);
+  addChat('info', '⚠ 音频播放失败，正在尝试备用...');
+  // 通知后端跳过当前歌曲
+  api('/api/player', { action: 'skip', payload: { reason: 'playback_error' } });
+});
+
+audioPlayer.addEventListener('play', () => {
+  currentStatus.state = 'playing';
+  updateNowPlaying(currentStatus);
+});
+
+audioPlayer.addEventListener('pause', () => {
+  if (currentStatus.state !== 'idle') {
+    currentStatus.state = 'paused';
+    updateNowPlaying(currentStatus);
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Clock Update Functionality
@@ -126,6 +176,81 @@ sse.addEventListener('qr-scanned', (e) => {
 sse.addEventListener('taste-profile', (e) => {
   const profile = JSON.parse(e.data);
   addChat('info', `🔬 蒸馏完成: ${profile.total_songs?.toLocaleString()} 首`);
+});
+
+// ★ v3.1: 接收后端播放指令 → HTML5 Audio 播放
+sse.addEventListener('play-command', (e) => {
+  const { action, url, track } = JSON.parse(e.data);
+  console.log('play-command:', action, track?.title);
+
+  switch (action) {
+    case 'play':
+      if (url && track) {
+        // 更新当前播放状态
+        currentStatus.current = {
+          song_id: track.song_id,
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          duration_ms: track.duration_ms || 240000,
+        };
+        currentStatus.state = 'playing';
+        currentStatus.position_ms = 0;
+        _audioTrackId = track.song_id;
+
+        // 播放
+        audioPlayer.src = url;
+        audioPlayer.play().then(() => {
+          updateNowPlaying(currentStatus);
+          addChat('song', `▶ ${track.artist || ''} - ${track.title || ''}`);
+        }).catch(err => {
+          console.error('HTML5 Audio play() failed:', err);
+          addChat('info', '⚠ 播放失败，正在尝试备用引擎...');
+          // 后端已同时启动了系统播放器作为备用
+        });
+      }
+      break;
+
+    case 'pause':
+      audioPlayer.pause();
+      currentStatus.state = 'paused';
+      updateNowPlaying(currentStatus);
+      break;
+
+    case 'resume':
+      audioPlayer.play().catch(() => {});
+      currentStatus.state = 'playing';
+      updateNowPlaying(currentStatus);
+      break;
+  }
+});
+
+// ★ v3.1: 调度事件（早间播报、情绪检测、闹钟等）
+sse.addEventListener('scheduler-event', (e) => {
+  const event = JSON.parse(e.data);
+  console.log('scheduler-event:', event.type);
+
+  switch (event.type) {
+    case 'morning_plan':
+    case 'morning_brief':
+      showMorningBrief(event);
+      break;
+    case 'mood_adjust':
+    case 'mood_check':
+      if (event.say) addChat('dj', event.say);
+      break;
+    case 'alarm':
+      addChat('dj', `⏰ ${event.message || '时间到了！'}`);
+      break;
+  }
+});
+
+// ★ v3.1: NL 决策事件（推荐理由卡片展示）
+sse.addEventListener('nl-decision', (e) => {
+  const { reason, tracks, mode } = JSON.parse(e.data);
+  if (reason) {
+    showRecommendationReason(reason, mode);
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -489,18 +614,28 @@ $('#btn-login').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Player Controls
+// Player Controls (v3.1: HTML5 Audio 即时反馈)
 // ---------------------------------------------------------------------------
 $('#btn-play').addEventListener('click', async () => {
   const st = currentStatus.state;
   if (st === 'playing') {
+    // 暂停：先停前端 Audio，再通知后端
+    audioPlayer.pause();
+    currentStatus.state = 'paused';
+    updateNowPlaying(currentStatus);
     await api('/api/player', { action: 'pause' });
   } else if (st === 'paused') {
+    // 恢复：先播前端 Audio，再通知后端
+    audioPlayer.play().catch(() => {});
+    currentStatus.state = 'playing';
+    updateNowPlaying(currentStatus);
     await api('/api/player', { action: 'resume' });
   }
 });
 
 $('#btn-next').addEventListener('click', async () => {
+  audioPlayer.pause();
+  currentStatus.state = 'idle';
   await api('/api/player', { action: 'skip' });
   addChat('info', '已跳过当前歌曲');
 });
@@ -535,12 +670,19 @@ async function syncData() {
     return;
   }
   
-  addChat('info', '正在同步数据...');
+  addChat('info', '正在智能同步数据...');
   
   try {
-    const r = await api('/api/sync', {});
+    // ★ v3.1: 使用智能同步 API
+    const r = await api('/api/sync/smart', { force: false });
     if (r.success) {
-      addChat('dj', `同步完成！收藏 ${r.liked?.toLocaleString()} 首歌曲，${r.playlist_count} 个歌单`);
+      if (r.fromCache) {
+        addChat('dj', `📦 使用本地缓存 — ${r.totalSongs?.toLocaleString()} 首歌曲就绪`);
+      } else {
+        addChat('dj', `✅ 同步完成！收藏 ${r.counts?.liked?.toLocaleString() || 0} 首，歌单 ${r.counts?.playlists?.toLocaleString() || 0} 首，历史 ${r.counts?.history?.toLocaleString() || 0} 首`);
+      }
+      // ★ v3.1: 自动加载歌曲列表
+      setTimeout(() => loadSongsList(''), 500);
     } else {
       addChat('info', `同步失败：${r.error}`);
     }
@@ -672,4 +814,109 @@ function fmtTime(ms) {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+// ★ v3.1: Helper functions for scheduler events and recommendation cards
+function showMorningBrief(event) {
+  const container = $('#chat-messages');
+  const el = document.createElement('div');
+  el.className = 'msg morning-brief';
+  el.innerHTML = `
+    <div class="brief-card">
+      <div class="brief-header">🌅 早间播报</div>
+      ${event.weather ? `<div class="brief-weather">${event.weather}</div>` : ''}
+      <div class="brief-say">${escapeHtml(event.say || '')}</div>
+    </div>
+  `;
+  container.appendChild(el);
+  container.scrollTop = container.scrollHeight;
+}
+
+// ★ v3.1: Songs List Functions
+async function loadSongsList(source = '') {
+  const listEl = $('#songs-list');
+  listEl.innerHTML = '<div class="songs-empty">加载中...</div>';
+
+  try {
+    const r = await api(`/api/songs?source=${encodeURIComponent(source)}&limit=50`);
+
+    if (!r.success || !r.songs || r.songs.length === 0) {
+      listEl.innerHTML = '<div class="songs-empty">暂无歌曲，请先同步数据</div>';
+      return;
+    }
+
+    listEl.innerHTML = '';
+    r.songs.forEach((s, i) => {
+      const el = document.createElement('div');
+      el.className = 'song-item';
+      el.title = `点击播放: ${s.artist} - ${s.title}`;
+      el.innerHTML = `
+        <span class="song-item-num">${i + 1}</span>
+        <div class="song-item-info">
+          <div class="song-item-title">${escapeHtml(s.title)}</div>
+          <div class="song-item-artist">${escapeHtml(s.artist)}</div>
+        </div>
+        <span class="song-item-source">${formatSource(s.source)}</span>
+      `;
+      el.addEventListener('click', () => playSongFromCache(s));
+      listEl.appendChild(el);
+    });
+  } catch (err) {
+    listEl.innerHTML = '<div class="songs-empty">加载失败，请检查连接</div>';
+    console.error('loadSongsList error:', err);
+  }
+}
+
+async function playSongFromCache(song) {
+  addChat('info', `🎵 正在准备播放: ${song.artist} - ${song.title}`);
+  await api('/api/player', {
+    action: 'play',
+    payload: {
+      song_id: song.song_id,
+      title: song.title,
+      artist: song.artist,
+      album: song.album,
+    }
+  });
+}
+
+function formatSource(source) {
+  if (source === 'liked') return '❤';
+  if (source === 'history') return '🕐';
+  if (source && source.startsWith('playlist:')) return '📋';
+  return source || '';
+}
+
+// Songs filter change handler
+$('#song-filter').addEventListener('change', function () {
+  loadSongsList(this.value);
+});
+
+// Load NCM button handler
+$('#btn-load-ncm').addEventListener('click', async () => {
+  addChat('info', '🎲 正在从缓存加载歌曲到播放队列...');
+  const r = await api('/api/player/load-ncm', { sources: ['liked', 'history', 'playlists'], limit: 50 });
+  if (r.success) {
+    addChat('info', `✅ 已加载 ${r.tracksLoaded} 首歌曲到播放队列`);
+  } else {
+    addChat('info', '⚠ 加载失败，请先同步数据');
+  }
+});
+
+function showRecommendationReason(reason, mode) {
+  const container = $('#chat-messages');
+  const el = document.createElement('div');
+  el.className = 'msg reason-card';
+  el.innerHTML = `
+    <div class="reason-bubble">
+      <div class="reason-header">
+        <span class="reason-icon">💡</span>
+        <span class="reason-label">推荐理由</span>
+        <span class="reason-mode">${mode === 'llm' ? '🤖 AI 推荐' : '📋 规则模式'}</span>
+      </div>
+      <div class="reason-text">${escapeHtml(reason)}</div>
+    </div>
+  `;
+  container.appendChild(el);
+  container.scrollTop = container.scrollHeight;
 }

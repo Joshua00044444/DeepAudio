@@ -61,6 +61,18 @@ async function fireJob(planId, action, payload) {
 }
 
 // ---------------------------------------------------------------------------
+// v3.1: SSE 广播（供 GUI 前端接收调度事件）
+// ---------------------------------------------------------------------------
+
+function broadcastSchedulerEvent(type, data) {
+  try {
+    if (typeof globalThis._broadcastSSE === 'function') {
+      globalThis._broadcastSSE('scheduler-event', { type, ...data, timestamp: Date.now() });
+    }
+  } catch { /* ignore */ }
+}
+
+// ---------------------------------------------------------------------------
 // Handlers
 // ---------------------------------------------------------------------------
 
@@ -69,6 +81,10 @@ async function handleMorningPlan(_payload) {
   try {
     const { pushSchedulerEvent } = await import('../layer4-cli/notifications.js');
     pushSchedulerEvent('morning_plan', {
+      say: `早上好！今天是 ${new Date().toLocaleDateString('zh-CN')}，开始新的一天吧～`,
+    });
+    // ★ v3.1: SSE 广播
+    broadcastSchedulerEvent('morning_plan', {
       say: `早上好！今天是 ${new Date().toLocaleDateString('zh-CN')}，开始新的一天吧～`,
     });
   } catch (e) { logger.error('morning_plan failed', { error: e.message }); }
@@ -112,6 +128,8 @@ async function handleMorningBrief(_payload) {
     // 推送 CLI 通知
     const { pushSchedulerEvent } = await import('../layer4-cli/notifications.js');
     pushSchedulerEvent('morning_brief', { say: speakText, weather: weatherText });
+    // ★ v3.1: SSE 广播
+    broadcastSchedulerEvent('morning_brief', { say: speakText, weather: weatherText });
   } catch (e) { logger.error('morning_brief failed', { error: e.message }); }
 }
 

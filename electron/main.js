@@ -71,6 +71,24 @@ async function initBackend() {
   await initDB();
   const { startScheduler } = await import('../layer2-local-brain/scheduler.js');
   startScheduler();
+
+  // ★ v3.1: 登录后自动触发智能同步
+  try {
+    const { loadCookie } = await import('../layer1-external/ncm/cookie-store.js');
+    const cookie = await loadCookie();
+    if (cookie) {
+      const { smartSync } = await import('../layer1-external/ncm/sync-manager.js');
+      const result = await smartSync({ force: false, maxCacheAge: 24 * 60 * 60 * 1000 });
+      if (result.fromCache) {
+        logger.info(`Desktop: using cached data — ${result.totalSongs} songs (${result.ageStr})`);
+      } else {
+        logger.info(`Desktop: auto-synced — ${result.totalSongs} songs`);
+      }
+    }
+  } catch (e) {
+    logger.warn('Desktop: auto-sync skipped', { error: e.message });
+  }
+
   logger.info('Desktop: backend ready');
 }
 
@@ -540,6 +558,56 @@ async function handleAPI(req, res, body) {
     }
 
     // --- Sync ---
+
+    // ★ v3.1: 智能同步（有缓存就用缓存）
+    if (path === '/api/sync/smart' && req.method === 'POST') {
+      try {
+        const { smartSync } = await import('../layer1-external/ncm/sync-manager.js');
+        const force = body.force === true;
+        const result = await smartSync({ force, maxCacheAge: 24 * 60 * 60 * 1000 });
+        const { getTasteProfile } = await import('../layer1-external/distiller/engine.js');
+        broadcastSSE('taste-profile', getTasteProfile());
+        return json(res, { success: true, ...result });
+      } catch (e) {
+        logger.error('API: smart sync failed', { error: e.message });
+        return json(res, { success: false, error: e.message }, 500);
+      }
+    }
+
+    // ★ v3.1: 获取同步状态
+    if (path === '/api/sync/status') {
+      try {
+        const { getSyncStatus } = await import('../layer1-external/ncm/sync-manager.js');
+        return json(res, { success: true, ...getSyncStatus() });
+      } catch (e) {
+        return json(res, { success: false, error: e.message }, 500);
+      }
+    }
+
+    // ★ v3.1: 获取本地缓存的歌曲列表
+    if (path === '/api/songs') {
+      const { getCachedSongs, getCachedSongCounts } = await import('../layer1-external/ncm/sync-manager.js');
+      const source = url.searchParams.get('source') || '';
+      const page = parseInt(url.searchParams.get('page') || '1');
+      const limit = Math.min(parseInt(url.searchParams.get('limit') || '50'), 500);
+      const offset = (page - 1) * limit;
+
+      const songs = getCachedSongs({ source: source || undefined, limit, offset });
+      const counts = getCachedSongCounts();
+      return json(res, {
+        success: true,
+        songs,
+        counts,
+        pagination: { page, limit, total: source ? (counts[source] || 0) : counts.total }
+      });
+    }
+
+    // ★ v3.1: 获取各分类数量
+    if (path === '/api/songs/count') {
+      const { getCachedSongCounts } = await import('../layer1-external/ncm/sync-manager.js');
+      return json(res, { success: true, ...getCachedSongCounts() });
+    }
+
     if (path === '/api/sync' && req.method === 'POST') {
       const { syncAll } = await import('../layer1-external/ncm/user-data.js');
       const result = await syncAll();
@@ -550,37 +618,67 @@ async function handleAPI(req, res, body) {
 
     // --- NL Query ---
     if (path === '/api/nl' && req.method === 'POST') {
-      const { callLLM } = await import('../layer2-local-brain/deepseek.js');
-      const { decision, mode, latency_ms } = await callLLM({ userInput: body.text });
+      try {
+        const { handleNaturalLanguage } = await import('../layer2-local-brain/nl-handler.js');
 
-      // Resolve URLs
-      const { getBestUrl, search } = await import('../layer1-external/music/netease.js');
-      const tracks = [];
-      for (const s of (decision.play || [])) {
-        if (!s.song_id) continue;
-        const u = await getBestUrl(s.song_id);
-        if (u?.url) tracks.push({ song_id: s.song_id, title: s.title || '', artist: s.artist || '', url: u.url, source: 'llm_recommend' });
-      }
-      if (tracks.length === 0 && decision.play?.length > 0) {
-        for (const s of decision.play) {
-          const q = s.artist ? `${s.artist} ${s.title || ''}` : s.title;
-          if (!q) continue;
-          const results = await search(q, 1);
-          if (results.length > 0) {
-            const u = await getBestUrl(results[0].song_id);
-            if (u?.url) { tracks.push({ song_id: results[0].song_id, title: results[0].title, artist: results[0].artist, url: u.url, source: 'user_command' }); break; }
-          }
-        }
-      }
-      if (tracks.length > 0) {
-        const { play } = await import('../layer2-local-brain/player.js');
-        await play(tracks);
-      }
+        const result = await handleNaturalLanguage(body.text, {
+          onSay: (say) => {
+            // SSE 推送 DJ 播报
+            broadcastSSE('nl-say', { say, timestamp: Date.now() });
+          },
+          onTracks: (tracks, decision) => {
+            // SSE 推送推荐理由 + 歌曲
+            broadcastSSE('nl-decision', {
+              reason: decision?.reason || '',
+              tracks: tracks.map(t => ({
+                song_id: t.song_id, title: t.title, artist: t.artist, match_method: t.match_method,
+              })),
+              mode: result.mode,
+            });
+          },
+        });
 
-      return json(res, { success: true, decision: { say: decision.say, reason: decision.reason, play: tracks.map(t => ({ song_id: t.song_id, title: t.title, artist: t.artist })) }, mode, latency_ms });
+        return json(res, {
+          success: result.success,
+          decision: {
+            say: result.decision?.say || '',
+            reason: result.decision?.reason || '',
+            play: result.tracks.map(t => ({
+              song_id: t.song_id, title: t.title, artist: t.artist, match_method: t.match_method,
+            })),
+          },
+          mode: result.mode,
+          latency_ms: result.latency_ms,
+          tracks_count: result.tracks.length,
+          error: result.error,
+        });
+      } catch (e) {
+        logger.error('API: NL failed', { error: e.message });
+        return json(res, { success: false, error: e.message }, 500);
+      }
     }
 
     // --- Player ---
+
+    // ★ v3.1: 从缓存加载网易云歌曲到播放队列
+    if (path === '/api/player/load-ncm' && req.method === 'POST') {
+      try {
+        const player = await import('../layer2-local-brain/player.js');
+        const sources = body.sources || ['liked', 'history', 'playlists'];
+        const limit = body.limit || 50;
+        const tracks = player.loadNCMToQueue({ sources, limit, shuffle: true });
+        return json(res, { success: true, tracksLoaded: tracks.length });
+      } catch (e) {
+        return json(res, { success: false, error: e.message }, 500);
+      }
+    }
+
+    // ★ v3.1: 获取播放队列
+    if (path === '/api/player/queue') {
+      const player = await import('../layer2-local-brain/player.js');
+      return json(res, { success: true, ...player.getQueue() });
+    }
+
     if (path === '/api/player' && req.method === 'POST') {
       const player = await import('../layer2-local-brain/player.js');
       const { action, payload } = body;
@@ -699,6 +797,10 @@ const server = http.createServer((req, res) => {
 
 async function boot() {
   await initBackend();
+
+  // ★ v3.1: 注册 SSE 广播器，使 player.js 能推送播放指令到 GUI 前端
+  const { setSSEBroadcaster } = await import('../layer2-local-brain/player.js');
+  setSSEBroadcaster(broadcastSSE);
 
   // Player state listener → SSE
   const { onStateChange } = await import('../layer2-local-brain/player.js');

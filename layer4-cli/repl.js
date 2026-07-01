@@ -117,110 +117,48 @@ async function handleNaturalLanguage(userInput) {
   }).start();
 
   try {
-    // 1) 调用 DeepSeek LLM 获取决策
-    const { callLLM } = await import('../layer2-local-brain/deepseek.js');
-    const { decision, mode, latency_ms } = await callLLM({ userInput });
+    // ★ v3.1: 使用统一 NL 处理模块（三层降级）
+    const { handleNaturalLanguage: processNL } = await import('../layer2-local-brain/nl-handler.js');
 
-    spinner.stop();
+    const result = await processNL(userInput, {
+      onSay: (say) => {
+        spinner.stop();
+        printSay(say);
+        // 异步 TTS
+        speakAsync(say);
+      },
+      onTracks: (tracks, decision) => {
+        // 展示推荐理由
+        if (decision?.reason) {
+          printReason(decision.reason);
+        }
+        // 展示模式
+        const modeTag = result.mode === 'llm'
+          ? chalk.gray(`  [AI 推荐 · ${result.latency_ms}ms]`)
+          : result.mode === 'rules'
+            ? chalk.gray(`  [规则模式 · ${result.latency_ms}ms]`)
+            : chalk.gray(`  [搜索模式 · ${result.latency_ms}ms]`);
+        console.log(modeTag);
 
-    // 2) 展示 DJ 播报 + TTS 语音
-    if (decision.say) {
-      printSay(decision.say);
-      // 异步 TTS 播报（不阻塞后续音乐加载）
-      speakAsync(decision.say);
-    } else {
-      console.log('');
+        // 展示歌曲
+        if (tracks.length > 0) {
+          printPlay(tracks.slice(0, 1));
+        }
+      },
+      onError: (err) => {
+        spinner.fail(chalk.red(`处理失败: ${err.message}`));
+      },
+    });
+
+    // 如果 onSay 没触发（无 LLM 决策），手动关闭 spinner
+    if (!result.decision?.say) {
+      spinner.stop();
     }
 
-    // 3) 展示推荐理由
-    if (decision.reason) {
-      printReason(decision.reason);
-    }
-
-    // 4) 展示模式标签
-    const modeTag = mode === 'rules'
-      ? chalk.gray(`  [规则模式 · ${latency_ms}ms]`)
-      : chalk.gray(`  [AI 推荐 · ${latency_ms}ms]`);
-    console.log(modeTag);
-
-    // 5) 解析歌曲 URL 并播放
-    if (decision.play && decision.play.length > 0) {
-      console.log(chalk.gray(`  ▶ 正在准备 ${decision.play.length} 首歌曲...`));
-
-      const { getBestUrl } = await import('../layer1-external/music/netease.js');
-      const tracks = [];
-
-      for (const s of decision.play) {
-        if (!s.song_id) continue;
-
-        const urlResult = await getBestUrl(s.song_id);
-        if (urlResult && urlResult.url) {
-          tracks.push({
-            song_id: s.song_id,
-            title: s.title || '',
-            artist: s.artist || '',
-            url: urlResult.url,
-            duration_ms: 240000,
-            source: mode === 'llm' ? 'llm_recommend' : 'rules_fallback',
-          });
-        } else {
-          logger.warn(`handleNL: no URL for ${s.song_id} (${s.title})`);
-        }
-      }
-
-      if (tracks.length > 0) {
-        const { play } = await import('../layer2-local-brain/player.js');
-        printPlay(tracks.slice(0, 1));
-        await play(tracks);
-      } else {
-        // 所有ID都是假ID（未登录时LLM幻觉）→ 用歌名+艺人搜真实歌曲
-        console.log(chalk.gray('  🔍 正在搜索真实歌曲...'));
-        const { search } = await import('../layer1-external/music/netease.js');
-        const { play } = await import('../layer2-local-brain/player.js');
-
-        for (const s of decision.play) {
-          const q = s.artist ? `${s.artist} ${s.title || ''}` : (s.title || '');
-          if (!q.trim()) continue;
-          const results = await search(q, 2);
-          if (results.length > 0) {
-            printPlay([results[0]]);
-            await play(results.map(r => ({
-              song_id: r.song_id, title: r.title, artist: r.artist,
-              duration_ms: r.duration_ms, source: 'user_command',
-            })));
-            break; // 搜到第一首就播
-          }
-        }
-      }
-    } else {
-      // 没有歌曲推荐 — 基于蒸馏偏好搜索
-      console.log(chalk.gray('  🔍 基于你的口味偏好搜索中...'));
-      try {
-        const { getTasteProfile } = await import('../layer1-external/distiller/engine.js');
-        const profile = getTasteProfile();
-        const topArtist = profile.top_artists?.[0];
-        const query = topArtist ? topArtist.name : userInput;
-
-        const { search } = await import('../layer1-external/music/netease.js');
-        const results = await search(query, 3);
-        if (results.length > 0) {
-          const { play } = await import('../layer2-local-brain/player.js');
-          await play(results.map(r => ({
-            song_id: r.song_id, title: r.title, artist: r.artist,
-            duration_ms: r.duration_ms, source: 'user_command',
-          })));
-        }
-      } catch (fallbackErr) {
-        logger.error('handleNL: fallback search failed', { error: fallbackErr.message });
-      }
-    }
-  } catch (err) {
-    spinner.fail(chalk.red(`处理失败: ${err.message}`));
-    logger.error('handleNL: failed', { error: err.message });
-
-    // 降级：直接搜索
-    console.log(chalk.gray('  🔍 降级为直接搜索...'));
-    try {
+    // 降级：什么都没搜到时走直接搜索
+    if (!result.success || result.tracks.length === 0) {
+      spinner.stop();
+      console.log(chalk.gray('  🔍 降级为直接搜索...'));
       const { search } = await import('../layer1-external/music/netease.js');
       const results = await search(userInput, 3);
       if (results.length > 0) {
@@ -232,9 +170,11 @@ async function handleNaturalLanguage(userInput) {
       } else {
         console.log(chalk.yellow(`  ⚠ 未找到 "${userInput}" 相关歌曲`));
       }
-    } catch {
-      console.log(chalk.red('  搜索服务暂时不可用'));
     }
+  } catch (err) {
+    spinner.fail(chalk.red(`处理失败: ${err.message}`));
+    logger.error('handleNL: failed', { error: err.message });
+    console.log(chalk.red('  搜索服务暂时不可用'));
   }
 }
 

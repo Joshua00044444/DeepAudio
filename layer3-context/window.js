@@ -63,12 +63,38 @@ export async function buildContextWindow(overrides = {}) {
     } catch { /* ignore */ }
   }
 
+  // ★ v3.1: 计算会话上下文（连续跳过、最近点赞等）
+  let sessionContext = {};
+  try {
+    const db = getDB();
+    // 最近 10 首的跳过情况
+    const recentPlaysAll = db.prepare(
+      `SELECT skip_reason, user_liked FROM plays ORDER BY started_at DESC LIMIT 10`
+    ).all();
+    
+    let consecutiveSkips = 0;
+    for (const p of recentPlaysAll) {
+      if (p.skip_reason === 'manual') {
+        consecutiveSkips++;
+      } else {
+        break;
+      }
+    }
+    
+    const lastLiked = recentPlaysAll.find(p => p.user_liked === 1);
+    sessionContext = {
+      consecutive_skips: consecutiveSkips,
+      last_liked: lastLiked ? `${lastLiked.artist} - ${lastLiked.title}` : null,
+    };
+  } catch { /* ignore */ }
+
   const slots = {
     taste_profile: tasteProfile,
     env: { ...env, ...overrides.env },
     state: {
       recent_plays: recentPlays,
       recent_messages: recentMessages,
+      session_context: sessionContext,
       ...overrides.state,
     },
     ...overrides,

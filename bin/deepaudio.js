@@ -52,6 +52,19 @@ async function main() {
       const status = await initNCM();
       if (status.loggedIn) {
         logger.info(`NCM: logged in as ${status.nickname || 'user'} (ID: ${status.userId || 'unknown'})`);
+
+        // ★ v3.1: 自动触发智能同步（有缓存就用缓存，否则增量拉取）
+        try {
+          const { smartSync } = await import('../layer1-external/ncm/sync-manager.js');
+          const syncResult = await smartSync({ force: false, maxCacheAge: 24 * 60 * 60 * 1000 });
+          if (syncResult.fromCache) {
+            logger.info(`NCM: using cached data — ${syncResult.totalSongs} songs (${syncResult.ageStr})`);
+          } else {
+            logger.info(`NCM: auto-synced — ${syncResult.totalSongs} songs (liked: ${syncResult.counts?.liked}, playlists: ${syncResult.counts?.playlists}, history: ${syncResult.counts?.history})`);
+          }
+        } catch (syncErr) {
+          logger.warn('NCM auto-sync skipped', { error: syncErr.message });
+        }
       } else {
         logger.info('NCM: not logged in — use ncm:login to authenticate');
       }
