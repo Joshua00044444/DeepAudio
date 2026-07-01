@@ -44,15 +44,24 @@ function loadStaticMap() {
 // Genre cache (state.db genre_cache table)
 // ---------------------------------------------------------------------------
 
+// 延迟加载 state.js (修复: 必须 await)
+let _getDBCache = null;
+async function _getDBModule() {
+  if (!_getDBCache) {
+    _getDBCache = import('../../layer2-local-brain/state.js');
+  }
+  return _getDBCache;  // 返回 Promise<Module>
+}
+
 /**
  * 从 DB 缓存中查找
  * @param {string} artist
  * @returns {{genres: string[], confidence: number}|null}
  */
-function lookupCache(artist) {
+async function lookupCache(artist) {
   try {
-    const { getDB } = _getDB();
-    const db = getDB();
+    const stateModule = await _getDBModule();
+    const db = stateModule.getDB();
     const row = db.prepare('SELECT genres, confidence FROM genre_cache WHERE artist = ?').get(artist);
     if (row) {
       return {
@@ -60,7 +69,7 @@ function lookupCache(artist) {
         confidence: row.confidence || 0.9,
       };
     }
-  } catch { /* DB not ready */ }
+  } catch (e) { /* DB not ready */ }
   return null;
 }
 
@@ -70,24 +79,15 @@ function lookupCache(artist) {
  * @param {string[]} genres
  * @param {number} confidence
  */
-function writeCache(artist, genres, confidence) {
+async function writeCache(artist, genres, confidence) {
   try {
-    const { getDB } = _getDB();
-    const db = getDB();
+    const stateModule = await _getDBModule();
+    const db = stateModule.getDB();
     db.prepare(
       `INSERT OR REPLACE INTO genre_cache (artist, genres, confidence, updated_at)
        VALUES (?, ?, ?, ?)`
     ).run(artist, JSON.stringify(genres), confidence, Date.now());
-  } catch { /* DB not ready */ }
-}
-
-// 延迟加载 state.js
-let _getDBCache = null;
-function _getDB() {
-  if (!_getDBCache) {
-    _getDBCache = import('../../layer2-local-brain/state.js');
-  }
-  return _getDBCache;
+  } catch (e) { /* DB not ready */ }
 }
 
 // ---------------------------------------------------------------------------
@@ -96,20 +96,21 @@ function _getDB() {
 
 /**
  * 通过 NetEase API 查询艺人信息获取标签
+ * v3.1 fix: 使用 artist_detail 接口代替 search，更准确
  * @param {string} artist
  * @returns {Promise<{genres: string[], confidence: number}>}
  */
 async function lookupViaAPI(artist) {
   try {
-    // 使用搜索接口找到艺人 ID，再查艺人详情
-    const { search } = await import('../ncm/loader.js');
-    const { getCookie } = await import('../ncm/account.js');
-
     const cookie = await getCookie();
     if (!cookie) {
       logger.debug(`genre-map: no cookie, skip API lookup for "${artist}"`);
       return { genres: ['其他'], confidence: 0 };
     }
+
+    // 方案1: 先搜索艺人获取 ID
+    const { search, artist_detail } = await import('../ncm/loader.js');
+    const { getCookie } = await import('../ncm/account.js');
 
     const res = await search({ keywords: artist, type: 100, limit: 1, cookie });
     const artists = res?.body?.result?.artists;
@@ -117,26 +118,37 @@ async function lookupViaAPI(artist) {
       return { genres: ['其他'], confidence: 0 };
     }
 
-    // 检查是否精确匹配（名称相似度）
     const best = artists[0];
     const nameMatch = best.name?.toLowerCase() === artist.toLowerCase();
 
     if (!nameMatch) {
-      // 不是精确匹配，可能是同名不同人，保守处理
       return { genres: ['其他'], confidence: 0.3 };
     }
 
-    // 艺人的标签/流派可能在 artist.desc 或需进一步查 artist_detail
-    // 部分 API 返回中 artist 有 briefDesc 字段含流派信息
-    const briefDesc = best.briefDesc || '';
-    const genres = extractGenresFromDesc(briefDesc);
+    // 方案2: 查艺人详情获取更丰富的标签
+    let genres = [];
+    try {
+      const detailRes = await artist_detail({ id: best.id, cookie });
+      const detail = detailRes?.body?.data?.artist || detailRes?.body?.artist || {};
+      
+      // 从多个字段提取流派
+      const briefDesc = detail.briefDesc || best.briefDesc || '';
+      const alias = (detail.alias || []).join(' ');
+      const identities = (detail.identities || detail.identity || []).join(' ');
+      
+      genres = extractGenresFromDesc(briefDesc + ' ' + alias + ' ' + identities);
+    } catch (detailErr) {
+      // 降级：仅用搜索结果的 briefDesc
+      const briefDesc = best.briefDesc || '';
+      genres = extractGenresFromDesc(briefDesc);
+    }
 
     const confidence = genres.length > 0 ? 0.7 : 0.0;
     if (genres.length === 0) genres.push('其他');
 
     // 写入缓存
     if (confidence > 0) {
-      writeCache(artist, genres, confidence);
+      await writeCache(artist, genres, confidence);
     }
 
     return { genres, confidence };
@@ -217,7 +229,7 @@ export async function getArtistGenres(artist) {
   }
 
   // Level 2: DB 缓存
-  const cached = lookupCache(name);
+  const cached = await lookupCache(name);
   if (cached) {
     logger.debug(`genre-map: cache hit for "${name}" → [${cached.genres}]`);
     return cached;
@@ -229,14 +241,15 @@ export async function getArtistGenres(artist) {
 
   // 缓存非零结果
   if (apiResult.confidence > 0) {
-    writeCache(name, apiResult.genres, apiResult.confidence);
+    await writeCache(name, apiResult.genres, apiResult.confidence);
   }
 
   return apiResult;
 }
 
 /**
- * 批量查询（并发控制，最多 10 并发）
+ * 批量查询（并发控制 + 限流延迟，避免 405 错误）
+ * v3.1 fix: 减少并发数、增加批次间延迟
  * @param {string[]} artists
  * @returns {Promise<Map<string, {genres: string[], confidence: number}>>}
  */
@@ -244,28 +257,80 @@ export async function getArtistsGenresBatch(artists) {
   const results = new Map();
   const unique = [...new Set(artists.filter(Boolean))];
 
-  // 分批并发，每批 10 个
-  const batchSize = 10;
-  for (let i = 0; i < unique.length; i += batchSize) {
-    const batch = unique.slice(i, i + batchSize);
-    const promises = batch.map(async (artist) => {
-      const res = await getArtistGenres(artist);
-      results.set(artist, res);
-    });
-    await Promise.allSettled(promises);
+  // 先检查静态映射和缓存（不需要 API 调用）
+  const needAPI = [];
+  for (const artist of unique) {
+    const staticMap = loadStaticMap();
+    const lowerName = artist.toLowerCase();
+    let found = false;
+
+    if (staticMap[artist]) {
+      results.set(artist, { genres: staticMap[artist], confidence: 1.0 });
+      found = true;
+    } else {
+      for (const [key, val] of Object.entries(staticMap)) {
+        if (key.toLowerCase() === lowerName) {
+          results.set(artist, { genres: val, confidence: 1.0 });
+          found = true;
+          break;
+        }
+      }
+    }
+
+    if (!found) {
+      const cached = await lookupCache(artist);
+      if (cached) {
+        results.set(artist, cached);
+        found = true;
+      }
+    }
+
+    if (!found) {
+      needAPI.push(artist);
+    }
+  }
+
+  logger.info(`genre-map: ${unique.length} artists → ${results.size} from cache, ${needAPI.length} need API`);
+
+  // ★ v3.1 fix: 小批次 + 批次间延迟，避免 405 限流
+  const batchSize = 3;   // 每批最多 3 个（降低并发）
+  const batchDelay = 800; // 批次间延迟 800ms
+
+  for (let i = 0; i < needAPI.length; i += batchSize) {
+    const batch = needAPI.slice(i, i + batchSize);
+
+    // 批次内逐个查询（串行，避免同时打太多请求）
+    for (const artist of batch) {
+      try {
+        const res = await getArtistGenres(artist);
+        results.set(artist, res);
+      } catch (e) {
+        results.set(artist, { genres: ['其他'], confidence: 0 });
+      }
+    }
+
+    // 批次间延迟
+    if (i + batchSize < needAPI.length) {
+      await sleep(batchDelay);
+      logger.debug(`genre-map: batch ${Math.floor(i / batchSize) + 1}/${Math.ceil(needAPI.length / batchSize)} done, ${needAPI.length - i - batchSize} remaining`);
+    }
   }
 
   return results;
 }
 
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
 /**
  * 清除 DB 缓存（用于强制刷新）
  */
-export function clearCache() {
+export async function clearCache() {
   try {
-    const { getDB } = _getDB();
-    const db = getDB();
+    const stateModule = await _getDBModule();
+    const db = stateModule.getDB();
     db.prepare('DELETE FROM genre_cache').run();
     logger.info('genre-map: cache cleared');
-  } catch { /* ignore */ }
+  } catch (e) { /* ignore */ }
 }

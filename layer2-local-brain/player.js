@@ -61,31 +61,32 @@ let _listeners = [];
 
 /**
  * 用 PowerShell MediaPlayer 后台播放（Windows — 零 UI）
- * v3.1: 增加详细错误日志 + URL 转义
+ * v3.1: URL 转义 + 错误捕获
  */
 function spawnWindows(url) {
-  // 转义 URL 中的特殊字符
+  // 转义 URL 中的特殊字符（防止 PowerShell 解析错误）
   const escapedUrl = url.replace(/"/g, '`"').replace(/\$/g, '`$').replace(/`/g, '``');
 
-  const psScript = `
-$ErrorActionPreference = 'Stop'
-try {
-  Add-Type -AssemblyName presentationCore
-  $Player = New-Object System.Windows.Media.MediaPlayer
-  $Player.Open("${escapedUrl}")
-  $Player.Play()
-  $timeout = 600
-  $elapsed = 0
-  while ($elapsed -lt $timeout -and $Player.Position.TotalSeconds -lt $Player.NaturalDuration.TimeSpan.TotalSeconds -and $Player.Position.TotalSeconds -ge 0) {
-    Start-Sleep -Milliseconds 500
-    $elapsed += 0.5
-  }
-  $Player.Close()
-} catch {
-  Write-Error "PLAYER_ERROR: $_"
-  exit 1
-}
-`.replace(/\n/g, ' ');
+  // PowerShell 脚本：每行用 ; 分隔避免 .replace(/\n/g) 导致语法错误
+  const psScript = [
+    `$ErrorActionPreference = 'Stop';`,
+    `try {`,
+    `  Add-Type -AssemblyName presentationCore;`,
+    `  $Player = New-Object System.Windows.Media.MediaPlayer;`,
+    `  $Player.Open("${escapedUrl}");`,
+    `  $Player.Play();`,
+    `  $timeout = 600; $elapsed = 0;`,
+    `  while ($elapsed -lt $timeout) {`,
+    `    Start-Sleep -Milliseconds 500; $elapsed += 0.5;`,
+    `    if ($Player.Position.TotalSeconds -ge $Player.NaturalDuration.TimeSpan.TotalSeconds) { break }`,
+    `    if ($Player.Position.TotalSeconds -lt 0) { break }`,
+    `  }`,
+    `  $Player.Close();`,
+    `} catch {`,
+    `  Write-Error "PLAYER_ERROR: $_";`,
+    `  exit 1;`,
+    `}`,
+  ].join(' ');  // 单行传给 PowerShell -Command
 
   logger.debug(`spawnWindows: launching PowerShell player`);
   logger.debug(`spawnWindows: URL preview: ${url.slice(0, 100)}...`);

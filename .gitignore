@@ -22,3 +22,6 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/
+
+# Embedded reference projects (not part of DeepAudio)
+Mineradio-main/

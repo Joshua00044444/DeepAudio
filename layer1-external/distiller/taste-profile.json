@@ -1,9 +1,649 @@
 {
-  "total_songs": 0,
-  "genre_distribution": {},
-  "top_artists": [],
+  "total_songs": 2845,
+  "genre_distribution": {
+    "R&B": 0.025,
+    "灵魂": 0.01,
+    "流行": 0.054,
+    "中国风": 0.01,
+    "古风": 0.005,
+    "其他": 0.842,
+    "粤语": 0.009,
+    "民谣": 0.019,
+    "K-Pop": 0.002,
+    "说唱": 0.006,
+    "摇滚": 0.007,
+    "放克": 0.001,
+    "舞曲": 0.001,
+    "独立": 0.003,
+    "电子": 0.001,
+    "西岸": 0.001,
+    "巴洛克": 0,
+    "迷幻": 0.001,
+    "后摇": 0,
+    "氛围": 0,
+    "OST": 0,
+    "EDM": 0,
+    "爵士": 0.001,
+    "古典": 0,
+    "纯音乐": 0,
+    "极简": 0,
+    "实验": 0,
+    "梦泡": 0,
+    "Lo-Fi": 0,
+    "J-Pop": 0
+  },
+  "top_artists": [
+    {
+      "name": "方大同",
+      "count": 51,
+      "genres": [
+        "R&B",
+        "灵魂"
+      ]
+    },
+    {
+      "name": "许嵩",
+      "count": 44,
+      "genres": [
+        "流行",
+        "中国风",
+        "古风"
+      ]
+    },
+    {
+      "name": "Luh Kel",
+      "count": 35,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "Justin Bieber",
+      "count": 34,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "萧亚轩",
+      "count": 32,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "陈奕迅",
+      "count": 30,
+      "genres": [
+        "流行",
+        "粤语"
+      ]
+    },
+    {
+      "name": "周杰伦",
+      "count": 29,
+      "genres": [
+        "流行",
+        "R&B",
+        "中国风"
+      ]
+    },
+    {
+      "name": "纪佳松",
+      "count": 27,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "卫兰",
+      "count": 22,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "孙露",
+      "count": 19,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "林俊杰",
+      "count": 19,
+      "genres": [
+        "流行",
+        "R&B"
+      ]
+    },
+    {
+      "name": "薛之谦",
+      "count": 19,
+      "genres": [
+        "流行",
+        "民谣"
+      ]
+    },
+    {
+      "name": "杨丞琳",
+      "count": 18,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "林忆莲",
+      "count": 18,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "王菲",
+      "count": 15,
+      "genres": [
+        "流行",
+        "民谣",
+        "粤语"
+      ]
+    },
+    {
+      "name": "孙燕姿",
+      "count": 14,
+      "genres": [
+        "流行",
+        "民谣"
+      ]
+    },
+    {
+      "name": "陶喆",
+      "count": 14,
+      "genres": [
+        "R&B",
+        "流行"
+      ]
+    },
+    {
+      "name": "梁静茹",
+      "count": 13,
+      "genres": [
+        "流行"
+      ]
+    },
+    {
+      "name": "Shawn Mendes",
+      "count": 12,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "王杰",
+      "count": 12,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "曹格",
+      "count": 11,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "BIGBANG",
+      "count": 10,
+      "genres": [
+        "流行",
+        "K-Pop",
+        "说唱"
+      ]
+    },
+    {
+      "name": "CMJ",
+      "count": 10,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "Usher",
+      "count": 10,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "刘大壮",
+      "count": 10,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "周柏豪",
+      "count": 10,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "李荣浩",
+      "count": 10,
+      "genres": [
+        "流行",
+        "摇滚",
+        "民谣"
+      ]
+    },
+    {
+      "name": "王力宏",
+      "count": 10,
+      "genres": [
+        "流行",
+        "R&B",
+        "中国风"
+      ]
+    },
+    {
+      "name": "魏小然",
+      "count": 10,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "Bruno Mars",
+      "count": 9,
+      "genres": [
+        "流行",
+        "放克",
+        "R&B"
+      ]
+    },
+    {
+      "name": "XXXTENTACION",
+      "count": 9,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "元卫觉醒",
+      "count": 9,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "张宇",
+      "count": 9,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "梁博",
+      "count": 9,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "罗大佑",
+      "count": 9,
+      "genres": [
+        "民谣",
+        "摇滚"
+      ]
+    },
+    {
+      "name": "陈淑桦",
+      "count": 9,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "刀郎",
+      "count": 8,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "吴克群",
+      "count": 8,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "李宗盛",
+      "count": 8,
+      "genres": [
+        "民谣",
+        "摇滚"
+      ]
+    },
+    {
+      "name": "汪苏泷",
+      "count": 8,
+      "genres": [
+        "流行",
+        "R&B"
+      ]
+    },
+    {
+      "name": "郑润泽",
+      "count": 8,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "DJ阿布",
+      "count": 7,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "DJ阿智",
+      "count": 7,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "Juke Ross",
+      "count": 7,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "戴佩妮",
+      "count": 7,
+      "genres": [
+        "流行",
+        "民谣"
+      ]
+    },
+    {
+      "name": "蔡依林",
+      "count": 7,
+      "genres": [
+        "流行",
+        "舞曲"
+      ]
+    },
+    {
+      "name": "Beyond",
+      "count": 6,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "DJ铁柱",
+      "count": 6,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "Gareth.T",
+      "count": 6,
+      "genres": [
+        "其他"
+      ]
+    },
+    {
+      "name": "KnowKnow",
+      "count": 6,
+      "genres": [
+        "其他"
+      ]
+    }
+  ],
   "hourly_preference": {},
-  "mood_clusters": [],
+  "mood_clusters": [
+    {
+      "mood": "upbeat",
+      "artists": [
+        "许嵩",
+        "陈奕迅",
+        "周杰伦",
+        "林俊杰",
+        "薛之谦",
+        "王菲",
+        "孙燕姿",
+        "陶喆",
+        "梁静茹",
+        "BIGBANG",
+        "李荣浩",
+        "王力宏",
+        "Bruno Mars",
+        "汪苏泷",
+        "戴佩妮"
+      ],
+      "weight": 0.141
+    },
+    {
+      "mood": "nostalgic",
+      "artists": [
+        "方大同",
+        "许嵩",
+        "陈奕迅",
+        "周杰伦",
+        "薛之谦",
+        "王菲",
+        "孙燕姿",
+        "李荣浩",
+        "王力宏",
+        "罗大佑",
+        "李宗盛",
+        "戴佩妮",
+        "莫文蔚",
+        "陈粒",
+        "Adele"
+      ],
+      "weight": 0.133
+    },
+    {
+      "mood": "pop vibe",
+      "artists": [
+        "许嵩",
+        "陈奕迅",
+        "周杰伦",
+        "林俊杰",
+        "薛之谦",
+        "王菲",
+        "孙燕姿",
+        "陶喆",
+        "梁静茹",
+        "BIGBANG",
+        "李荣浩",
+        "王力宏",
+        "Bruno Mars",
+        "汪苏泷",
+        "戴佩妮"
+      ],
+      "weight": 0.128
+    },
+    {
+      "mood": "calm",
+      "artists": [
+        "许嵩",
+        "周杰伦",
+        "薛之谦",
+        "王菲",
+        "孙燕姿",
+        "李荣浩",
+        "王力宏",
+        "罗大佑",
+        "李宗盛",
+        "戴佩妮",
+        "陈粒",
+        "蔡健雅",
+        "Ed Sheeran",
+        "徐佳莹",
+        "α·Pav"
+      ],
+      "weight": 0.093
+    },
+    {
+      "mood": "smooth",
+      "artists": [
+        "方大同",
+        "周杰伦",
+        "林俊杰",
+        "陶喆",
+        "王力宏",
+        "Bruno Mars",
+        "汪苏泷",
+        "EXO",
+        "Adele",
+        "胡彦斌",
+        "Drake",
+        "郭顶",
+        "Ariana Grande",
+        "H.E.R.",
+        "Khalid"
+      ],
+      "weight": 0.081
+    },
+    {
+      "mood": "romantic",
+      "artists": [
+        "方大同",
+        "周杰伦",
+        "林俊杰",
+        "陶喆",
+        "王力宏",
+        "Bruno Mars",
+        "汪苏泷",
+        "EXO",
+        "Adele",
+        "胡彦斌",
+        "Drake",
+        "郭顶",
+        "Ariana Grande",
+        "H.E.R.",
+        "Khalid"
+      ],
+      "weight": 0.081
+    },
+    {
+      "mood": "chill",
+      "artists": [
+        "方大同",
+        "周杰伦",
+        "林俊杰",
+        "陶喆",
+        "王力宏",
+        "Bruno Mars",
+        "汪苏泷",
+        "EXO",
+        "陈粒",
+        "Billie Eilish",
+        "胡彦斌",
+        "Drake",
+        "Lana Del Rey",
+        "deca joins",
+        "郭顶"
+      ],
+      "weight": 0.07
+    },
+    {
+      "mood": "elegant",
+      "artists": [
+        "许嵩",
+        "周杰伦",
+        "王力宏"
+      ],
+      "weight": 0.048
+    },
+    {
+      "mood": "energetic",
+      "artists": [
+        "BIGBANG",
+        "李荣浩",
+        "Bruno Mars",
+        "罗大佑",
+        "李宗盛",
+        "蔡依林",
+        "EXO",
+        "潘玮柏",
+        "Billie Eilish",
+        "Eminem",
+        "Kendrick Lamar",
+        "五月天",
+        "Drake",
+        "张震岳",
+        "赵雷"
+      ],
+      "weight": 0.045
+    },
+    {
+      "mood": "acoustic",
+      "artists": [
+        "薛之谦",
+        "王菲",
+        "孙燕姿",
+        "李荣浩",
+        "罗大佑",
+        "李宗盛",
+        "戴佩妮",
+        "陈粒",
+        "蔡健雅",
+        "Ed Sheeran",
+        "徐佳莹",
+        "刘若英",
+        "林宥嘉",
+        "田馥甄",
+        "赵雷"
+      ],
+      "weight": 0.043
+    },
+    {
+      "mood": "power",
+      "artists": [
+        "BIGBANG",
+        "李荣浩",
+        "罗大佑",
+        "李宗盛",
+        "潘玮柏",
+        "Eminem",
+        "Kendrick Lamar",
+        "五月天",
+        "Drake",
+        "张震岳",
+        "赵雷",
+        "马思唯",
+        "2Pac",
+        "JAY-Z",
+        "Post Malone"
+      ],
+      "weight": 0.029
+    },
+    {
+      "mood": "cantonese",
+      "artists": [
+        "陈奕迅",
+        "王菲",
+        "莫文蔚",
+        "陈小春",
+        "陈慧琳",
+        "容祖儿",
+        "张学友"
+      ],
+      "weight": 0.022
+    }
+  ],
   "skip_rate": 0,
   "novelty_preference": 0.5
 }

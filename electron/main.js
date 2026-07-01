@@ -118,6 +118,57 @@ async function handleAPI(req, res, body) {
 
   try {
     // ═══════════════════════════════════════════════════════════
+    // ★ v3.1: 音频代理 (来自 Mineradio 迁移)
+    // 解决 HTML5 Audio 的 CORS/Referer 限制，支持 HTTP Range
+    // ═══════════════════════════════════════════════════════════
+    if (path === '/api/audio') {
+      try {
+        const audioUrl = url.searchParams.get('url');
+        if (!audioUrl) { res.writeHead(400); res.end('Missing url'); return; }
+
+        const range = req.headers.range || '';
+        const proxyHeaders = audioProxyHeadersFor(audioUrl, range);
+
+        // 使用 Node.js 内置 fetch (Node 18+)
+        const up = await fetch(audioUrl, { headers: proxyHeaders });
+        if (!up.ok && up.status !== 206) {
+          logger.warn(`Audio proxy: upstream returned ${up.status} for ${audioUrl.slice(0, 80)}`);
+        }
+
+        const outHeaders = {
+          'Content-Type': audioContentTypeForUrl(audioUrl, up.headers.get('content-type')),
+          'Access-Control-Allow-Origin': '*',
+          'Accept-Ranges': 'bytes',
+        };
+        const cl = up.headers.get('content-length');
+        if (cl) outHeaders['Content-Length'] = cl;
+        const cr = up.headers.get('content-range');
+        if (cr) outHeaders['Content-Range'] = cr;
+
+        res.writeHead(up.status, outHeaders);
+
+        // 流式转发
+        if (up.body && up.body.getReader) {
+          const reader = up.body.getReader();
+          try {
+            while (true) {
+              const chunk = await reader.read();
+              if (chunk.done) break;
+              res.write(chunk.value);
+            }
+          } catch (streamErr) {
+            logger.debug(`Audio proxy: stream interrupted: ${streamErr.message}`);
+          }
+        }
+        res.end();
+      } catch (err) {
+        logger.error(`Audio proxy error: ${err.message}`);
+        if (!res.headersSent) { res.writeHead(502); res.end('Bad Gateway'); }
+      }
+      return;
+    }
+
+    // ═══════════════════════════════════════════════════════════
     //  WEB LOGIN (Puppeteer 自动登录 — 核心方案)
     //  使用系统浏览器打开网易云官方登录页，自动读取Cookie
     //  对应 Mineradio: desktop/main.js → openNeteaseMusicLoginWindow()
@@ -700,6 +751,22 @@ async function handleAPI(req, res, body) {
       return json(res, player.getStatus());
     }
 
+    // ★ v3.1: 获取播放历史
+    if (path === '/api/history') {
+      const limit = parseInt(url.searchParams.get('limit') || '20');
+      try {
+        const { getDB } = await import('../layer2-local-brain/state.js');
+        const db = getDB();
+        const rows = db.prepare(
+          `SELECT song_id, title, artist, album, started_at, ended_at, skip_reason, user_liked, source
+           FROM plays ORDER BY started_at DESC LIMIT ?`
+        ).all(limit);
+        return json(res, { success: true, history: rows });
+      } catch (e) {
+        return json(res, { success: false, history: [], error: e.message });
+      }
+    }
+
     if (path === '/api/status') {
       const { getStatus } = await import('../layer2-local-brain/player.js');
       return json(res, getStatus());
@@ -790,6 +857,38 @@ const server = http.createServer((req, res) => {
 
   res.writeHead(404); res.end('Not found');
 });
+
+// ---------------------------------------------------------------------------
+// ★ v3.1: 音频代理辅助函数 (来自 Mineradio 迁移)
+// ---------------------------------------------------------------------------
+
+const PROXY_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+
+function audioProxyHeadersFor(audioUrl, range) {
+  const headers = {
+    'User-Agent': PROXY_UA,
+    'Referer': 'https://music.163.com/',
+  };
+  try {
+    const host = new URL(audioUrl).hostname.toLowerCase();
+    if (host.includes('qq.com') || host.includes('qpic.cn')) {
+      headers.Referer = 'https://y.qq.com/';
+    }
+  } catch (e) { /* ignore invalid URL */ }
+  if (range) headers.Range = range;
+  return headers;
+}
+
+function audioContentTypeForUrl(audioUrl, upstreamType) {
+  let pathname = '';
+  try { pathname = new URL(audioUrl).pathname.toLowerCase(); } catch (e) {}
+  if (/\.flac$/.test(pathname)) return 'audio/flac';
+  if (/\.mp3$/.test(pathname))  return 'audio/mpeg';
+  if (/\.(m4a|mp4)$/.test(pathname)) return 'audio/mp4';
+  if (/\.ogg$/.test(pathname)) return 'audio/ogg';
+  if (/\.wav$/.test(pathname)) return 'audio/wav';
+  return upstreamType || 'audio/mpeg';
+}
 
 // ---------------------------------------------------------------------------
 // Boot
