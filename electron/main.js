@@ -196,7 +196,7 @@ async function handleAPI(req, res, body) {
         
         // 如果登录成功，保存Cookie并获取用户信息
         if (status.status === 'success' && status.cookie) {
-          const { saveCookie } = await import('../layer1-external/ncm/cookie-store.js');
+          const { saveCookie, saveUserInfo } = await import('../layer1-external/ncm/cookie-store.js');
           const { user_account } = await import('../layer1-external/ncm/loader.js');
           
           await saveCookie(status.cookie);
@@ -213,11 +213,21 @@ async function handleAPI(req, res, body) {
                 nickname: profile.nickname || userInfo.nickname || '网易云用户',
                 avatarUrl: profile.avatarUrl || userInfo.avatarUrl || '',
               };
+              // ★ 持久化用户信息
+              await saveUserInfo(userInfo);
               logger.info(`API: ✓ Web login verified — ${userInfo.nickname} (UID:${userInfo.userId})`);
             }
           } catch (verifyErr) {
             logger.warn('API: Cookie verification failed (non-critical)', { error: verifyErr.message });
           }
+
+          // ★ v3.2: 设置 player UID + 认领遗留数据
+          const player = await import('../layer2-local-brain/player.js');
+          const { claimLegacyData } = await import('../layer2-local-brain/state.js');
+          player.setCurrentUID(userInfo.userId);
+          if (userInfo.userId) claimLegacyData(userInfo.userId);
+          const { setSyncUID } = await import('../layer1-external/ncm/sync-manager.js');
+          setSyncUID(userInfo.userId);
           
           // 推送登录成功事件
           broadcastSSE('login-done', {
@@ -433,22 +443,33 @@ async function handleAPI(req, res, body) {
         }
         
         // Cookie有效，保存到本地
-        await saveCookie(cookie);
-        
+        const cookieStore = await import('../layer1-external/ncm/cookie-store.js');
+        await cookieStore.saveCookie(cookie);
+
         const account = accountRes.body.account || {};
         const profile = accountRes.body.profile || {};
-        
+
         const userInfo = {
           userId: String(account.id || profile.userId || ''),
           nickname: profile.nickname || '网易云用户',
           avatarUrl: profile.avatarUrl || '',
         };
-        
+        // ★ 持久化用户信息
+        await cookieStore.saveUserInfo(userInfo);
+
+        // ★ v3.2: 设置 player UID + 认领遗留数据
+        const player = await import('../layer2-local-brain/player.js');
+        const { claimLegacyData } = await import('../layer2-local-brain/state.js');
+        player.setCurrentUID(userInfo.userId);
+        if (userInfo.userId) claimLegacyData(userInfo.userId);
+        const { setSyncUID } = await import('../layer1-external/ncm/sync-manager.js');
+        setSyncUID(userInfo.userId);
+
         logger.info(`API: ✓ Web login success — ${userInfo.nickname} (UID:${userInfo.userId})`);
-        
-        broadcastSSE('login-done', { 
-          success: true, 
-          nickname: userInfo.nickname, 
+
+        broadcastSSE('login-done', {
+          success: true,
+          nickname: userInfo.nickname,
           userId: userInfo.userId,
           avatarUrl: userInfo.avatarUrl,
           method: 'web'
@@ -514,9 +535,106 @@ async function handleAPI(req, res, body) {
       }
     }
 
+    // ★ v3.1: 获取用户信息（登录态 + 头像昵称）
+    if (path === '/api/user/info') {
+      try {
+        const { loadCookie } = await import('../layer1-external/ncm/cookie-store.js');
+        const { loadUserInfo } = await import('../layer1-external/ncm/cookie-store.js');
+        const { isCookieValid } = await import('../layer1-external/ncm/cookie-store.js');
+        const cookie = await loadCookie();
+        if (!cookie) {
+          // ★ v3.2: 未登录 → 清除 player UID
+          const player = await import('../layer2-local-brain/player.js');
+          player.setCurrentUID(null);
+          return json(res, { loggedIn: false, nickname: '', avatarUrl: '', userId: '' });
+        }
+        const valid = await isCookieValid(cookie);
+        if (!valid) {
+          const player = await import('../layer2-local-brain/player.js');
+          player.setCurrentUID(null);
+          return json(res, { loggedIn: false, nickname: '', avatarUrl: '', userId: '' });
+        }
+        const userInfo = await loadUserInfo();
+        // ★ v3.2: 设置 player UID + 认领遗留数据
+        const player = await import('../layer2-local-brain/player.js');
+        const { claimLegacyData } = await import('../layer2-local-brain/state.js');
+        const uid = userInfo?.userId || '';
+        player.setCurrentUID(uid);
+        if (uid) claimLegacyData(uid);
+        // ★ v3.2: 设置 sync-manager UID
+        const { setSyncUID } = await import('../layer1-external/ncm/sync-manager.js');
+        setSyncUID(uid);
+        return json(res, {
+          loggedIn: true,
+          nickname: userInfo?.nickname || '',
+          avatarUrl: userInfo?.avatarUrl || '',
+          userId: uid,
+        });
+      } catch (e) {
+        return json(res, { loggedIn: false, nickname: '', avatarUrl: '', userId: '' });
+      }
+    }
+
     if (path === '/api/check-login') {
       const { checkCookie } = await import('../layer1-external/ncm/account.js');
       return json(res, { loggedIn: await checkCookie() });
+    }
+
+    // ★ v3.1: 退出登录（保留本地缓存数据）
+    if (path === '/api/logout' && req.method === 'POST') {
+      try {
+        const { clearCookie, loadUserInfo } = await import('../layer1-external/ncm/cookie-store.js');
+        const userInfo = await loadUserInfo();
+        const uid = userInfo?.userId || '';
+        // 清除登录凭证 + 用户信息
+        await clearCookie();
+        await (await import('../layer1-external/ncm/cookie-store.js')).clearUserInfo();
+        // ★ v3.2: 清除 player UID + sync UID（数据隔离）
+        const player = await import('../layer2-local-brain/player.js');
+        player.setCurrentUID(null);
+        const { setSyncUID } = await import('../layer1-external/ncm/sync-manager.js');
+        setSyncUID(null);
+        logger.info(`API: logout — uid=${uid}, cache preserved`);
+        broadcastSSE('login-done', { success: false, error: 'logout' });
+        return json(res, { success: true, message: '已退出登录，本地缓存已保留' });
+      } catch (e) {
+        return json(res, { success: false, error: e.message }, 500);
+      }
+    }
+
+    // ★ v3.1: 清除本地全部缓存（独立于退出登录）
+    if (path === '/api/clear-cache' && req.method === 'POST') {
+      try {
+        const { loadUserInfo, clearCookie, clearUserInfo } = await import('../layer1-external/ncm/cookie-store.js');
+        const userInfo = await loadUserInfo();
+        const uid = userInfo?.userId || '';
+        
+        const { getDB } = await import('../layer2-local-brain/state.js');
+        const db = getDB();
+        // 彻底删除所有缓存数据
+        db.prepare('DELETE FROM ncm_songs').run();
+        db.prepare('DELETE FROM ncm_sync_state').run();
+        db.prepare('DELETE FROM ncm_playlist_sync').run();
+        db.prepare('DELETE FROM taste_profile').run();
+        db.prepare('DELETE FROM genre_cache').run();
+        db.prepare('DELETE FROM plays').run();
+        db.prepare("DELETE FROM messages").run();
+        db.prepare('DELETE FROM local_likes').run();
+        // 清除登录凭证和用户信息
+        await clearCookie();
+        await clearUserInfo();
+        // ★ v3.2: 清除 player UID + sync UID
+        const player = await import('../layer2-local-brain/player.js');
+        player.setCurrentUID(null);
+        const { setSyncUID } = await import('../layer1-external/ncm/sync-manager.js');
+        setSyncUID(null);
+
+        logger.info(`API: clear-cache — uid=${uid}, all local data removed`);
+        broadcastSSE('login-done', { success: false, error: 'cache_cleared' });
+        return json(res, { success: true, message: '本地缓存已全部清除' });
+      } catch (e) {
+        return json(res, { success: false, error: e.message }, 500);
+      }
     }
 
     // ★ 新增：Cookie导入登录（最可靠的方式）
@@ -557,21 +675,29 @@ async function handleAPI(req, res, body) {
         
         // Cookie有效，保存到本地
         await saveCookie(cookie);
-        
+
         const account = accountRes.body.account || {};
         const profile = accountRes.body.profile || {};
-        
+
         const userInfo = {
           userId: String(account.id || profile.userId || ''),
           nickname: profile.nickname || '网易云用户',
           avatarUrl: profile.avatarUrl || '',
         };
-        
+
+        // ★ v3.2: 设置 player UID + 认领遗留数据
+        const player = await import('../layer2-local-brain/player.js');
+        const { claimLegacyData } = await import('../layer2-local-brain/state.js');
+        player.setCurrentUID(userInfo.userId);
+        if (userInfo.userId) claimLegacyData(userInfo.userId);
+        const { setSyncUID } = await import('../layer1-external/ncm/sync-manager.js');
+        setSyncUID(userInfo.userId);
+
         logger.info(`API: ✓ Cookie login success — ${userInfo.nickname} (UID:${userInfo.userId})`);
-        
-        broadcastSSE('login-done', { 
-          success: true, 
-          nickname: userInfo.nickname, 
+
+        broadcastSSE('login-done', {
+          success: true,
+          nickname: userInfo.nickname,
           userId: userInfo.userId,
           avatarUrl: userInfo.avatarUrl,
           method: 'cookie'
@@ -596,9 +722,14 @@ async function handleAPI(req, res, body) {
     // ★ v3.1: 智能同步（有缓存就用缓存）
     if (path === '/api/sync/smart' && req.method === 'POST') {
       try {
+        const player = await import('../layer2-local-brain/player.js');
+        const uid = player.getCurrentUID();
+        if (!uid) {
+          return json(res, { success: false, error: 'not_logged_in' });
+        }
         const { smartSync } = await import('../layer1-external/ncm/sync-manager.js');
         const force = body.force === true;
-        const result = await smartSync({ force, maxCacheAge: 24 * 60 * 60 * 1000 });
+        const result = await smartSync({ force, maxCacheAge: 24 * 60 * 60 * 1000, uid });
         const { getTasteProfile } = await import('../layer1-external/distiller/engine.js');
         broadcastSSE('taste-profile', getTasteProfile());
         return json(res, { success: true, ...result });
@@ -618,23 +749,36 @@ async function handleAPI(req, res, body) {
       }
     }
 
-    // ★ v3.1: 获取本地缓存的歌曲列表（支持分页）
+    // ★ v3.3: 获取歌曲列表 — "全部歌曲"(ncm_songs) 或 "我喜爱的"(local_likes)
     if (path === '/api/songs') {
-      const { getCachedSongs, getCachedSongCounts } = await import('../layer1-external/ncm/sync-manager.js');
+      const player = await import('../layer2-local-brain/player.js');
+      const uid = player.getCurrentUID();
+      if (!uid) {
+        return json(res, { success: false, songs: [], counts: { total: 0 }, error: 'not_logged_in' });
+      }
+
       const source = url.searchParams.get('source') || '';
       const page = Math.max(1, parseInt(url.searchParams.get('page') || '1'));
       const limit = Math.min(parseInt(url.searchParams.get('limit') || '100'), 500);
       const offset = (page - 1) * limit;
 
-      const songs = getCachedSongs({ source: source || undefined, limit, offset });
-      const counts = getCachedSongCounts();
-      
-      // 根据 source 计算正确总数
-      let total = counts.total;
-      if (source === 'liked') total = counts.liked;
-      else if (source === 'history') total = counts.history;
-      else if (source === 'playlists') total = counts.playlists;
-      else if (source && source.startsWith('playlist:')) total = songs.length; // 单个歌单无法预知总数
+      // ★ v3.3: source='local_likes' → 平台内喜欢列表；其他 → 网易云全部歌曲
+      if (source === 'local_likes') {
+        const allLikes = player.getLocalLikes(limit);
+        const total = player.getLocalLikesCount();
+        return json(res, {
+          success: true,
+          songs: allLikes.map(s => ({ ...s, source: 'local_likes' })),
+          counts: { total },
+          pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
+        });
+      }
+
+      // 默认：网易云全部歌曲
+      const { getCachedSongs, getCachedSongCounts } = await import('../layer1-external/ncm/sync-manager.js');
+      const songs = getCachedSongs({ limit, offset, uid });
+      const counts = getCachedSongCounts({ uid });
+      const total = counts.total;
 
       return json(res, {
         success: true,
@@ -644,15 +788,28 @@ async function handleAPI(req, res, body) {
       });
     }
 
-    // ★ v3.1: 获取各分类数量
+    // ★ v3.3: 获取各分类数量
     if (path === '/api/songs/count') {
+      const player = await import('../layer2-local-brain/player.js');
+      const uid = player.getCurrentUID();
+      if (!uid) {
+        return json(res, { success: false, total: 0, local_likes: 0, error: 'not_logged_in' });
+      }
       const { getCachedSongCounts } = await import('../layer1-external/ncm/sync-manager.js');
-      return json(res, { success: true, ...getCachedSongCounts() });
+      const ncmCounts = getCachedSongCounts({ uid });
+      const localLikesCount = player.getLocalLikesCount();
+      return json(res, { success: true, ...ncmCounts, local_likes: localLikesCount });
     }
 
     if (path === '/api/sync' && req.method === 'POST') {
+      // ★ v3.2: 登录态拦截
+      const player = await import('../layer2-local-brain/player.js');
+      const uid = player.getCurrentUID();
+      if (!uid) {
+        return json(res, { success: false, error: 'not_logged_in' });
+      }
       const { syncAll } = await import('../layer1-external/ncm/user-data.js');
-      const result = await syncAll();
+      const result = await syncAll({ uid });
       const { getTasteProfile } = await import('../layer1-external/distiller/engine.js');
       broadcastSSE('taste-profile', getTasteProfile());
       return json(res, { success: true, ...result });
@@ -702,13 +859,12 @@ async function handleAPI(req, res, body) {
 
     // --- Player ---
 
-    // ★ v3.1: 从缓存加载网易云歌曲到播放队列
+    // ★ v3.3: 从缓存加载网易云歌曲到播放队列（仅 liked）
     if (path === '/api/player/load-ncm' && req.method === 'POST') {
       try {
         const player = await import('../layer2-local-brain/player.js');
-        const sources = body.sources || ['liked', 'history', 'playlists'];
         const limit = body.limit || 50;
-        const tracks = player.loadNCMToQueue({ sources, limit, shuffle: true });
+        const tracks = player.loadNCMToQueue({ limit, shuffle: true });
         return json(res, { success: true, tracksLoaded: tracks.length });
       } catch (e) {
         return json(res, { success: false, error: e.message }, 500);
@@ -730,6 +886,10 @@ async function handleAPI(req, res, body) {
         case 'resume': await player.resume(); break;
         case 'like': await player.feedback(1); break;
         case 'dislike': await player.feedback(-1); break;
+        case 'toggle_like': {
+          const result = player.toggleLike();
+          return json(res, { ...player.getStatus(), ...result });
+        }
         case 'play': {
           if (payload) {
             const { getBestUrl } = await import('../layer1-external/music/netease.js');
@@ -742,19 +902,20 @@ async function handleAPI(req, res, body) {
       return json(res, player.getStatus());
     }
 
-    // ★ v3.1: 获取播放历史
-    if (path === '/api/history') {
-      const limit = parseInt(url.searchParams.get('limit') || '20');
+    // ★ v3.3: 获取平台内喜欢列表（local_likes 表，与网易云隔离）
+    if (path === '/api/local-likes') {
+      const player = await import('../layer2-local-brain/player.js');
+      const uid = player.getCurrentUID();
+      if (!uid) {
+        return json(res, { success: false, songs: [], count: 0, error: 'not_logged_in' });
+      }
+      const limit = Math.min(parseInt(url.searchParams.get('limit') || '500'), 1000);
       try {
-        const { getDB } = await import('../layer2-local-brain/state.js');
-        const db = getDB();
-        const rows = db.prepare(
-          `SELECT song_id, title, artist, album, started_at, ended_at, skip_reason, user_liked, source
-           FROM plays ORDER BY started_at DESC LIMIT ?`
-        ).all(limit);
-        return json(res, { success: true, history: rows });
+        const songs = player.getLocalLikes(limit);
+        const count = player.getLocalLikesCount();
+        return json(res, { success: true, songs, count });
       } catch (e) {
-        return json(res, { success: false, history: [], error: e.message });
+        return json(res, { success: false, songs: [], count: 0, error: e.message });
       }
     }
 

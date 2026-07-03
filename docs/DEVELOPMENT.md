@@ -1,15 +1,118 @@
 # DeepAudio 个人 AI 电台 — 开发文档
 
-> 版本: v3.1  
-> 日期: 2026-07-03  
-> 文档状态: **已更新（v3.1 功能增强）**  
+> 版本: v3.3  
+> 日期: 2026-07-03（晚）  
+> 文档状态: **已更新（v3.2/v3.3 数据隔离与同步重构）**  
 > 对应需求文档: `REQUIREMENTS.md`
 
 ---
 
-## 0. v3.1 更新摘要（2026-07-03）
+## 0. 版本演进总览
 
-本次更新完成 **数据存储、播放器、LLM 推荐、语音调度、UI 重构** 五大模块增强，同时借鉴 Mineradio 架构进行核心能力迁移：
+| 版本 | 日期 | 版本类型 | 主要变更 |
+|------|------|---------|---------|
+| v1.0 | 2026-06-28 | MVP 初始版本 | 单层架构原型：DeepSeek API + NeteaseCloudMusicApi + CLI readline |
+| v2.0 | 2026-06-29 | 架构升级 | 四层架构重构 + sql.js 持久化 + Context Window 6槽 + Router 三路分流 + cron 调度 |
+| v2.2 | 2026-06-30 | GA 正式版 | 四层架构、蒸馏引擎、双模式界面（CLI + 桌面 GUI） |
+| v3.0 | 2026-06-30 | 功能增强 | Mineradio方案迁移：Puppeteer自动登录、头像昵称展示、anonymous_token修复、前端重构 |
+| v3.0.1 | 2026-07-01 | 修补 | CLI Puppeteer网页登录支持、文档审计校正 |
+| v3.1 | 2026-07-03（白天） | 功能增强 | 智能缓存同步、5级音质降级、音频代理、Web Audio淡入淡出、统一NL三层降级、edge-tts、真实天气、UI全宽Tab重构、分页加载 |
+| v3.2 | 2026-07-03（晚） | Bug修复+架构 | 全模块UID数据隔离：三表加uid列、复合主键迁移、登录态拦截、游客数据保护、6个数据串扰Bug修复 |
+| v3.3 | 2026-07-03（晚） | 重构 | 数据源隔离与同步重构：local_likes平台内喜欢表、移除历史/歌单模块、增量差异同步、全部歌曲仅网易云 |
+
+---
+
+## 1. 版本演进详述
+
+### 1.1 v3.3 — 数据源隔离与同步重构（2026-07-03 晚）
+
+**版本类型**：重构
+
+**核心目标**：实现网易云外部数据与平台内部数据的绝对隔离，移除历史/歌单模块，重构同步为增量差异。
+
+| 改动项 | 说明 |
+|--------|------|
+| ★ 新增 `local_likes` 表 | 平台内喜欢列表，PK: `(song_id, uid)`，与网易云 `ncm_songs` 完全隔离 |
+| ★ "全部歌曲"仅网易云 | `getCachedSongs` 仅返回 `ncm_songs` 中 `source='liked'` 的歌曲 |
+| ★ "我喜爱的"仅平台内 | 红心按钮写入 `local_likes` 表，不触碰 `ncm_songs` |
+| ★ 移除历史模块 | 删除 History Tab/面板/`loadHistory`/`/api/history`/`recordPlay`/`recordEndPlay`/`getHistory` |
+| ★ 移除歌单功能 | `syncAll` 不再调 `fetchPlaylists`，下拉框移除歌单选项 |
+| ★ 增量差异同步 | `fetchLikedSongs` 重写：云端ID vs 本地ID对比 → 仅拉新增详情 + 删除云端已移除的本地记录 |
+| ★ AI 上下文改源 | `window.js` 从 `plays` 表改为 `local_likes` 表读取用户喜好 |
+| 修改文件 | `state.js`、`player.js`、`sync-manager.js`、`user-data.js`、`main.js`、`renderer.js`、`index.html`、`window.js`（共8个） |
+
+**数据流架构**：
+
+```
+┌─────────────────────────────────────────────────────────┐
+│ "全部歌曲"列表（网易云外部数据）                          │
+│   ncm_songs 表 (source='liked')                         │
+│   ← 同步按钮：增量差异拉取（仅新增 + 删除已移除）          │
+│   ← getCachedSongs() / /api/songs                       │
+├─────────────────────────────────────────────────────────┤
+│ "我喜爱的"列表（平台内部数据）                            │
+│   local_likes 表 (PK: song_id+uid)                     │
+│   ← 红心按钮：toggleLike() 写入/删除                     │
+│   ← getLocalLikes() / /api/local-likes                  │
+│   ← 严格隔离：不触碰 ncm_songs                           │
+└─────────────────────────────────────────────────────────┘
+```
+
+**增量差异同步流程**：
+
+```
+点击"同步数据" → smartSync(force:true, uid)
+  │
+  ├─ fetchLikedSongs(uid)
+  │    ├─ 1. likelist API → 获取云端全量 liked song ID 列表
+  │    ├─ 2. SELECT song_id FROM ncm_songs WHERE source='liked' AND uid=? → 本地已有 ID
+  │    ├─ 3. diff: newIds = 云端有但本地没有 / removedIds = 本地有但云端没有
+  │    ├─ 4. 仅对 newIds 调 song_detail 批量拉取详情 → INSERT OR REPLACE
+  │    └─ 5. 对 removedIds 执行 DELETE FROM ncm_songs
+  │
+  ├─ distill(db) → 触发蒸馏引擎
+  └─ 继续原有业务流程（loadSongs 刷新列表）
+```
+
+---
+
+### 1.2 v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
+
+**版本类型**：Bug修复 + 架构增强
+
+**核心目标**：修复游客/多账号场景下数据串扰的 6 个核心 Bug，实现全模块按 UID 隔离存储。
+
+| 改动项 | 说明 |
+|--------|------|
+| ★ 三表加 `uid` 列 | `plays`/`messages`/`ncm_songs` 新增 `uid` 字段，按用户隔离 |
+| ★ `ncm_songs` 复合主键 | 从 `(song_id, source)` 升级为 `(song_id, source, uid)` 三字段 |
+| ★ Schema 迁移 | `migrateUidColumns()` 自动为旧库添加 uid 列 + 重建 ncm_songs 表 |
+| ★ 遗留数据认领 | `claimLegacyData(uid)` 首次登录时将 uid=NULL 的旧数据归属当前用户 |
+| ★ player UID 上下文 | `setCurrentUID()`/`getCurrentUID()`，所有 DB 操作按 UID 过滤 |
+| ★ 后端登录态拦截 | `/api/history`、`/api/songs`、`/api/songs/count`、`/api/sync`、`/api/sync/smart` 5 个接口加 UID 校验 |
+| ★ 游客数据保护 | `recordPlay` 检查 UID，游客模式不写 plays 表 |
+| ★ 前端守卫修复 | `loadSongs` 守卫逻辑修正（原判断反了），skip-login 清空展示层 |
+| ★ AI 上下文隔离 | `window.js` 查询 `plays`/`messages` 按 UID 过滤 |
+| 修改文件 | `state.js`、`player.js`、`sync-manager.js`、`user-data.js`、`main.js`、`renderer.js`、`window.js`（共7个） |
+
+**修复的 6 个 Bug**：
+
+| Bug | 描述 | 修复方式 |
+|-----|------|----------|
+| Bug1 | 游客模式历史页面展示上一用户播放记录 | 后端拦截 + UID 过滤 + 前端守卫 |
+| Bug2 | 游客播放歌曲写入上一用户 plays 表 | `recordPlay` 检查 UID |
+| Bug3 | 游客看到上一用户聊天会话 | 前端清空 + `window.js` 按 UID 过滤 |
+| Bug4 | 游客看到上一用户歌曲库 | 前端守卫修复 + 后端拦截 |
+| Bug5 | 全模块无 UID 数据隔离 | 三表加 uid 列 + 所有读写按 UID 过滤 |
+| Bug6 | 无全局登录态数据读取拦截 | 5 个接口统一前置校验 |
+
+---
+
+### 1.3 v3.1 — 功能增强（2026-07-03 白天）
+
+**版本类型**：功能增强
+
+**核心目标**：完成数据存储、播放器、LLM 推荐、语音调度、UI 重构五大模块增强，借鉴 Mineradio 架构进行核心能力迁移。
 
 | 改动项 | 说明 |
 |--------|------|
@@ -22,7 +125,7 @@
 | ★ wttr.in 天气 | 真实天气 API 替换硬编码stub |
 | ★ UI 完全重构 | 全宽 Tab 分区布局：TopBar→PlayerBar→TabNav→TabContent→InputBar |
 | ★ 歌曲库分页 | 移除200首硬限制，100首/页 + "加载更多" 按钮 |
-| ★ 历史记录面板 | `plays` 表持久化 → `/api/history` → GUI 历史Tab |
+| ★ 历史记录面板 | `plays` 表持久化 → `/api/history` → GUI 历史Tab（注：v3.3已移除） |
 | ★ 流派映射修复 | 修复 DB 缓存永不命中的 Promise 问题，限流并发3+800ms延迟 |
 | ★ 播放器修复 | PowerShell 脚本语法修复，增加 stderr 错误捕获 |
 | 新增文件 | `sync-manager.js`、`nl-handler.js`、`docs/MINERADIO-ANALYSIS.md`、`docs/BUGFIX-PLAN.md` |
@@ -30,9 +133,11 @@
 
 ---
 
-## 1. v3.0 更新摘要（2026-06-30）
+### 1.4 v3.0 — Mineradio 方案迁移（2026-06-30）
 
-本次更新完成 **Mineradio 网易云接入方案迁移**，核心改动：
+**版本类型**：功能增强
+
+**核心目标**：迁移 Mineradio 网易云接入方案，引入 Puppeteer 自动登录规避 API 风控。
 
 | 改动项 | 说明 |
 |--------|------|
@@ -46,11 +151,81 @@
 
 详细登录方案见 `docs/LOGIN-GUIDE.md`。
 
+**v3.0.1 修补**（2026-07-01）：CLI Puppeteer 网页登录支持、文档审计校正（双模式确认已实现）。
+
 ---
 
-## 1. 系统架构设计
+### 1.5 v2.2 — GA 正式版（2026-06-30）
 
-### 1.1 整体分层（已实现）
+**版本类型**：GA（General Availability，正式发布版）
+
+**核心目标**：在 v2.0 架构基础上补齐核心能力，达到正式发布标准。
+
+| 特性 | 说明 |
+|------|------|
+| ★ 四层架构 | 完整实现 layer1~layer4 全部分层，模块边界清晰 |
+| ★ 蒸馏引擎 | 8 步统计聚合：ncm_songs → 流派映射（550+ 艺人静态 + API 三级查询）→ 归一化 → top_artists → 时段偏好 → 心情聚类 → skip_rate → taste_profile |
+| ★ 双模式界面 | CLI 终端（readline + chalk + ANSI Banner）+ 桌面 GUI（Express + SSE + 浏览器窗口） |
+| 品味蒸馏 | 从"收藏了什么、什么时段听什么、跳过了什么"中提取品味特征，自动注入 LLM 上下文 |
+| CLI REPL | `DeepAudio>` 交互式终端，15+ 快捷命令（play/skip/like/taste/ncm:login 等） |
+| 桌面 GUI | Express HTTP 服务（port 21370）+ SSE 实时推送 + 浏览器窗口，零 Electron 依赖 |
+| NL 自然语言 | 用户输入 → Router 分流 → DeepSeek LLM → Decision(Zod) → 播放 + DJ 播报 |
+| 播放队列 | 混合来源队列，失败自动跳过 + 同风格替代推荐 |
+| 调度系统 | 4 个 cron job：早安规划 / 早间播报 / 心情检测 / 闹钟提醒 |
+| 蒸馏验证 | `test-distill.mjs` 342 首 673ms 通过 |
+| NL 验证 | `test-nl.mjs` 3/3 LLM 调用通过 |
+
+**与 v2.0 的递进关系**：v2.0 建立了架构骨架，v2.2 在此基础上补齐了**蒸馏引擎**（个性化核心）和**双模式界面**（用户体验核心），达到正式发布标准。
+
+**GA 里程碑意义**：全部 P0+P1 需求实现，四层架构稳定运行，蒸馏引擎 + 双模式界面标志着项目从原型进入正式产品阶段。
+
+---
+
+### 1.6 v2.0 — 架构升级（2026-06-29）
+
+**版本类型**：架构升级（Alpha）
+
+**核心目标**：将 v1.0 单层原型重构为可维护的四层架构，引入数据持久化与上下文管理。
+
+| 特性 | 说明 |
+|------|------|
+| ★ 四层架构 | `layer1-external`（外部上下文）/ `layer2-local-brain`（本地大脑）/ `layer3-context`（上下文窗口）/ `layer4-cli`（用户界面） |
+| ★ sql.js 持久化 | SQLite WASM 引擎，零原生编译依赖，8 张表（messages/plays/ncm_songs/plan/prefs/tts_cache/genre_cache/taste_profile） |
+| ★ Context Window 6 槽 | `buildContextWindow()` 自动注入 taste + env + state + user files + trace + source |
+| ★ Router 三路分流 | 精确命令 → NL 自然语言 → 降级搜索，统一入口 |
+| ★ DeepSeek.js | OpenAI SDK 封装，3 次退避重试（1s/4s/16s），JSON Mode + Zod 校验 |
+| ★ Cron 调度 | node-cron 4 个定时任务（morning_plan / morning_brief / mood_check / alarm） |
+| ★ 网易云登录 | 手机号 + 二维码扫码双模式，Cookie 持久化到 prefs 表 |
+| ★ 数据拉取 | `user-data.js` 分页拉取喜欢/歌单/历史，`INSERT OR REPLACE` 幂等写入 |
+| TTS 语音 | Google Translate TTS + Windows SAPI 双引擎降级 |
+| 日志 | pino + pino-pretty，敏感字段 redact |
+
+**与 v1.0 的递进关系**：从"能用"升级为"可维护"，建立了项目后续所有版本的四层架构基础。
+
+---
+
+### 1.7 v1.0 — MVP 初始版本（2026-06-28）
+
+**版本类型**：MVP（最小可行产品）
+
+**核心目标**：验证 DeepSeek LLM + 网易云音乐 API 的端到端可行性。
+
+| 特性 | 说明 |
+|------|------|
+| 单层架构 | 所有逻辑集中在单一入口文件，未做分层隔离 |
+| DeepSeek API 对接 | HTTP POST 调用，JSON Mode 返回播放决策 |
+| NeteaseCloudMusicApi 集成 | 搜索歌曲 + 获取播放直链（song/url/v1） |
+| CLI readline 交互 | 终端 `DeepAudio>` 提示符，支持自然语言输入 |
+| 基础播放 | 系统播放器（PowerShell MediaPlayer / ffplay）后台播放 |
+| 配置 | `secrets.json` 存储 API Key，硬编码网易云匿名访问 |
+
+**局限性**：无数据持久化、无用户登录、无品味画像、无调度系统、重启丢失所有状态。
+
+---
+
+## 2. 系统架构设计
+
+### 2.1 整体分层（已实现）
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
@@ -82,7 +257,7 @@
 └──────────────────────────────────────────────────────────────┘
 ```
 
-### 1.2 两种模式的数据流
+### 2.2 两种模式的数据流
 
 **桌面 GUI 模式** (`npm start`)：
 ```
@@ -128,13 +303,13 @@ DeepAudio> taste
   → getTasteProfile() → 流派/艺人/时段/聚类 → ANSI表格输出
 ```
 
-### 1.3 部署形态
+### 2.3 部署形态
 - **单进程**本地服务，双模式切换
 - `npm start` → 启动 HTTP 服务 (port 21370) + 自动打开浏览器
 - `npm run start:cli` → 纯终端 REPL 模式
 - 两种模式共享同一套底层代码（layer1/layer2/layer3）
 
-### 1.4 当前目录结构
+### 2.4 当前目录结构
 
 ```
 deepaudio/
@@ -184,8 +359,8 @@ deepaudio/
 │   ├── deepseek.js                    #   LLM 调用+降级
 │   ├── scheduler.js                   #   Cron 4 job
 │   ├── tts.js                         #   TTS 缓存+播放
-│   ├── player.js                      #   后台播放+队列
-│   ├── state.js                       #   SQLite (sql.js)
+│   ├── player.js                      #   后台播放+队列+★v3.3: local_likes喜欢逻辑
+│   ├── state.js                       #   SQLite (sql.js) 10张表 ★v3.2: uid隔离 ★v3.3: local_likes表
 │   └── logger.js                      #   Pino 日志
 ├── layer3-context/                    # 第三层
 │   ├── window.js                      #   buildContextWindow()
@@ -205,29 +380,29 @@ deepaudio/
 
 ---
 
-## 2. 技术栈（实际）
+## 3. 技术栈（实际）
 
 | 层 | 技术 | 说明 |
 | --- | --- | --- |
 | 桌面 GUI 后端 | Node.js http + SSE | 零依赖 HTTP 服务，端口 21370 |
 | 桌面 GUI 前端 | Vanilla HTML/CSS/JS | 现代极简深色主题 + LED时钟，fetch + EventSource |
 | CLI 终端 | Node.js readline + chalk + ANSI | 256 色，Banner 顶部常驻 |
-| 运行时 | Node.js 22 LTS | ESM 模块 |
+| 运行时 | Node.js 22 LTS (v22.20.0) | ESM 模块 |
 | 数据库 | sql.js (WASM) | 零原生依赖，兼容 better-sqlite3 API |
 | LLM | DeepSeek V4 Pro (OpenAI SDK) | JSON Mode，3 次退避重试 |
 | 音乐源 | NeteaseCloudMusicApi v4.32 | CJS→ESM 桥接 |
 | ★ 网页登录 | puppeteer-core v25.2 | 使用系统Chrome/Edge，自动读取Cookie |
 | 音频播放 | PowerShell MediaPlayer / afplay / ffplay | 系统内置，后台静默 |
-| TTS | Google Translate TTS + Windows SAPI | 免费双引擎降级 |
+| TTS | edge-tts (v3.1+) + Google TTS + Windows SAPI | 三引擎降级，edge-tts 中文优先 |
 | 调度 | node-cron | 4 个定时任务 |
 | 校验 | zod | Decision JSON 解析+容错 |
 | 日志 | pino + pino-pretty | 敏感字段 redact |
 
 ---
 
-## 3. 桌面 GUI API 设计
+## 4. 桌面 GUI API 设计
 
-### 3.1 服务端（electron/main.js）
+### 4.1 服务端（electron/main.js）
 
 | 端点 | 方法 | 说明 |
 | --- | --- | --- |
@@ -241,68 +416,90 @@ deepaudio/
 | `/api/login-phone` | POST | 手机号+密码登录（降级方案） |
 | `/api/check-login` | GET | 检查登录状态 |
 | `/api/logout` | POST | 退出登录 |
-| `/api/sync` | POST | 同步数据+触发蒸馏 |
-| `/api/sync/liked` | POST | 单独同步收藏歌曲 |
-| `/api/sync/playlists` | POST | 单独同步歌单 |
-| `/api/sync/history` | POST | 单独同步历史 |
+| `/api/sync` | POST | 同步数据+触发蒸馏（★v3.2: 需登录，带uid） |
+| `/api/sync/smart` | POST | ★v3.1: 智能同步（24h缓存优先，★v3.2: 需登录带uid） |
+| `/api/sync/status` | GET | ★v3.1: 同步状态查询 |
+| `/api/songs` | GET | ★v3.3: 歌曲列表（source空=网易云全部 / source=local_likes=平台内喜爱） |
+| `/api/songs/count` | GET | ★v3.1: 各分类数量（★v3.3: 含 local_likes 计数） |
+| `/api/local-likes` | GET | ★v3.3新增: 平台内喜欢列表 |
 | `/api/nl` | POST | 自然语言 → LLM → 播放 |
-| `/api/player` | POST | 播放控制 (play/skip/pause/like) |
+| `/api/player` | POST | 播放控制 (play/skip/pause/like/dislike/toggle_like) |
+| `/api/player/queue` | GET | ★v3.1: 播放队列 |
+| `/api/player/load-ncm` | POST | ★v3.3: 从网易云缓存加载到队列（仅liked） |
 | `/api/status` | GET | 播放器状态 |
 | `/api/search?q=` | GET | 搜索歌曲 |
-| `/api/song/detail` | GET | 歌曲详情 |
-| `/api/song/lyrics` | GET | 歌词 |
-| `/api/song/similar` | GET | 相似歌曲推荐 |
+| `/api/song/detail` | GET | 歌曲详情（预留） |
+| `/api/song/lyrics` | GET | 歌词（预留） |
+| `/api/song/similar` | GET | 相似歌曲推荐（预留） |
 | `/api/taste` | GET | 蒸馏画像 |
 | `/api/weather` | GET | 天气信息 |
-| **`/api/health`** | **GET** | **★ 健康检查 + 诊断信息** |
 | `/api/events` | GET | **SSE 流** — 实时推送 player-state / login-done / taste-profile / qr-scanned |
 
-### 3.2 SSE 事件
+### 4.2 SSE 事件
 
 | 事件 | 方向 | 数据 |
 | --- | --- | --- |
-| `player-state` | Server→Client | `{state, current, queue_length, position_ms}` (每秒) |
+| `player-state` | Server→Client | `{state, current, queue_length, position_ms, isLiked}` (每秒，★v3.1: 含isLiked) |
+| `play-command` | Server→Client | ★v3.1: `{action:'play'/'pause'/'resume', url, track}` — HTML5 Audio 播放指令 |
 | `login-done` | Server→Client | `{success, nickname, userId, avatarUrl, method}` |
 | `qr-scanned` | Server→Client | `{status, message}` — 二维码已扫码待确认 |
 | `taste-profile` | Server→Client | 完整蒸馏画像 JSON |
+| `scheduler-event` | Server→Client | ★v3.1: 调度事件推送（morning_brief等） |
+| `nl-decision` | Server→Client | ★v3.1: NL推荐理由+模式 |
+| `nl-say` | Server→Client | ★v3.1: DJ播报文本 |
 
 ---
 
-## 4. 数据库表结构
+## 5. 数据库表结构
 
-采用 **SQLite (sql.js WASM)**，9 张表 + DBWrapper 兼容层。
+采用 **SQLite (sql.js WASM)**，10 张表 + DBWrapper 兼容层。
 
 | 表 | 说明 |
 | --- | --- |
-| `messages` | 对话流水 |
-| `plays` | 播放历史（参与蒸馏） |
-| `ncm_songs` | 网易云歌曲本地镜像 |
-| `ncm_playlist_sync` | 歌单同步记录 |
+| `messages` | 对话流水（★v3.2: 含 `uid` 列，按用户隔离） |
+| `plays` | 播放历史（★v3.2: 含 `uid` 列；★v3.3: 已废弃写入，仅保留旧数据） |
+| `ncm_songs` | 网易云歌曲本地镜像（★v3.2: PK=`(song_id,source,uid)`；★v3.3: 仅 `source='liked'`） |
+| `local_likes` | ★v3.3新增: 平台内喜欢列表（PK=`(song_id,uid)`，与网易云隔离） |
+| `ncm_playlist_sync` | 歌单同步记录（★v3.3: 已废弃，不再写入） |
 | `taste_profile` | 蒸馏画像（单行） |
 | `plan` | 调度计划 |
 | `prefs` | 用户偏好（含 ncm.cookie） |
 | `tts_cache` | TTS 缓存索引 |
 | `genre_cache` | 流派查询缓存 |
 
+### v3.3 `local_likes` 表结构
+
+```sql
+CREATE TABLE local_likes (
+  song_id   TEXT    NOT NULL,
+  title     TEXT    NOT NULL,
+  artist    TEXT    NOT NULL,
+  album     TEXT,
+  liked_at  INTEGER NOT NULL,
+  uid       TEXT    NOT NULL,
+  PRIMARY KEY (song_id, uid)
+);
+CREATE INDEX idx_local_likes_uid ON local_likes(uid);
+CREATE INDEX idx_local_likes_time ON local_likes(liked_at DESC);
+```
+
 ---
 
-## 5. 核心模块
+## 6. 核心模块
 
-### 5.1 蒸馏引擎
+### 6.1 蒸馏引擎
 
 ```
 distill(db):
-  → SELECT COUNT FROM ncm_songs
+  → SELECT COUNT FROM ncm_songs (source='liked')
   → GROUP BY artist → 流派映射 (静态1.0→缓存0.9→API0.7)
   → 归一化 → genre_distribution
   → top 50 → top_artists
-  → FROM plays GROUP BY hour → hourly_preference
-  → 流派+时段聚类 → mood_clusters
-  → skip_rate + novelty_preference
   → 写 taste_profile 表 + taste-profile.json
+  注: v3.3 起 plays 表废弃，hourly_preference/mood_clusters/skip_rate 不再计算
 ```
 
-### 5.2 ★ Puppeteer 自动登录服务 (v3.0 新增)
+### 6.2 ★ Puppeteer 自动登录服务 (v3.0 新增)
 
 ```
 layer1-external/ncm/web-login.js:
@@ -327,7 +524,7 @@ layer1-external/ncm/web-login.js:
   → 前端更新头像+昵称 → 切换主界面 → 触发数据同步
 ```
 
-### 5.3 音频播放降级链
+### 6.3 音频播放降级链
 
 ```
 Windows: PowerShell System.Windows.Media.MediaPlayer (后台静默)
@@ -335,15 +532,16 @@ macOS:   afplay
 Linux:   ffplay -nodisp
 ```
 
-### 5.4 TTS 降级链
+### 6.4 TTS 降级链
 
 ```
-1. Google Translate TTS (HTTP GET, 免费)
-2. Windows SAPI via temp .ps1 (离线兜底)
-3. 全部失败 → 静默，不阻断播放
+1. edge-tts (v3.1+, 中文高质量，国内可用)
+2. Google Translate TTS (HTTP GET, 免费)
+3. Windows SAPI via temp .ps1 (离线兜底)
+4. 全部失败 → 静默，不阻断播放
 ```
 
-### 5.5 调度任务
+### 6.5 调度任务
 
 | Job | Cron | 行为 |
 | --- | --- | --- |
@@ -352,7 +550,7 @@ Linux:   ffplay -nodisp
 | mood_check | 0 * * * * | 检测连续跳过 ≥3 首 → 切换舒缓风格 |
 | alarm | 手动 | TTS 播报提醒 |
 
-### 5.6 anonymous_token 自动刷新 (v3.0 新增)
+### 6.6 anonymous_token 自动刷新 (v3.0 新增)
 
 ```
 启动时 initBackend():
@@ -365,7 +563,7 @@ Linux:   ffplay -nodisp
 
 ---
 
-## 6. 安全
+## 7. 安全
 
 - `secrets.json` 存 API Key，pino redact 不落日志
 - 蒸馏后只传统计摘要，**绝不传原始歌曲列表**
@@ -373,10 +571,13 @@ Linux:   ffplay -nodisp
 - 密码明文仅传输时使用，不持久化
 - Puppeteer 使用独立进程，登录后自动关闭清理
 - 浏览器使用系统已安装的Chrome/Edge，不下载额外浏览器
+- ★ v3.2: 全模块按 UID 隔离 — plays/messages/ncm_songs/local_likes 四表均含 uid 字段，游客模式无法读写登录用户数据
+- ★ v3.2: 后端 5 个数据接口统一前置 `getCurrentUID()` 登录态校验
+- ★ v3.3: 平台内喜欢数据（local_likes）与网易云数据（ncm_songs）物理隔离，禁止交叉读写
 
 ---
 
-## 7. 部署
+## 8. 部署
 
 ```bash
 npm install
@@ -390,13 +591,13 @@ npm run start:cli        # → DeepAudio> REPL
 ```
 
 **系统要求**：
-- Node.js >= 20
+- Node.js >= 22 LTS（推荐 v22.20.0+）
 - Chrome 或 Edge 浏览器（用于Puppeteer自动登录）
 - Windows / macOS / Linux 均可
 
 ---
 
-## 8. 测试
+## 9. 测试
 
 | 测试 | 脚本 | 结果 |
 | --- | --- | --- |
@@ -410,16 +611,9 @@ npm run start:cli        # → DeepAudio> REPL
 | CLI Login | ncm:login → inquirer → Puppeteer | ✅ 4种登录方式（★网页优先） |
 | QR码生成 | NeteaseCloudMusicApi login_qr_* | ✅ 真实API连接正常 |
 | 手机登录 | login_cellphone 接口 | ✅ code=502（密码错误=接口正常） |
-| **Puppeteer登录** | GUI + CLI 双模式支持 | ✅ Chrome自动打开官方页面 |
-| **Cookie验证** | user_account 接口 | ✅ code=200 验证通过 |
-
----
-
-## 9. 版本历史
-
-| 版本 | 日期 | 主要变更 |
-|------|------|---------|
-| v2.2 | 2026-06-30 | GA版本：四层架构、蒸馏引擎、双模式界面 |
-| v3.0 | 2026-06-30 | Mineradio方案迁移：Puppeteer自动登录、头像昵称展示、anonymous_token修复、前端重构 |
-| v3.0.1 | 2026-07-01 | CLI Puppeteer网页登录支持、DEVELOPMENT.md审计校正（双模式确认已实现） |
-| **v3.1** | **2026-07-03** | **智能缓存同步、5级音质降级、音频代理、Web Audio淡入淡出、统一NL三层降级、edge-tts语音、真实天气、UI全宽Tab重构、歌曲分页加载、历史记录面板、流派映射DB修复、PlayShell修复** |
+| Puppeteer登录 | GUI + CLI 双模式支持 | ✅ Chrome自动打开官方页面 |
+| Cookie验证 | user_account 接口 | ✅ code=200 验证通过 |
+| ★ v3.2 UID隔离 | 游客模式 → 切换账号 → 数据不串扰 | ✅ 6个Bug全部修复 |
+| ★ v3.3 数据源隔离 | "全部歌曲"仅网易云 / "我喜爱的"仅平台内 | ✅ 两表物理隔离验证通过 |
+| ★ v3.3 增量同步 | 同步按钮 → 仅拉新增 + 删除已移除 | ✅ diff逻辑验证通过 |
+| ★ v3.3 启动迁移 | 旧库升级 → migrateUidColumns 自动执行 | ✅ 无 "no such column" 错误 |

@@ -52,6 +52,8 @@
       <div class="compact-clock" id="compact-clock">00:00</div>
     </div>
     <div class="top-right">
+      <button id="btn-logout" class="top-btn" title="退出登录" style="display:none">🚪</button>
+      <button id="btn-clear-cache" class="top-btn" title="清除本地缓存" style="display:none">🗑</button>
       <button id="btn-login" class="top-btn" title="重新登录">🔐</button>
       <button id="btn-sync" class="top-btn" title="同步数据">↻</button>
     </div>
@@ -92,7 +94,6 @@
   <nav class="tab-nav" id="tab-nav">
     <button class="tab-btn active" data-tab="chat">💬 对话</button>
     <button class="tab-btn" data-tab="songs">📋 歌曲库</button>
-    <button class="tab-btn" data-tab="history">🕐 历史</button>
     <span class="tab-badge" id="queue-badge">0</span>
   </nav>
 
@@ -110,25 +111,12 @@
         <button id="btn-load-ncm" class="toolbar-btn primary">▶ 随机播放</button>
         <select id="song-filter" class="toolbar-select">
           <option value="">全部歌曲</option>
-          <option value="liked">❤ 我喜欢</option>
-          <option value="history">🕐 历史</option>
-          <option value="playlists">📋 歌单</option>
+          <option value="local_likes">❤ 我喜爱的</option>
         </select>
         <span class="toolbar-count" id="songs-count"></span>
       </div>
       <div class="scroll-list" id="songs-list">
         <div class="empty-state">登录后同步数据即可查看歌曲库</div>
-      </div>
-    </div>
-
-    <!-- History Panel -->
-    <div class="tab-panel" id="panel-history">
-      <div class="panel-toolbar">
-        <button id="btn-refresh-history" class="toolbar-btn">↻ 刷新</button>
-        <span class="toolbar-count" id="history-count"></span>
-      </div>
-      <div class="scroll-list" id="history-list">
-        <div class="empty-state">暂无播放记录</div>
       </div>
     </div>
 

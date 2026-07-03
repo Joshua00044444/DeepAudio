@@ -14,6 +14,28 @@ import { getDB, saveToDisk } from './state.js';
 import { getBestUrl, getSimilarSongs } from '../layer1-external/music/netease.js';
 
 // ---------------------------------------------------------------------------
+// ★ v3.2: 当前登录用户 UID（数据隔离用）
+// ---------------------------------------------------------------------------
+let _currentUID = null;
+
+/**
+ * 设置当前登录用户 UID（登录成功后调用）
+ * @param {string|null} uid - 用户 ID，null 表示未登录（游客）
+ */
+export function setCurrentUID(uid) {
+  _currentUID = uid || null;
+  logger.info(`player: setCurrentUID → ${uid || '(guest)'}`);
+}
+
+/**
+ * 获取当前用户 UID
+ * @returns {string|null}
+ */
+export function getCurrentUID() {
+  return _currentUID;
+}
+
+// ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
@@ -190,10 +212,7 @@ export function enqueue(tracks) {
 async function advanceQueue() {
   const prev = _current;
 
-  // 记录上一首结束
-  if (prev && _startedAt > 0) {
-    recordEndPlay(prev, _state === 'idle' ? 'end' : 'segue');
-  }
+  // ★ v3.3: 不再记录上一首结束（plays 表已废弃）
 
   _current = _queue.shift() || null;
 
@@ -231,11 +250,11 @@ async function advanceQueue() {
   if (_sseBroadcaster) {
     broadcastPlayCommand(_current.url, _current);
     logger.info(`▶ ${_current.artist} - ${_current.title} [queue:${_queue.length}] (GUI)`);
-    recordPlay(_current);
     notifyListeners();
 
     // GUI 模式：由前端控制播放生命周期，后端仅追踪状态
     // 不做进程监听，不自动切歌——前端 audio.onended 会回调 /api/player skip
+    // ★ v3.3: 不再记录播放历史（plays 表已废弃）
     return;
   }
 
@@ -246,9 +265,6 @@ async function advanceQueue() {
 
   _playerProc.on('close', (code) => {
     logger.debug(`playerProc exited code=${code}`);
-    if (_state === 'playing' && _current) {
-      recordEndPlay(_current, 'end');
-    }
     _playerProc = null;
     if (_queue.length > 0 || _state === 'playing') {
       advanceQueue();
@@ -261,7 +277,6 @@ async function advanceQueue() {
     advanceQueue();
   });
 
-  recordPlay(_current);
   notifyListeners();
 }
 
@@ -331,25 +346,21 @@ export async function resume() {
 
 /**
  * 标记喜欢/不喜欢
+ * ★ v3.3: 喜欢数据写入 local_likes 表（平台内部），与网易云 ncm_songs 完全隔离
  */
 export async function feedback(value) {
   if (!_current) return;
   try {
     const db = getDB();
-    // 更新 plays 表
-    db.prepare(`UPDATE plays SET user_liked = ? WHERE song_id = ? AND ended_at IS NULL`)
-      .run(value, _current.song_id);
 
-    // ★ 同步写入 ncm_songs 表（让"我喜欢"列表可见）
     if (value === 1) {
       db.prepare(
-        `INSERT OR REPLACE INTO ncm_songs (song_id, title, artist, album, source, added_at)
-         VALUES (?, ?, ?, ?, 'liked', ?)`
-      ).run(_current.song_id, _current.title, _current.artist, _current.album || '', Date.now());
-      logger.info(`feedback: ❤ added to liked — ${_current.title}`);
+        `INSERT OR REPLACE INTO local_likes (song_id, title, artist, album, liked_at, uid)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      ).run(_current.song_id, _current.title, _current.artist, _current.album || '', Date.now(), _currentUID);
+      logger.info(`feedback: ❤ added to local_likes — ${_current.title}`);
     } else if (value === -1) {
-      // 不喜欢时从"喜欢"列表中移除
-      db.prepare(`DELETE FROM ncm_songs WHERE song_id = ? AND source = 'liked'`).run(_current.song_id);
+      db.prepare(`DELETE FROM local_likes WHERE song_id = ? AND uid = ?`).run(_current.song_id, _currentUID);
     }
 
     saveToDisk();
@@ -357,6 +368,57 @@ export async function feedback(value) {
     logger.error('feedback: db error', { error: e.message });
   }
   if (value === -1) skip('dislike');
+}
+
+// ---------------------------------------------------------------------------
+// ★ v3.3: Toggle Like — 切换喜欢状态，不跳歌，数据写入 local_likes
+// ---------------------------------------------------------------------------
+
+/**
+ * 检查当前歌曲是否已喜欢（查 local_likes 表）
+ */
+export function isCurrentLiked() {
+  if (!_current || !_currentUID) return false;
+  try {
+    const db = getDB();
+    const row = db.prepare(
+      "SELECT 1 as ok FROM local_likes WHERE song_id = ? AND uid = ?"
+    ).get(_current.song_id, _currentUID);
+    return !!row;
+  } catch { return false; }
+}
+
+/**
+ * 切换喜欢状态（toggle），写入 local_likes 表
+ * @returns {{ liked: boolean }}
+ */
+export function toggleLike() {
+  if (!_current) return { liked: false };
+  if (!_currentUID) return { liked: false };
+  try {
+    const db = getDB();
+    const currentlyLiked = isCurrentLiked();
+
+    if (currentlyLiked) {
+      // 取消喜欢
+      db.prepare(`DELETE FROM local_likes WHERE song_id = ? AND uid = ?`).run(_current.song_id, _currentUID);
+      saveToDisk();
+      logger.info(`toggleLike: 💔 removed from local_likes — ${_current.title}`);
+      return { liked: false };
+    } else {
+      // 添加喜欢
+      db.prepare(
+        `INSERT OR REPLACE INTO local_likes (song_id, title, artist, album, liked_at, uid)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      ).run(_current.song_id, _current.title, _current.artist, _current.album || '', Date.now(), _currentUID);
+      saveToDisk();
+      logger.info(`toggleLike: ❤ added to local_likes — ${_current.title}`);
+      return { liked: true };
+    }
+  } catch (e) {
+    logger.error('toggleLike: db error', { error: e.message });
+    return { liked: false };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -408,15 +470,32 @@ export function getStatus() {
     current: _current,
     queue_length: _queue.length,
     position_ms: position,
+    isLiked: isCurrentLiked(),
   };
 }
 
-export function getHistory(limit = 20) {
+// ★ v3.3: 获取平台内喜欢列表（从 local_likes 表）
+export function getLocalLikes(limit = 500) {
+  if (!_currentUID) return [];
   try {
     const db = getDB();
-    return db.prepare(`SELECT * FROM plays ORDER BY started_at DESC LIMIT ?`).all(limit);
+    return db.prepare(
+      `SELECT song_id, title, artist, album, liked_at FROM local_likes WHERE uid = ? ORDER BY liked_at DESC LIMIT ?`
+    ).all(_currentUID, limit);
   } catch {
     return [];
+  }
+}
+
+// ★ v3.3: 获取平台内喜欢歌曲数量
+export function getLocalLikesCount() {
+  if (!_currentUID) return 0;
+  try {
+    const db = getDB();
+    const row = db.prepare('SELECT COUNT(*) as cnt FROM local_likes WHERE uid = ?').get(_currentUID);
+    return row?.cnt || 0;
+  } catch {
+    return 0;
   }
 }
 
@@ -441,29 +520,25 @@ function notifyListeners() {
 
 /**
  * 从本地 ncm_songs 缓存加载歌曲到播放队列
- * @param {{ sources?: string[], limit?: number, shuffle?: boolean }} options
+ * ★ v3.3: 仅从 source='liked' 加载（网易云"我喜欢的音乐"）
+ * @param {{ limit?: number, shuffle?: boolean }} options
  * @returns {Track[]} 实际入队的歌曲列表
  */
 export function loadNCMToQueue(options = {}) {
-  const { sources = ['liked', 'history'], limit = 100, shuffle = true } = options;
+  const { limit = 100, shuffle = true } = options;
+
+  if (!_currentUID) {
+    logger.warn('loadNCMToQueue: no uid (guest mode), refusing to load');
+    return [];
+  }
 
   try {
     const db = getDB();
 
-    let allRows = [];
-    for (const source of sources) {
-      let sql = 'SELECT song_id, title, artist, album, source FROM ncm_songs';
-      if (source === 'liked') {
-        sql += " WHERE source = 'liked'";
-      } else if (source === 'history') {
-        sql += " WHERE source = 'history'";
-      } else if (source === 'playlists') {
-        sql += " WHERE source LIKE 'playlist:%'";
-      }
-      sql += ' ORDER BY added_at DESC LIMIT ?';
-      const rows = db.prepare(sql).all(limit);
-      allRows.push(...rows);
-    }
+    // ★ v3.3: 仅从网易云 ncm_songs (source='liked') 加载
+    const allRows = db.prepare(
+      `SELECT song_id, title, artist, album, source FROM ncm_songs WHERE uid = ? AND source = 'liked' ORDER BY added_at DESC LIMIT ?`
+    ).all(_currentUID, limit);
 
     if (allRows.length === 0) {
       logger.warn('loadNCMToQueue: no songs in cache');
@@ -568,27 +643,5 @@ async function findAndQueueAlternative(failed) {
     if (similar.length > 0) {
       _queue.unshift(similar[0]);
     }
-  } catch { /* ignore */ }
-}
-
-function recordPlay(track) {
-  try {
-    const db = getDB();
-    db.prepare(
-      `INSERT INTO plays (song_id, title, artist, album, duration_ms, source, started_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).run(track.song_id, track.title, track.artist, track.album || null,
-          track.duration_ms || null, track.source || 'user_command', Date.now());
-    saveToDisk();
-  } catch { /* ignore */ }
-}
-
-function recordEndPlay(track, reason) {
-  try {
-    const db = getDB();
-    db.prepare(
-      `UPDATE plays SET ended_at = ?, skip_reason = ? WHERE song_id = ? AND ended_at IS NULL`
-    ).run(Date.now(), reason, track.song_id);
-    saveToDisk();
   } catch { /* ignore */ }
 }

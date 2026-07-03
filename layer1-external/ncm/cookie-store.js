@@ -30,9 +30,10 @@ export async function loadCookie() {
 /**
  * 保存网易云 cookie（同时存储 cookie 字符串和上次验证时间）
  * @param {string} cookie - 完整 cookie 字符串
+ * @param {{nickname?: string, avatarUrl?: string, userId?: string}} [userInfo] - 用户信息
  * @returns {Promise<void>}
  */
-export async function saveCookie(cookie) {
+export async function saveCookie(cookie, userInfo) {
   try {
     const { getDB } = await import('../../layer2-local-brain/state.js');
     const db = getDB();
@@ -44,9 +45,52 @@ export async function saveCookie(cookie) {
       `INSERT OR REPLACE INTO prefs (key, value, updated_at) VALUES (?, ?, ?)`
     ).run('ncm.cookie', value, Date.now());
 
+    // ★ 同步缓存用户信息
+    if (userInfo && (userInfo.nickname || userInfo.userId)) {
+      saveUserInfo(userInfo);
+    }
+
     logger.info('saveCookie: cookie persisted');
   } catch (e) {
     logger.error('saveCookie: failed', { error: e.message });
+  }
+}
+
+/**
+ * ★ v3.1: 缓存用户头像与昵称
+ */
+export async function saveUserInfo(userInfo) {
+  try {
+    const { getDB } = await import('../../layer2-local-brain/state.js');
+    const db = getDB();
+    const value = JSON.stringify({
+      nickname: userInfo.nickname || '',
+      avatarUrl: userInfo.avatarUrl || '',
+      userId: userInfo.userId || '',
+      updated_at: Date.now(),
+    });
+    db.prepare(
+      `INSERT OR REPLACE INTO prefs (key, value, updated_at) VALUES (?, ?, ?)`
+    ).run('ncm.user', value, Date.now());
+    logger.info('saveUserInfo: cached', { nickname: userInfo.nickname });
+  } catch (e) {
+    logger.error('saveUserInfo: failed', { error: e.message });
+  }
+}
+
+/**
+ * ★ v3.1: 读取缓存的用户信息
+ * @returns {Promise<{nickname: string, avatarUrl: string, userId: string}|null>}
+ */
+export async function loadUserInfo() {
+  try {
+    const { getDB } = await import('../../layer2-local-brain/state.js');
+    const db = getDB();
+    const row = db.prepare("SELECT value FROM prefs WHERE key = 'ncm.user'").get();
+    if (!row || !row.value) return null;
+    return JSON.parse(row.value);
+  } catch (e) {
+    return null;
   }
 }
 
@@ -93,5 +137,19 @@ export async function clearCookie() {
     logger.info('clearCookie: cookie removed');
   } catch (e) {
     logger.error('clearCookie: failed', { error: e.message });
+  }
+}
+
+/**
+ * ★ v3.1: 清除缓存的用户信息
+ */
+export async function clearUserInfo() {
+  try {
+    const { getDB } = await import('../../layer2-local-brain/state.js');
+    const db = getDB();
+    db.prepare("DELETE FROM prefs WHERE key = 'ncm.user'").run();
+    logger.info('clearUserInfo: user info removed');
+  } catch (e) {
+    logger.error('clearUserInfo: failed', { error: e.message });
   }
 }

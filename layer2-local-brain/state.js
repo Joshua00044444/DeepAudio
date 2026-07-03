@@ -1,9 +1,12 @@
 /**
  * 状态持久化 — SQLite state.db
  *
- * 管理 8 张数据表 + 索引。
+ * 管理 10 张数据表 + 索引 + Schema 迁移。
  * 使用 sql.js (WebAssembly) — 纯 JS 实现，无需原生编译。
  * 提供兼容 better-sqlite3 的同步 API。
+ *
+ * v3.2: plays/messages/ncm_songs 三表加 uid 列，按用户隔离
+ * v3.3: 新增 local_likes 表（平台内喜欢，与网易云隔离）
  *
  * 对应需求：LOC-006
  */
@@ -120,7 +123,8 @@ CREATE TABLE IF NOT EXISTS messages (
   role        TEXT    NOT NULL,
   content     TEXT    NOT NULL,
   source      TEXT,
-  created_at  INTEGER NOT NULL
+  created_at  INTEGER NOT NULL,
+  uid         TEXT
 );
 
 CREATE TABLE IF NOT EXISTS plays (
@@ -135,16 +139,30 @@ CREATE TABLE IF NOT EXISTS plays (
   started_at  INTEGER NOT NULL,
   ended_at    INTEGER,
   skip_reason TEXT,
-  user_liked  INTEGER DEFAULT 0
+  user_liked  INTEGER DEFAULT 0,
+  uid         TEXT
 );
 
 CREATE TABLE IF NOT EXISTS ncm_songs (
-  song_id   TEXT    PRIMARY KEY,
+  song_id   TEXT    NOT NULL,
   title     TEXT    NOT NULL,
   artist    TEXT    NOT NULL,
   album     TEXT,
   source    TEXT    NOT NULL,
-  added_at  INTEGER NOT NULL
+  added_at  INTEGER NOT NULL,
+  uid       TEXT,
+  PRIMARY KEY (song_id, source, uid)
+);
+
+-- ★ v3.3: 平台内喜欢列表（与网易云数据完全隔离）
+CREATE TABLE IF NOT EXISTS local_likes (
+  song_id   TEXT    NOT NULL,
+  title     TEXT    NOT NULL,
+  artist    TEXT    NOT NULL,
+  album     TEXT,
+  liked_at  INTEGER NOT NULL,
+  uid       TEXT    NOT NULL,
+  PRIMARY KEY (song_id, uid)
 );
 
 CREATE TABLE IF NOT EXISTS ncm_playlist_sync (
@@ -212,10 +230,15 @@ CREATE TABLE IF NOT EXISTS ncm_sync_state (
 const INDEXES = `
 CREATE INDEX IF NOT EXISTS idx_messages_trace   ON messages(trace_id);
 CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_uid     ON messages(uid);
 CREATE INDEX IF NOT EXISTS idx_plays_started    ON plays(started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_plays_song       ON plays(song_id);
+CREATE INDEX IF NOT EXISTS idx_plays_uid        ON plays(uid);
 CREATE INDEX IF NOT EXISTS idx_ncm_songs_artist ON ncm_songs(artist);
 CREATE INDEX IF NOT EXISTS idx_ncm_songs_source ON ncm_songs(source);
+CREATE INDEX IF NOT EXISTS idx_ncm_songs_uid    ON ncm_songs(uid);
+CREATE INDEX IF NOT EXISTS idx_local_likes_uid  ON local_likes(uid);
+CREATE INDEX IF NOT EXISTS idx_local_likes_time ON local_likes(liked_at DESC);
 CREATE INDEX IF NOT EXISTS idx_plan_next        ON plan(next_run);
 `;
 
@@ -255,8 +278,14 @@ export async function initDB() {
 
   _db = new DBWrapper(sqlDb);
 
-  // 建表
+  // 建表（CREATE TABLE IF NOT EXISTS 对已存在的表是 no-op）
   _db.exec(SCHEMA);
+
+  // ★ v3.2: 迁移 — 为 plays/messages/ncm_songs 添加 uid 列 + 重建 ncm_songs 三字段主键
+  // ★ 必须在 INDEXES 之前执行，否则索引引用 uid 列会报 "no such column: uid"
+  migrateUidColumns(_db);
+
+  // 创建索引（此时 uid 列已存在）
   _db.exec(INDEXES);
 
   // 默认数据
@@ -308,5 +337,99 @@ export function closeDB() {
     _db.close();
     _db = null;
     logger.info('closeDB: database closed');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// ★ v3.2: Schema 迁移 — 为 plays/messages/ncm_songs 添加 uid 列
+// ---------------------------------------------------------------------------
+
+/**
+ * 为已有数据库的 plays/messages/ncm_songs 表添加 uid 列。
+ * 新建库已包含 uid 列（SCHEMA 中定义），此函数仅处理旧库升级。
+ * 同时重建 ncm_songs 表以支持 (song_id, source, uid) 三字段复合主键。
+ */
+function migrateUidColumns(db) {
+  try {
+    // --- plays 表：添加 uid 列 ---
+    const playsCols = db.prepare("PRAGMA table_info('plays')").all();
+    if (playsCols.length > 0 && !playsCols.some(c => c.name === 'uid')) {
+      db.exec('ALTER TABLE plays ADD COLUMN uid TEXT');
+      logger.info('migrateUidColumns: added uid column to plays');
+    }
+
+    // --- messages 表：添加 uid 列 ---
+    const msgCols = db.prepare("PRAGMA table_info('messages')").all();
+    if (msgCols.length > 0 && !msgCols.some(c => c.name === 'uid')) {
+      db.exec('ALTER TABLE messages ADD COLUMN uid TEXT');
+      logger.info('migrateUidColumns: added uid column to messages');
+    }
+
+    // --- ncm_songs 表：重建以支持 (song_id, source, uid) 复合主键 ---
+    const songCols = db.prepare("PRAGMA table_info('ncm_songs')").all();
+    if (songCols.length === 0) return;
+
+    const hasUid = songCols.some(c => c.name === 'uid');
+    const pkCols = songCols.filter(c => c.pk > 0);
+
+    // 如果已有 uid 列且主键已是三字段，无需迁移
+    if (hasUid && pkCols.length >= 3) {
+      logger.debug('migrateUidColumns: ncm_songs already has uid + 3-col PK');
+      return;
+    }
+
+    logger.info('migrateUidColumns: rebuilding ncm_songs with (song_id, source, uid) PK...');
+
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS ncm_songs_new (
+        song_id   TEXT NOT NULL,
+        title     TEXT NOT NULL,
+        artist    TEXT NOT NULL,
+        album     TEXT,
+        source    TEXT NOT NULL,
+        added_at  INTEGER NOT NULL,
+        uid       TEXT,
+        PRIMARY KEY (song_id, source, uid)
+      )
+    `);
+
+    // 复制数据（旧数据 uid 设为 NULL，首次登录时由 claimLegacyData 认领）
+    db.exec(`
+      INSERT OR REPLACE INTO ncm_songs_new (song_id, title, artist, album, source, added_at, uid)
+      SELECT song_id, title, artist, album, source, added_at, ${hasUid ? 'uid' : 'NULL'} FROM ncm_songs
+    `);
+
+    db.exec('DROP TABLE ncm_songs');
+    db.exec('ALTER TABLE ncm_songs_new RENAME TO ncm_songs');
+
+    db.exec('CREATE INDEX IF NOT EXISTS idx_ncm_songs_artist ON ncm_songs(artist)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_ncm_songs_source ON ncm_songs(source)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_ncm_songs_uid ON ncm_songs(uid)');
+
+    const count = db.prepare('SELECT COUNT(*) as cnt FROM ncm_songs').get();
+    logger.info(`migrateUidColumns: ncm_songs rebuilt — ${count?.cnt || 0} rows`);
+  } catch (e) {
+    logger.error('migrateUidColumns: failed', { error: e.message });
+  }
+}
+
+/**
+ * 认领遗留数据 — 首次登录时将 uid 为 NULL 的数据归属给当前用户。
+ * @param {string} uid
+ */
+export function claimLegacyData(uid) {
+  if (!uid) return;
+  try {
+    const db = getDB();
+    const r1 = db.prepare("UPDATE ncm_songs SET uid = ? WHERE uid IS NULL").run(uid);
+    const r2 = db.prepare("UPDATE plays SET uid = ? WHERE uid IS NULL").run(uid);
+    const r3 = db.prepare("UPDATE messages SET uid = ? WHERE uid IS NULL").run(uid);
+    const total = (r1.changes || 0) + (r2.changes || 0) + (r3.changes || 0);
+    if (total > 0) {
+      logger.info(`claimLegacyData: claimed ${total} legacy rows for uid=${uid}`);
+      saveToDisk();
+    }
+  } catch (e) {
+    logger.error('claimLegacyData: failed', { error: e.message });
   }
 }

@@ -37,17 +37,21 @@ export async function buildContextWindow(overrides = {}) {
 
   const tasteProfile = overrides.taste_profile || getTasteProfile();
 
-  // slot 4: 最近播放
+  // slot 4: 最近喜欢的歌曲（v3.3: 从 local_likes 读取，替代已废弃的 plays 表）
   let recentPlays = [];
   let recentMessages = [];
   try {
     const db = getDB();
-    recentPlays = db.prepare(
-      `SELECT artist, title, skip_reason FROM plays ORDER BY started_at DESC LIMIT 50`
-    ).all();
-    recentMessages = db.prepare(
-      `SELECT role, content FROM messages ORDER BY created_at DESC LIMIT 20`
-    ).all();
+    const { getCurrentUID } = await import('../layer2-local-brain/player.js');
+    const uid = getCurrentUID();
+    if (uid) {
+      recentPlays = db.prepare(
+        `SELECT artist, title FROM local_likes WHERE uid = ? ORDER BY liked_at DESC LIMIT 50`
+      ).all(uid);
+      recentMessages = db.prepare(
+        `SELECT role, content FROM messages WHERE uid = ? ORDER BY created_at DESC LIMIT 20`
+      ).all(uid);
+    }
   } catch { /* DB not ready yet */ }
 
   // 环境注入

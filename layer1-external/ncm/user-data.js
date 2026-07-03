@@ -1,10 +1,11 @@
 /**
  * 网易云用户数据拉取
  *
- * 拉取收藏/歌单/听歌历史并写入 ncm_songs 表。
+ * ★ v3.3: 仅拉取「我喜欢的音乐」(liked)，增量差异同步。
+ *   歌单(fetchPlaylists)和历史(fetchHistory)函数保留但不再被 syncAll 调用。
  * 支持自动分页，幂等写入（INSERT OR REPLACE）。
  *
- * 对应需求：NCM-002, NCM-003, NCM-004
+ * 对应需求：NCM-002, NCM-007
  */
 
 import logger from '../../layer2-local-brain/logger.js';
@@ -53,28 +54,30 @@ function await_getDB() {
  * 批量写入歌曲到 ncm_songs 表（去重，幂等）
  * @param {SongRecord[]} songs
  * @param {string} source - liked / playlist:<name> / history
+ * @param {{ uid?: string }} [opts]
  * @returns {Promise<number>} 实际写入行数
  */
-async function writeSongsToDB(songs, source) {
+async function writeSongsToDB(songs, source, opts = {}) {
   if (!songs || songs.length === 0) return 0;
 
   try {
     const stateModule = await await_getDB();
     const db = stateModule.getDB();
+    const uid = opts.uid || null;
     const stmt = db.prepare(
-      `INSERT OR REPLACE INTO ncm_songs (song_id, title, artist, album, source, added_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
+      `INSERT OR REPLACE INTO ncm_songs (song_id, title, artist, album, source, added_at, uid)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
     );
 
     const now = Date.now();
     let count = 0;
     for (const s of songs) {
       if (!s.song_id) continue;
-      stmt.run(s.song_id, s.title || '', s.artist || '', s.album || '', source, now);
+      stmt.run(s.song_id, s.title || '', s.artist || '', s.album || '', source, now, uid);
       count++;
     }
 
-    logger.debug(`writeSongsToDB: ${count} songs → source="${source}"`);
+    logger.debug(`writeSongsToDB: ${count} songs → source="${source}" uid=${uid || '(null)'}`);
     return count;
   } catch (e) {
     logger.error('writeSongsToDB: failed', { error: e.message, source });
@@ -106,21 +109,25 @@ async function recordPlaylistSync(playlistId, name, songCount) {
 // ---------------------------------------------------------------------------
 
 /**
- * 拉取「我喜欢的音乐」完整列表
- * 网易云 likelist 接口返回所有收藏歌曲的 ID 列表，
- * 需要进一步用 song_detail 获取歌曲元信息。
+ * 拉取「我喜欢的音乐」完整列表 — ★ v3.3: 增量差异同步
  *
- * @returns {Promise<SongRecord[]>}
+ * 1. 获取网易云云端全量 liked song ID 列表（轻量 API）
+ * 2. 对比本地 ncm_songs 已有 song ID
+ * 3. 仅拉取新增歌曲的详情（跳过已存在的）
+ * 4. 删除云端已移除但本地仍存在的记录
+ *
+ * @param {{ uid?: string }} [opts]
+ * @returns {Promise<{ added: number, removed: number, total: number }>}
  */
-export async function fetchLikedSongs() {
-  logger.info('fetchLikedSongs: starting...');
+export async function fetchLikedSongs(opts = {}) {
+  logger.info('fetchLikedSongs: starting incremental diff sync...');
   const cookie = await getCookie();
   if (!cookie) throw new Error('Not logged in — cookie required');
 
-  // 获取用户 UID（从 cookie 中解析或调 user_account）
   const uid = await getCurrentUserId(cookie);
+  const effectiveUid = opts.uid || uid;
 
-  // 拉取所有喜欢的歌曲 ID（likelist 一次返回全量）
+  // 1) 拉取云端全量 liked song ID 列表
   const res = await likelist({ uid, cookie });
   const body = res?.body;
 
@@ -128,21 +135,51 @@ export async function fetchLikedSongs() {
     throw new Error(`likelist failed: ${body?.message || `code=${body?.code}`}`);
   }
 
-  const songIds = body.ids || [];
+  const remoteIds = new Set((body.ids || []).map(String));
+  logger.info(`fetchLikedSongs: remote has ${remoteIds.size} liked songs`);
 
-  logger.info(`fetchLikedSongs: got ${songIds.length} track IDs`);
+  // 2) 获取本地已有的 liked song ID
+  const stateModule = await await_getDB();
+  const db = stateModule.getDB();
+  const localRows = db.prepare(
+    "SELECT song_id FROM ncm_songs WHERE source = 'liked' AND uid = ?"
+  ).all(effectiveUid);
+  const localIds = new Set(localRows.map(r => r.song_id));
 
-  if (songIds.length === 0) return [];
+  // 3) 计算差异
+  const newIds = [...remoteIds].filter(id => !localIds.has(id));
+  const removedIds = [...localIds].filter(id => !remoteIds.has(id));
 
-  // 用 song_detail 批量查元信息（每批最多 1000 首）
-  const { song_detail } = await import('./loader.js');
-  const tracks = await fetchSongsInBatches(songIds, cookie, song_detail);
+  logger.info(`fetchLikedSongs: diff — ${newIds.length} new, ${removedIds.length} removed, ${localIds.size - removedIds.length} unchanged`);
 
-  // 写入 DB
-  await writeSongsToDB(tracks, 'liked');
+  // 4) 拉取新增歌曲详情并写入
+  let addedCount = 0;
+  if (newIds.length > 0) {
+    const { song_detail } = await import('./loader.js');
+    const newTracks = await fetchSongsInBatches(newIds, cookie, song_detail);
+    addedCount = await writeSongsToDB(newTracks, 'liked', { uid: effectiveUid });
+    logger.info(`fetchLikedSongs: added ${addedCount} new songs`);
+  }
 
-  logger.info(`fetchLikedSongs: done — ${tracks.length} songs`);
-  return tracks;
+  // 5) 删除云端已移除的本地记录
+  let removedCount = 0;
+  if (removedIds.length > 0) {
+    const deleteStmt = db.prepare(
+      "DELETE FROM ncm_songs WHERE song_id = ? AND source = 'liked' AND uid = ?"
+    );
+    for (const id of removedIds) {
+      deleteStmt.run(id, effectiveUid);
+      removedCount++;
+    }
+    logger.info(`fetchLikedSongs: removed ${removedCount} stale songs`);
+  }
+
+  const total = db.prepare(
+    "SELECT COUNT(*) as cnt FROM ncm_songs WHERE source = 'liked' AND uid = ?"
+  ).get(effectiveUid);
+
+  logger.info(`fetchLikedSongs: done — added=${addedCount} removed=${removedCount} total=${total?.cnt || 0}`);
+  return { added: addedCount, removed: removedCount, total: total?.cnt || 0 };
 }
 
 // ---------------------------------------------------------------------------
@@ -154,7 +191,7 @@ export async function fetchLikedSongs() {
  *
  * @returns {Promise<{playlists: Array<{playlist_id: string, name: string, song_count: number}>, totalSongs: number}>}
  */
-export async function fetchPlaylists() {
+export async function fetchPlaylists(opts = {}) {
   logger.info('fetchPlaylists: starting...');
   const cookie = await getCookie();
   if (!cookie) throw new Error('Not logged in — cookie required');
@@ -172,7 +209,18 @@ export async function fetchPlaylists() {
   const allPlaylists = body.playlist || [];
 
   // 2) 过滤：只拉自己创建的歌单（subscribed = false）
-  const myPlaylists = allPlaylists.filter(p => !p.subscribed && p.userId === parseInt(uid));
+  let myPlaylists = allPlaylists.filter(p => !p.subscribed && p.userId === parseInt(uid));
+
+  // ★ v3.2: 排除"我喜欢的音乐"系统歌单（已由 fetchLikedSongs 单独拉取，避免重复）
+  const beforeCount = myPlaylists.length;
+  myPlaylists = myPlaylists.filter(p => {
+    if (p.specialType === 5) return false;
+    if (p.name && p.name.endsWith('喜欢的音乐')) return false;
+    return true;
+  });
+  if (myPlaylists.length < beforeCount) {
+    logger.info(`fetchPlaylists: excluded ${beforeCount - myPlaylists.length} "我喜欢的音乐" playlist (already fetched by fetchLikedSongs)`);
+  }
 
   logger.info(`fetchPlaylists: ${myPlaylists.length} own playlists (total ${allPlaylists.length} including subscribed)`);
 
@@ -212,7 +260,7 @@ export async function fetchPlaylists() {
       }));
 
       const source = `playlist:${pl.name}`;
-      const written = await writeSongsToDB(tracks, source);
+      const written = await writeSongsToDB(tracks, source, { uid: opts.uid || uid });
       totalSongsWritten += written;
 
       // 记录同步时间
@@ -246,7 +294,7 @@ export async function fetchPlaylists() {
  * @param {number} [days=365] - 拉取天数
  * @returns {Promise<SongRecord[]>}
  */
-export async function fetchHistory(days = 365) {
+export async function fetchHistory(days = 365, opts = {}) {
   logger.info(`fetchHistory: starting (${days} days)...`);
   const cookie = await getCookie();
   if (!cookie) throw new Error('Not logged in — cookie required');
@@ -292,8 +340,8 @@ export async function fetchHistory(days = 365) {
     }
   }
 
-  // 写入 DB
-  await writeSongsToDB(unique, 'history');
+  // 写入 DB（★ v3.2: 带 UID）
+  await writeSongsToDB(unique, 'history', { uid: opts.uid || uid });
 
   logger.info(`fetchHistory: done — ${unique.length} unique tracks`);
   return unique;
@@ -304,65 +352,48 @@ export async function fetchHistory(days = 365) {
 // ---------------------------------------------------------------------------
 
 /**
- * 全量同步：收藏 + 歌单 + 历史 → ncm_songs 表
+ * ★ v3.3: 同步网易云数据 — 仅拉取「我喜欢的音乐」（增量差异同步）
  * 完成后触发蒸馏引擎。
  *
- * @returns {Promise<SyncResult>}
+ * @returns {Promise<{ liked: number, added: number, removed: number }>}
  */
-export async function syncAll() {
-  logger.info('syncAll: ============ starting full sync ============');
+export async function syncAll(opts = {}) {
+  logger.info('syncAll: ============ starting sync (liked only) ============');
 
   // 确保 cookie 有效
   const cookie = await getCookie();
   if (!cookie) throw new Error('Not logged in — cookie required');
 
+  const uid = opts.uid || await getCurrentUserId(cookie);
+
   const result = {
     liked: 0,
-    playlist_count: 0,
-    playlist_songs: 0,
-    history: 0,
+    added: 0,
+    removed: 0,
   };
 
-  // 1) 收藏
+  // 1) 增量同步「我喜欢的音乐」
   try {
-    const liked = await fetchLikedSongs();
-    result.liked = liked.length;
-    logger.info(`syncAll: ✓ liked: ${result.liked} songs`);
+    const likedResult = await fetchLikedSongs({ uid });
+    result.liked = likedResult.total;
+    result.added = likedResult.added;
+    result.removed = likedResult.removed;
+    logger.info(`syncAll: ✓ liked: total=${result.liked} added=${result.added} removed=${result.removed}`);
   } catch (e) {
     logger.error('syncAll: ✗ liked failed', { error: e.message });
-    // 不阻断流程，继续同步其他数据
   }
 
-  // 2) 歌单
-  try {
-    const pl = await fetchPlaylists();
-    result.playlist_count = pl.playlists.length;
-    result.playlist_songs = pl.totalSongs;
-    logger.info(`syncAll: ✓ playlists: ${result.playlist_count} lists / ${result.playlist_songs} songs`);
-  } catch (e) {
-    logger.error('syncAll: ✗ playlists failed', { error: e.message });
-  }
-
-  // 3) 历史
-  try {
-    const history = await fetchHistory();
-    result.history = history.length;
-    logger.info(`syncAll: ✓ history: ${result.history} tracks`);
-  } catch (e) {
-    logger.error('syncAll: ✗ history failed', { error: e.message });
-  }
-
-  // 4) 验证 ncm_songs 表有数据后再蒸馏
+  // 2) 验证 ncm_songs 表有数据后再蒸馏
   const { getDB } = await import('../../layer2-local-brain/state.js');
   const db = getDB();
-  const songCount = db.prepare('SELECT COUNT(*) as cnt FROM ncm_songs').get();
+  const songCount = db.prepare('SELECT COUNT(*) as cnt FROM ncm_songs WHERE uid = ?').get(uid);
   if (!songCount || songCount.cnt === 0) {
     logger.warn('syncAll: no songs synced to ncm_songs — skipping distillation');
     logger.info('syncAll: ============ sync complete (no data) ============');
     return result;
   }
 
-  // 5) 触发蒸馏
+  // 3) 触发蒸馏
   try {
     const { distill } = await import('../distiller/engine.js');
     await distill(db);
@@ -372,7 +403,7 @@ export async function syncAll() {
   }
 
   logger.info('syncAll: ============ sync complete ============');
-  logger.info(`syncAll: liked=${result.liked} playlists=${result.playlist_count}/${result.playlist_songs} history=${result.history}`);
+  logger.info(`syncAll: liked=${result.liked} added=${result.added} removed=${result.removed}`);
 
   return result;
 }

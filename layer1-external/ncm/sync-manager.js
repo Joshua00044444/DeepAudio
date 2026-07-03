@@ -8,13 +8,36 @@
  *      - 超过 24h → 增量拉取（仅拉新增/变化）
  *   3. 提供 getCachedSongs() 直接读取本地 ncm_songs 表
  *
+ * ★ v3.2: 所有查询按 UID 隔离
+ * ★ v3.3: 仅返回 source='liked' 的歌曲；增量差异同步（仅拉新增 + 删除已移除）
+ *
  * 对应需求：NCM-007 (增量更新), BUGFIX #1
- * 版本：v3.1
  */
 
 import logger from '../../layer2-local-brain/logger.js';
 import { getCookie } from './account.js';
 import { getDB } from '../../layer2-local-brain/state.js';
+
+// ---------------------------------------------------------------------------
+// ★ v3.2: 当前同步用户 UID（由 smartSync 入口设置）
+// ---------------------------------------------------------------------------
+let _syncUID = null;
+
+/**
+ * 设置同步用的 UID
+ * @param {string|null} uid
+ */
+export function setSyncUID(uid) {
+  _syncUID = uid || null;
+}
+
+/**
+ * 获取当前同步 UID
+ * @returns {string|null}
+ */
+export function getSyncUID() {
+  return _syncUID;
+}
 
 // ---------------------------------------------------------------------------
 // Sync state management
@@ -85,33 +108,19 @@ function updateSyncState(data) {
 // ---------------------------------------------------------------------------
 
 /**
- * 从本地 ncm_songs 表读取缓存歌曲
- * @param {{ source?: string, limit?: number, offset?: number }} filters
+ * 从本地 ncm_songs 表读取缓存歌曲（网易云数据）
+ * ★ v3.3: 仅返回 source='liked' 的歌曲（网易云"我喜欢的音乐"= 全部歌曲）
+ * @param {{ limit?: number, offset?: number, uid?: string }} filters
  * @returns {Array}
  */
 export function getCachedSongs(filters = {}) {
   try {
     const db = getDB();
-    let sql = 'SELECT * FROM ncm_songs WHERE 1=1';
-    const params = [];
+    const uid = filters.uid || _syncUID;
+    if (!uid) return [];
 
-    // ★ 统一使用参数化查询，避免硬编码字符串带来的问题
-    if (filters.source) {
-      if (filters.source === 'liked') {
-        sql += ' AND source = ?';
-        params.push('liked');
-      } else if (filters.source === 'history') {
-        sql += ' AND source = ?';
-        params.push('history');
-      } else if (filters.source.startsWith('playlist:')) {
-        sql += ' AND source = ?';
-        params.push(filters.source);
-      } else {
-        // 其他来源直接参数化匹配
-        sql += ' AND source = ?';
-        params.push(filters.source);
-      }
-    }
+    let sql = "SELECT * FROM ncm_songs WHERE uid = ? AND source = 'liked'";
+    const params = [uid];
 
     sql += ' ORDER BY added_at DESC';
 
@@ -120,50 +129,50 @@ export function getCachedSongs(filters = {}) {
     sql += ' LIMIT ? OFFSET ?';
     params.push(limit, offset);
 
-    logger.debug(`getCachedSongs: source="${filters.source || 'all'}" limit=${limit} offset=${offset} params=${params.length}`);
+    logger.debug(`getCachedSongs: uid=${uid} limit=${limit} offset=${offset}`);
     return db.prepare(sql).all(...params);
   } catch (e) {
-    logger.error('getCachedSongs: failed', { error: e.message, source: filters.source });
+    logger.error('getCachedSongs: failed', { error: e.message });
     return [];
   }
 }
 
 /**
  * 获取各分类歌曲数量
+ * ★ v3.3: 仅返回网易云全部歌曲数量（source='liked'）
+ * @param {{ uid?: string }} [opts]
  */
-export function getCachedSongCounts() {
+export function getCachedSongCounts(opts = {}) {
   try {
     const db = getDB();
-    const total = db.prepare('SELECT COUNT(*) as cnt FROM ncm_songs').get();
-    const liked = db.prepare("SELECT COUNT(*) as cnt FROM ncm_songs WHERE source = 'liked'").get();
-    const history = db.prepare("SELECT COUNT(*) as cnt FROM ncm_songs WHERE source = 'history'").get();
-    const playlists = db.prepare("SELECT COUNT(*) as cnt FROM ncm_songs WHERE source LIKE 'playlist:%'").get();
+    const uid = opts.uid || _syncUID;
+    if (!uid) return { total: 0 };
+
+    // ncm_songs 中 source='liked' 即"全部歌曲"（网易云我喜欢的音乐）
+    const total = db.prepare("SELECT COUNT(*) as cnt FROM ncm_songs WHERE source = 'liked' AND uid = ?").get(uid);
 
     return {
       total: total?.cnt || 0,
-      liked: liked?.cnt || 0,
-      history: history?.cnt || 0,
-      playlists: playlists?.cnt || 0,
     };
   } catch (e) {
-    return { total: 0, liked: 0, history: 0, playlists: 0 };
+    return { total: 0 };
   }
 }
 
 /**
  * 检查缓存是否可用
  * @param {number} maxAgeMs - 最大缓存有效期（默认 24h）
+ * @param {{ uid?: string }} [opts]
  * @returns {boolean}
  */
-export function isCacheValid(maxAgeMs = 24 * 60 * 60 * 1000) {
+export function isCacheValid(maxAgeMs = 24 * 60 * 60 * 1000, opts = {}) {
   const lastSync = getLastSyncTime();
   if (lastSync === 0) return false;
 
   const age = Date.now() - lastSync;
   if (age > maxAgeMs) return false;
 
-  // 还要检查 ncm_songs 表是否有数据
-  const counts = getCachedSongCounts();
+  const counts = getCachedSongCounts(opts);
   return counts.total > 0;
 }
 
@@ -178,7 +187,7 @@ export function isCacheValid(maxAgeMs = 24 * 60 * 60 * 1000) {
  * @returns {Promise<{ fromCache: boolean, totalSongs: number, counts: Object, syncType: string }>}
  */
 export async function smartSync(options = {}) {
-  const { force = false, maxCacheAge = 24 * 60 * 60 * 1000 } = options;
+  const { force = false, maxCacheAge = 24 * 60 * 60 * 1000, uid } = options;
 
   logger.info('smartSync: checking cache state...');
 
@@ -186,12 +195,15 @@ export async function smartSync(options = {}) {
   const cookie = await getCookie();
   if (!cookie) {
     logger.info('smartSync: not logged in, skipping');
-    return { fromCache: false, totalSongs: 0, counts: { total: 0, liked: 0, history: 0, playlists: 0 }, syncType: 'skipped' };
+    return { fromCache: false, totalSongs: 0, counts: { total: 0 }, syncType: 'skipped' };
   }
 
+  // ★ v3.2: 设置同步 UID，供后续所有查询使用
+  if (uid) setSyncUID(uid);
+
   // Step 1: 缓存有效且非强制 → 直接返回缓存
-  if (!force && isCacheValid(maxCacheAge)) {
-    const counts = getCachedSongCounts();
+  if (!force && isCacheValid(maxCacheAge, { uid: _syncUID })) {
+    const counts = getCachedSongCounts({ uid: _syncUID });
     const summary = getSyncSummary();
     const age = Date.now() - summary.lastSyncAt;
     const ageStr = age < 3600000
@@ -216,18 +228,18 @@ export async function smartSync(options = {}) {
   logger.info(`smartSync: starting ${force ? 'force' : 'full'} sync...`);
 
   try {
-    const result = await syncAll();
+    const result = await syncAll({ uid: _syncUID });
 
     // 更新同步状态
     updateSyncState({
       syncType: force ? 'force' : 'full',
       likedCount: result.liked,
-      playlistCount: result.playlist_count,
-      historyCount: result.history,
+      playlistCount: 0,
+      historyCount: 0,
       status: 'done',
     });
 
-    const counts = getCachedSongCounts();
+    const counts = getCachedSongCounts({ uid: _syncUID });
     logger.info(`smartSync: ✓ sync complete — ${counts.total} songs total`);
 
     return {
@@ -242,7 +254,7 @@ export async function smartSync(options = {}) {
     logger.error('smartSync: sync failed', { error: e.message });
 
     // 同步失败但可能有旧缓存
-    const counts = getCachedSongCounts();
+    const counts = getCachedSongCounts({ uid: _syncUID });
     if (counts.total > 0) {
       updateSyncState({ status: 'error', errorMessage: e.message });
       logger.warn(`smartSync: sync failed but ${counts.total} cached songs available`);
@@ -266,8 +278,8 @@ export async function smartSync(options = {}) {
  */
 export function getSyncStatus() {
   const summary = getSyncSummary();
-  const counts = getCachedSongCounts();
-  const cacheValid = isCacheValid();
+  const counts = getCachedSongCounts({ uid: _syncUID });
+  const cacheValid = isCacheValid(24 * 60 * 60 * 1000, { uid: _syncUID });
 
   return {
     ...summary,

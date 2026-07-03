@@ -97,6 +97,8 @@ sse.addEventListener('player-state', (e) => {
   currentStatus = JSON.parse(e.data);
   updateNowPlaying(currentStatus);
   $('#queue-badge').textContent = currentStatus.queue_length || 0;
+  // ★ 同步红心状态
+  updateLikeButton(currentStatus.isLiked);
 });
 
 sse.addEventListener('play-command', (e) => {
@@ -106,6 +108,7 @@ sse.addEventListener('play-command', (e) => {
     currentStatus.current = { song_id: track.song_id, title: track.title, artist: track.artist, album: track.album, duration_ms: track.duration_ms || 240000 };
     currentStatus.state = 'playing'; currentStatus.position_ms = 0;
     _audioTrackId = track.song_id;
+    updateLikeButton(false);  // ★ 新歌开始播放，重置红心（等 player-state 更新）
     audioPlayer.src = proxyUrl(url);
     // ★ 等待音频就绪后再播放，避免首次加载不足即停止
     const doPlay = () => {
@@ -119,15 +122,16 @@ sse.addEventListener('play-command', (e) => {
 });
 
 sse.addEventListener('login-done', (e) => {
-  const { success, nickname } = JSON.parse(e.data);
+  const { success, nickname, avatarUrl, error } = JSON.parse(e.data);
   if (success) {
     isLoggedIn = true;
-    $('#user-info').textContent = nickname || '用户';
-    $('#user-avatar').textContent = (nickname || 'U')[0].toUpperCase();
-    $('#user-status').textContent = '在线';
+    setLoggedIn(nickname || '用户', avatarUrl);
     $('#login-overlay').classList.add('hidden');
     $('#app').classList.remove('hidden');
     setTimeout(() => syncData(), 800);
+  } else if (error === 'logout' || error === 'cache_cleared') {
+    // 后端触发的退出/清除 → 已经在 setLoggedOut 处理
+    setLoggedOut(error);
   }
 });
 
@@ -163,6 +167,7 @@ function updateNowPlaying(s) {
     $('#track-artist').textContent = s.state === 'idle' ? '准备就绪' : s.state;
     $('#progress-fill').style.width = '0%';
     $('#progress-time').textContent = '--:--';
+    updateLikeButton(false);
     const pb = $('#btn-play');
     if (pb) pb.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
     return;
@@ -180,6 +185,14 @@ function updateNowPlaying(s) {
       ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>'
       : '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
   }
+}
+
+// ★ v3.1: 红心按钮状态更新
+function updateLikeButton(liked) {
+  const b = $('#btn-like');
+  if (!b) return;
+  if (liked) { b.classList.add('like-active'); b.textContent = '♥'; }
+  else { b.classList.remove('like-active'); b.textContent = '♡'; }
 }
 
 // ---------------------------------------------------------------------------
@@ -224,6 +237,13 @@ let _songsPage = 1, _songsSource = '';
 const SONGS_PAGE_SIZE = 100;
 
 async function loadSongs(source = '', append = false) {
+  // ★ v3.2: 数据拦截 — 未登录禁止加载歌曲库
+  if (!isLoggedIn) {
+    const el = $('#songs-list');
+    if (el && !append) el.innerHTML = '<div class="empty-state">登录后可查看歌曲库</div>';
+    return;
+  }
+  
   const el = $('#songs-list');
   if (!append) {
     _songsPage = 1;
@@ -250,7 +270,8 @@ async function loadSongs(source = '', append = false) {
       el.appendChild(item);
     });
 
-    const total = r.pagination?.total || r.counts?.[source] || r.counts?.total || 0;
+    // ★ v3.3: 修正总数计算逻辑（兼容 local_likes source）
+    const total = r.pagination?.total || r.counts?.total || 0;
     $('#songs-count').textContent = `${Math.min(_songsPage * SONGS_PAGE_SIZE, total)} / ${total.toLocaleString()} 首`;
 
     // ★ 加载更多按钮
@@ -275,42 +296,24 @@ async function playFromCache(song) {
   await api('/api/player', { action: 'play', payload: { song_id: song.song_id, title: song.title, artist: song.artist, album: song.album } });
 }
 
-function tagSource(s) { if (s==='liked') return '❤'; if (s==='history') return '🕐'; if (s?.startsWith('playlist:')) return '📋'; return s||''; }
-
-// ---------------------------------------------------------------------------
-// History List
-// ---------------------------------------------------------------------------
-async function loadHistory() {
-  const el = $('#history-list');
-  el.innerHTML = '<div class="empty-state">加载中...</div>';
-  try {
-    const r = await api('/api/history?limit=50');
-    if (!r.success || !r.history?.length) { el.innerHTML = '<div class="empty-state">暂无播放记录</div>'; return; }
-    $('#history-count').textContent = `${r.history.length} 条`;
-    el.innerHTML = '';
-    r.history.forEach(h => {
-      const t = new Date(h.started_at);
-      const time = `${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}`;
-      const item = document.createElement('div');
-      item.className = 'list-item';
-      item.innerHTML = `<span class="list-item-time">${time}</span><div class="list-item-info"><div class="list-item-title">${esc(h.title)}${h.user_liked===1?' ❤':''}${h.skip_reason?' ⏭':''}</div><div class="list-item-sub">${esc(h.artist)}</div></div><button class="list-item-action">▶</button>`;
-      item.querySelector('.list-item-action').addEventListener('click', (ev) => { ev.stopPropagation(); playFromCache(h); });
-      el.appendChild(item);
-    });
-  } catch { el.innerHTML = '<div class="empty-state">加载失败</div>'; }
-}
+function tagSource(s) { if (s==='liked') return '🎵'; if (s==='local_likes') return '❤'; return s||''; }
 
 // ---------------------------------------------------------------------------
 // Sync
 // ---------------------------------------------------------------------------
 async function syncData() {
   if (!isLoggedIn) { addChat('info', '请先登录'); return; }
-  addChat('info', '正在智能同步...');
+  addChat('info', '正在同步网易云最新数据...');
   try {
-    const r = await api('/api/sync/smart', { force: false });
+    // ★ force: true → 每次点击都真正拉取云端数据，增量差异同步
+    const r = await api('/api/sync/smart', { force: true });
     if (r.success) {
-      addChat('dj', r.fromCache ? `📦 缓存: ${r.totalSongs?.toLocaleString()} 首` : `✅ 同步: ${r.counts?.liked?.toLocaleString()||0} 喜欢 / ${r.counts?.playlists?.toLocaleString()||0} 歌单`);
-      setTimeout(() => { loadSongs(); loadHistory(); }, 500);
+      const detail = r.detail || {};
+      const msg = r.fromCache
+        ? `📦 缓存可用: ${r.totalSongs?.toLocaleString()} 首`
+        : `✅ 同步完成: 新增 ${detail.added||0} 首 / 移除 ${detail.removed||0} 首 / 共 ${r.totalSongs?.toLocaleString()} 首`;
+      addChat('dj', msg);
+      setTimeout(() => { loadSongs(); }, 500);
     } else { addChat('info', `同步失败: ${r.error}`); }
   } catch { addChat('info', '网络错误'); }
 }
@@ -377,16 +380,7 @@ function resetLoginUI() {
 }
 
 function updateUserProfile(nickname, avatarUrl) {
-  $('#user-info').textContent = nickname || '用户';
-  $('#user-avatar').textContent = (nickname || 'U')[0].toUpperCase();
-  $('#user-status').textContent = '在线';
-  if (avatarUrl) {
-    const img = document.createElement('img');
-    img.src = avatarUrl; img.alt = nickname || '';
-    img.onerror = () => { $('#user-avatar').textContent = (nickname || 'U')[0].toUpperCase(); };
-    img.onload = () => { $('#user-avatar').innerHTML = ''; $('#user-avatar').appendChild(img); };
-    $('#user-avatar').innerHTML = ''; $('#user-avatar').appendChild(img);
-  }
+  setLoggedIn(nickname || '用户', avatarUrl);
 }
 
 $('#btn-cancel-web-login').addEventListener('click', async () => {
@@ -397,13 +391,102 @@ $('#btn-cancel-web-login').addEventListener('click', async () => {
   resetLoginUI();
 });
 
+// ---------------------------------------------------------------------------
+// ★ v3.1: 登录态管理 — UI 按钮显隐 + 数据隔离
+// ---------------------------------------------------------------------------
+function setLoggedIn(nickname, avatarUrl) {
+  isLoggedIn = true;
+  $('#user-info').textContent = nickname || '用户';
+  $('#user-avatar').textContent = (nickname || 'U')[0].toUpperCase();
+  $('#user-status').textContent = '在线';
+  $('#btn-login').style.display = 'none';
+  $('#btn-logout').style.display = 'flex';
+  $('#btn-clear-cache').style.display = 'flex';
+  if (avatarUrl) updateUserAvatar(avatarUrl, nickname);
+  // 登录后加载数据
+  setTimeout(() => { loadSongs(); }, 600);
+}
+
+function setLoggedOut(reason) {
+  isLoggedIn = false;
+  // ★ 清空展示层（内存状态 + 渲染数据源）
+  $('#user-info').textContent = '未登录';
+  $('#user-avatar').textContent = '?';
+  $('#user-status').textContent = reason === 'cache_cleared' ? '缓存已清' : '离线';
+  $('#btn-login').style.display = 'flex';
+  $('#btn-logout').style.display = 'none';
+  $('#btn-clear-cache').style.display = 'none';
+  $('#songs-list').innerHTML = '<div class="empty-state">请先登录</div>';
+  $('#songs-count').textContent = '';
+  $('#queue-badge').textContent = '0';
+  // ★ v3.2: 清空聊天会话（隔离上一用户对话）
+  const chatEl = $('#chat-messages');
+  if (chatEl) chatEl.innerHTML = '';
+  currentStatus = { state: 'idle', current: null, queue_length: 0, position_ms: 0 };
+  updateNowPlaying(currentStatus);
+  // 停止播放
+  try { audioPlayer.pause(); audioPlayer.src = ''; } catch {}
+  _searchResults = []; _searchLastKey = '';
+  $('#search-results').classList.remove('show');
+}
+
+function updateUserAvatar(avatarUrl, nickname) {
+  const img = document.createElement('img');
+  img.src = avatarUrl; img.alt = nickname || '';
+  img.onerror = () => { $('#user-avatar').textContent = (nickname || 'U')[0].toUpperCase(); };
+  img.onload = () => { $('#user-avatar').innerHTML = ''; $('#user-avatar').appendChild(img); };
+  $('#user-avatar').innerHTML = ''; $('#user-avatar').appendChild(img);
+}
+
+// 退出登录（保留缓存）
+async function doLogout() {
+  if (!confirm('确定退出登录吗？本地歌曲缓存将保留，下次登录可直接使用。')) return;
+  try {
+    await api('/api/logout', {});
+    setLoggedOut('logout');
+    addChat('info', '已退出登录，本地缓存已保留');
+  } catch { addChat('info', '退出失败'); }
+}
+
+// 清除本地缓存
+async function doClearCache() {
+  if (!confirm('⚠ 确定清除本地全部缓存数据吗？\n\n此操作将删除：\n· 所有歌曲缓存\n· 播放历史\n· 喜好记录\n· 蒸馏画像\n\n下次登录需要重新全量同步。')) return;
+  try {
+    await api('/api/clear-cache', {});
+    setLoggedOut('cache_cleared');
+    addChat('info', '本地缓存已全部清除');
+  } catch { addChat('info', '清除失败'); }
+}
+
+$('#btn-logout').addEventListener('click', doLogout);
+$('#btn-clear-cache').addEventListener('click', doClearCache);
+
+// ★ 跳过登录（清空展示层 + 保留离线备份 + 启用数据拦截）
 $('#btn-skip-login').addEventListener('click', () => {
+  isLoggedIn = false;
   $('#login-overlay').classList.add('hidden');
   $('#app').classList.remove('hidden');
+  $('#user-info').textContent = '游客';
   $('#user-status').textContent = '离线';
-  addChat('info', '未登录 — 可搜索播放');
-  setTimeout(() => loadHistory(), 1000);
+  $('#user-avatar').textContent = '?';
+  $('#btn-login').style.display = 'flex';
+  $('#btn-logout').style.display = 'none';
+  $('#btn-clear-cache').style.display = 'none';
+  // ★ v3.2: 数据隔离 — 清空所有展示层，不加载任何登录用户数据
+  $('#songs-list').innerHTML = '<div class="empty-state">登录后可查看歌曲库</div>';
+  $('#songs-count').textContent = '';
+  $('#queue-badge').textContent = '0';
+  // ★ v3.2: 清空聊天会话（避免游客看到上一用户的对话）
+  const chatEl = $('#chat-messages');
+  if (chatEl) chatEl.innerHTML = '';
+  addChat('info', '游客模式 — 可搜索播放，无个性化推荐');
+  // ★ v3.2: 重置播放状态
+  currentStatus = { state: 'idle', current: null, queue_length: 0, position_ms: 0 };
+  updateNowPlaying(currentStatus);
+  try { audioPlayer.pause(); audioPlayer.src = ''; } catch {}
 });
+
+// 登录按钮（已登录时显示登录页）
 $('#btn-login').addEventListener('click', () => {
   $('#app').classList.add('hidden');
   $('#login-overlay').classList.remove('hidden');
@@ -427,9 +510,11 @@ $('#btn-next').addEventListener('click', async () => {
   fadeOut(); setTimeout(async () => { audioPlayer.pause(); currentStatus.state = 'idle'; await api('/api/player', { action: 'skip' }); }, 400);
 });
 $('#btn-like').addEventListener('click', async () => {
-  await api('/api/player', { action: 'like' });
-  const b = $('#btn-like'); b.classList.add('like-active'); b.textContent = '♥';
-  setTimeout(() => { b.classList.remove('like-active'); b.textContent = '♡'; }, 1200);
+  const r = await api('/api/player', { action: 'toggle_like' });
+  updateLikeButton(r.liked);
+  addChat('info', r.liked ? '❤ 已添加到喜爱' : '已取消喜爱');
+  // ★ v3.3: 当前在"我喜爱的"过滤时自动刷新列表
+  if ($('#song-filter').value === 'local_likes') loadSongs('local_likes');
 });
 $('#btn-dislike').addEventListener('click', async () => {
   await api('/api/player', { action: 'dislike' });
@@ -441,10 +526,9 @@ $('#btn-sync').addEventListener('click', syncData);
 // Songs panel actions
 $('#song-filter').addEventListener('change', function() { loadSongs(this.value); });
 $('#btn-load-ncm').addEventListener('click', async () => {
-  const r = await api('/api/player/load-ncm', { sources: ['liked','history','playlists'], limit: 50 });
+  const r = await api('/api/player/load-ncm', { limit: 50 });
   addChat('info', r.success ? `✅ 加载 ${r.tracksLoaded} 首` : '⚠ 加载失败');
 });
-$('#btn-refresh-history').addEventListener('click', () => loadHistory());
 
 // ============================================================
 // ★ v3.1: SEARCH (始终可见搜索栏)
@@ -612,21 +696,23 @@ $('#btn-send').addEventListener('click', handleSend);
 $('#user-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') handleSend(); });
 
 // ---------------------------------------------------------------------------
-// Init
+// Init — v3.1: 恢复登录态 + 未登录禁止数据
 // ---------------------------------------------------------------------------
 (async () => {
   try {
-    const { loggedIn } = await api('/api/check-login');
-    if (loggedIn) {
+    // ★ 先查完整用户信息（含头像昵称缓存）
+    const info = await api('/api/user/info');
+    if (info.loggedIn) {
       isLoggedIn = true;
+      setLoggedIn(info.nickname || '用户', info.avatarUrl);
       $('#login-overlay').classList.add('hidden');
       $('#app').classList.remove('hidden');
-      $('#user-status').textContent = '在线';
-      addChat('info', '系统就绪 — 输入歌名或自然语言开始体验');
-      setTimeout(() => { loadSongs(); loadHistory(); }, 1200);
+      addChat('info', `欢迎回来，${info.nickname || '用户'}！系统就绪`);
     } else {
+      // ★ 未登录：清空缓存，禁止读取本地歌曲数据
       $('#app').classList.add('hidden');
       $('#login-overlay').classList.remove('hidden');
+      resetLoginUI();
     }
   } catch {
     $('#app').classList.add('hidden');
