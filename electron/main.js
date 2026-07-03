@@ -72,23 +72,6 @@ async function initBackend() {
   const { startScheduler } = await import('../layer2-local-brain/scheduler.js');
   startScheduler();
 
-  // ★ v3.1: 登录后自动触发智能同步
-  try {
-    const { loadCookie } = await import('../layer1-external/ncm/cookie-store.js');
-    const cookie = await loadCookie();
-    if (cookie) {
-      const { smartSync } = await import('../layer1-external/ncm/sync-manager.js');
-      const result = await smartSync({ force: false, maxCacheAge: 24 * 60 * 60 * 1000 });
-      if (result.fromCache) {
-        logger.info(`Desktop: using cached data — ${result.totalSongs} songs (${result.ageStr})`);
-      } else {
-        logger.info(`Desktop: auto-synced — ${result.totalSongs} songs`);
-      }
-    }
-  } catch (e) {
-    logger.warn('Desktop: auto-sync skipped', { error: e.message });
-  }
-
   logger.info('Desktop: backend ready');
 }
 
@@ -782,8 +765,9 @@ async function handleAPI(req, res, body) {
 
     if (path === '/api/search') {
       const q = url.searchParams.get('q');
+      const limit = Math.min(parseInt(url.searchParams.get('limit') || '15'), 30);
       const { search } = await import('../layer1-external/music/netease.js');
-      return json(res, await search(q || '', 8));
+      return json(res, await search(q || '', limit));
     }
 
     if (path === '/api/taste') {
@@ -923,6 +907,23 @@ async function boot() {
     exec(cmd);
 
     console.log(`\n  🎵 DeepAudio Desktop 已启动\n  🌐 ${url}\n`);
+
+    // ★ v3.1: 启动时仅检查本地缓存状态，不触发网络同步
+    setTimeout(async () => {
+      try {
+        const { getCachedSongCounts } = await import('../layer1-external/ncm/sync-manager.js');
+        const counts = getCachedSongCounts();
+        if (counts.total > 0) {
+          logger.info(`Desktop: 本地缓存可用 — ${counts.total.toLocaleString()} 首歌曲 (喜欢 ${counts.liked.toLocaleString()} / 歌单 ${counts.playlists.toLocaleString()} / 历史 ${counts.history.toLocaleString()})`);
+        } else {
+          const { loadCookie } = await import('../layer1-external/ncm/cookie-store.js');
+          const cookie = await loadCookie();
+          if (cookie) {
+            logger.info('Desktop: 本地无缓存，登录态有效，提示同步');
+          }
+        }
+      } catch (e) { /* silent */ }
+    }, 1000);
   });
 }
 

@@ -53,18 +53,16 @@ async function main() {
       if (status.loggedIn) {
         logger.info(`NCM: logged in as ${status.nickname || 'user'} (ID: ${status.userId || 'unknown'})`);
 
-        // ★ v3.1: 自动触发智能同步（有缓存就用缓存，否则增量拉取）
+        // ★ v3.1: 仅检查本地缓存状态，不触发网络同步
         try {
-          const { smartSync } = await import('../layer1-external/ncm/sync-manager.js');
-          const syncResult = await smartSync({ force: false, maxCacheAge: 24 * 60 * 60 * 1000 });
-          if (syncResult.fromCache) {
-            logger.info(`NCM: using cached data — ${syncResult.totalSongs} songs (${syncResult.ageStr})`);
+          const { getCachedSongCounts } = await import('../layer1-external/ncm/sync-manager.js');
+          const counts = getCachedSongCounts();
+          if (counts.total > 0) {
+            logger.info(`NCM: 本地缓存 — ${counts.total.toLocaleString()} 首 (喜欢 ${counts.liked} / 歌单 ${counts.playlists} / 历史 ${counts.history})`);
           } else {
-            logger.info(`NCM: auto-synced — ${syncResult.totalSongs} songs (liked: ${syncResult.counts?.liked}, playlists: ${syncResult.counts?.playlists}, history: ${syncResult.counts?.history})`);
+            logger.info('NCM: 本地无缓存，输入 ncm:sync 同步网易云数据');
           }
-        } catch (syncErr) {
-          logger.warn('NCM auto-sync skipped', { error: syncErr.message });
-        }
+        } catch (syncErr) { /* silent */ }
       } else {
         logger.info('NCM: not logged in — use ncm:login to authenticate');
       }

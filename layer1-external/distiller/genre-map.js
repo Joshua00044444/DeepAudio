@@ -293,8 +293,8 @@ export async function getArtistsGenresBatch(artists) {
   logger.info(`genre-map: ${unique.length} artists → ${results.size} from cache, ${needAPI.length} need API`);
 
   // ★ v3.1 fix: 小批次 + 批次间延迟，避免 405 限流
-  const batchSize = 3;   // 每批最多 3 个（降低并发）
-  const batchDelay = 800; // 批次间延迟 800ms
+  const batchSize = 3;   // 每批最多 3 个
+  const batchDelay = 100; // 批次间延迟 100ms（API失败很快，无需长延迟）
 
   for (let i = 0; i < needAPI.length; i += batchSize) {
     const batch = needAPI.slice(i, i + batchSize);

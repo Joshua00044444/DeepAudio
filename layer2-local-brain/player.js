@@ -226,15 +226,24 @@ async function advanceQueue() {
   _startedAt = Date.now();
   _accumulatedMs = 0;
 
-  // ★ v3.1: 通过 SSE 向 GUI 前端推送播放指令（HTML5 Audio 优先）
-  broadcastPlayCommand(_current.url, _current);
+  // ★ v3.1: GUI 模式 → SSE 推送给前端 HTML5 Audio（不再启动系统播放器）
+  //          CLI 模式 → 系统播放器（PowerShell/ffplay）
+  if (_sseBroadcaster) {
+    broadcastPlayCommand(_current.url, _current);
+    logger.info(`▶ ${_current.artist} - ${_current.title} [queue:${_queue.length}] (GUI)`);
+    recordPlay(_current);
+    notifyListeners();
 
-  // 系统播放器作为后台备选方案
+    // GUI 模式：由前端控制播放生命周期，后端仅追踪状态
+    // 不做进程监听，不自动切歌——前端 audio.onended 会回调 /api/player skip
+    return;
+  }
+
+  // CLI 模式：系统播放器
   _playerProc = spawnPlayer(_current.url);
 
   logger.info(`▶ ${_current.artist} - ${_current.title} [queue:${_queue.length}]`);
 
-  // 监听子进程退出 → 自动下一首
   _playerProc.on('close', (code) => {
     logger.debug(`playerProc exited code=${code}`);
     if (_state === 'playing' && _current) {
@@ -260,12 +269,15 @@ async function stopCurrent() {
   if (_playerProc) {
     try {
       _playerProc.kill('SIGTERM');
-      // Windows 上 SIGTERM 可能不生效，用 taskkill 兜底
       if (platform() === 'win32' && _playerProc.pid) {
         spawn('taskkill', ['/F', '/T', '/PID', String(_playerProc.pid)], { stdio: 'ignore' });
       }
     } catch { /* ignore */ }
     _playerProc = null;
+  }
+  // GUI 模式：广播暂停指令给前端
+  if (!_playerProc && _sseBroadcaster && _state === 'playing') {
+    broadcastPauseCommand();
   }
 }
 
@@ -285,27 +297,35 @@ export async function skip(reason = 'manual') {
 }
 
 /**
- * 暂停：kill 播放进程，记录位置
+ * 暂停：kill 播放进程 / GUI 广播暂停指令，记录位置
  */
 export function pause() {
   if (_state !== 'playing' || !_current) return;
   _pausedAt = Date.now();
   _accumulatedMs += _pausedAt - _startedAt;
-  stopCurrent();
+  if (_sseBroadcaster) {
+    broadcastPauseCommand();
+  } else {
+    stopCurrent();
+  }
   _state = 'paused';
   logger.info('pause: ⏸');
   notifyListeners();
 }
 
 /**
- * 恢复：重新获取直链并续播
+ * 恢复：重新获取直链并续播 / GUI 广播恢复指令
  */
 export async function resume() {
   if (_state !== 'paused' || !_current) return;
-  logger.info('resume: ▶ 从暂停位置恢复...');
-  _startedAt = Date.now();
+  logger.info('resume: ▶');
+  if (_sseBroadcaster) {
+    broadcastResumeCommand();
+  } else {
+    _startedAt = Date.now();
+    _playerProc = spawnPlayer(_current.url);
+  }
   _state = 'playing';
-  _playerProc = spawnPlayer(_current.url);
   notifyListeners();
 }
 
@@ -316,8 +336,22 @@ export async function feedback(value) {
   if (!_current) return;
   try {
     const db = getDB();
+    // 更新 plays 表
     db.prepare(`UPDATE plays SET user_liked = ? WHERE song_id = ? AND ended_at IS NULL`)
       .run(value, _current.song_id);
+
+    // ★ 同步写入 ncm_songs 表（让"我喜欢"列表可见）
+    if (value === 1) {
+      db.prepare(
+        `INSERT OR REPLACE INTO ncm_songs (song_id, title, artist, album, source, added_at)
+         VALUES (?, ?, ?, ?, 'liked', ?)`
+      ).run(_current.song_id, _current.title, _current.artist, _current.album || '', Date.now());
+      logger.info(`feedback: ❤ added to liked — ${_current.title}`);
+    } else if (value === -1) {
+      // 不喜欢时从"喜欢"列表中移除
+      db.prepare(`DELETE FROM ncm_songs WHERE song_id = ? AND source = 'liked'`).run(_current.song_id);
+    }
+
     saveToDisk();
   } catch (e) {
     logger.error('feedback: db error', { error: e.message });

@@ -107,8 +107,13 @@ sse.addEventListener('play-command', (e) => {
     currentStatus.state = 'playing'; currentStatus.position_ms = 0;
     _audioTrackId = track.song_id;
     audioPlayer.src = proxyUrl(url);
-    audioPlayer.play().then(() => { fadeIn(); updateNowPlaying(currentStatus); addChat('song', `▶ ${track.artist || ''} - ${track.title || ''}`); })
-      .catch(() => addChat('info', '⚠ 播放失败'));
+    // ★ 等待音频就绪后再播放，避免首次加载不足即停止
+    const doPlay = () => {
+      audioPlayer.play().then(() => { fadeIn(); updateNowPlaying(currentStatus); addChat('song', `▶ ${track.artist || ''} - ${track.title || ''}`); })
+        .catch(() => addChat('info', '⚠ 播放失败'));
+    };
+    if (audioPlayer.readyState >= 4) { doPlay(); }
+    else { audioPlayer.addEventListener('canplaythrough', doPlay, { once: true }); }
   } else if (action === 'pause') { fadeOut(); setTimeout(() => { audioPlayer.pause(); currentStatus.state = 'paused'; updateNowPlaying(currentStatus); }, 400); }
   else if (action === 'resume') { initAudioCtx(); audioPlayer.play().then(() => fadeIn()).catch(() => {}); currentStatus.state = 'playing'; updateNowPlaying(currentStatus); }
 });
@@ -440,6 +445,133 @@ $('#btn-load-ncm').addEventListener('click', async () => {
   addChat('info', r.success ? `✅ 加载 ${r.tracksLoaded} 首` : '⚠ 加载失败');
 });
 $('#btn-refresh-history').addEventListener('click', () => loadHistory());
+
+// ============================================================
+// ★ v3.1: SEARCH (始终可见搜索栏)
+// ============================================================
+const SEARCH_HISTORY_KEY = 'deepaudio-search-history-v1';
+let _searchTimer = null;
+let _searchSeq = 0;
+let _searchLastKey = '';
+let _searchResults = [];
+
+function readHistory() {
+  try { return JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) || '[]').filter(Boolean).slice(0, 8); }
+  catch { return []; }
+}
+function writeHistory(items) {
+  try { localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify((items || []).slice(0, 8))); } catch {}
+}
+function rememberQuery(q) {
+  q = q.trim(); if (!q) return;
+  const items = readHistory().filter(i => i.toLowerCase() !== q.toLowerCase());
+  items.unshift(q); writeHistory(items);
+}
+
+function renderHistory() {
+  const el = $('#search-results');
+  const items = readHistory();
+  if (!items.length) { el.innerHTML = ''; el.classList.remove('show'); return; }
+  el.innerHTML = `<div class="search-history">
+    <div class="search-history-head"><span>搜索历史</span><button class="search-history-clear" id="btn-clear-history">清空</button></div>
+    <div class="search-history-chips">${items.map(q => `<button class="search-chip" data-query="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+  </div>`;
+  el.classList.add('show');
+  el.querySelectorAll('.search-chip').forEach(chip => {
+    chip.addEventListener('click', () => { $('#search-input').value = chip.dataset.query; doSearch(chip.dataset.query); });
+  });
+  const clearBtn = $('#btn-clear-history');
+  if (clearBtn) clearBtn.addEventListener('click', () => { writeHistory([]); renderHistory(); });
+}
+
+async function doSearch(q) {
+  q = String(q || '').trim();
+  const el = $('#search-results');
+  const seq = ++_searchSeq;
+  if (!q) { renderHistory(); return; }
+  el.innerHTML = `<div class="search-empty-state">正在搜索 "${esc(q)}"...</div>`;
+  el.classList.add('show');
+  try {
+    const r = await api(`/api/search?q=${encodeURIComponent(q)}`);
+    if (seq !== _searchSeq) return;
+    if (!r || !r.length) { el.innerHTML = '<div class="search-empty-state">没有找到相关歌曲</div>'; return; }
+    _searchResults = r; _searchLastKey = q; rememberQuery(q);
+    renderResults(r);
+  } catch { el.innerHTML = '<div class="search-empty-state">搜索失败</div>'; }
+}
+
+function renderResults(songs) {
+  const el = $('#search-results');
+  el.innerHTML = songs.map((s, i) => {
+    const dur = s.duration_ms ? fmtDuration(s.duration_ms) : '';
+    const cover = s.cover
+      ? `<img class="sr-cover" src="${s.cover}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="sr-cover-placeholder" style="display:none">♪</div>`
+      : '<div class="sr-cover-placeholder">♪</div>';
+    return `<div class="sr-item" data-index="${i}">${cover}
+      <div class="sr-info"><div class="sr-title">${esc(s.title)}</div><div class="sr-meta">${esc(s.artist)}${s.album?' · '+esc(s.album):''}</div></div>
+      ${dur?`<span class="sr-duration">${dur}</span>`:''}
+      <div class="sr-actions"><button class="sr-action-btn" data-play="${i}" title="播放">▶</button></div></div>`;
+  }).join('');
+  el.classList.add('show');
+  el.querySelectorAll('.sr-item').forEach(item => {
+    item.addEventListener('click', (e) => { if (!e.target.closest('.sr-action-btn')) playSearchResult(parseInt(item.dataset.index)); });
+  });
+  el.querySelectorAll('.sr-action-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => { e.stopPropagation(); playSearchResult(parseInt(btn.dataset.play)); });
+  });
+}
+
+async function playSearchResult(i) {
+  const s = _searchResults[i]; if (!s) return;
+  addChat('song', `▶ ${s.artist} - ${s.title}`);
+  await api('/api/player', { action: 'play', payload: { song_id: s.song_id, title: s.title, artist: s.artist, album: s.album } });
+  closeSearchResults();
+}
+
+function closeSearchResults() {
+  $('#search-results').classList.remove('show');
+  _searchResults = []; _searchLastKey = ''; _searchSeq++;
+}
+
+function fmtDuration(ms) {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+}
+
+// Search input events
+const searchInput = $('#search-input');
+const searchClear = $('#btn-search-clear');
+
+searchInput.addEventListener('input', function () {
+  const v = this.value;
+  searchClear.style.display = v ? 'flex' : 'none';
+  clearTimeout(_searchTimer);
+  if (!v.trim()) { renderHistory(); return; }
+  _searchTimer = setTimeout(() => doSearch(v), 200);
+});
+searchInput.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') { this.value = ''; searchClear.style.display = 'none'; closeSearchResults(); this.blur(); }
+  else if (e.key === 'Enter') { clearTimeout(_searchTimer); doSearch(this.value); }
+});
+searchInput.addEventListener('focus', function () {
+  if (!this.value.trim()) renderHistory();
+});
+searchClear.addEventListener('click', () => {
+  searchInput.value = '';
+  searchClear.style.display = 'none';
+  closeSearchResults();
+  renderHistory();
+  searchInput.focus();
+});
+
+// Click outside closes results
+document.addEventListener('click', function (e) {
+  const bar = $('#search-bar');
+  const drop = $('#search-results');
+  if (bar && drop && !bar.contains(e.target) && !drop.contains(e.target)) {
+    closeSearchResults();
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Send message

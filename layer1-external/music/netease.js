@@ -58,6 +58,7 @@ export async function search(keyword, limit = 10) {
       title: s.name || '',
       artist: (s.ar || []).map(a => a.name).join('/'),
       album: s.al?.name || '',
+      cover: s.al?.picUrl || '',
       duration_ms: (s.dt || 0),
       alias: s.alia?.[0] || undefined,
     }));

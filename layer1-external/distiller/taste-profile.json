@@ -409,7 +409,18 @@
       ]
     }
   ],
-  "hourly_preference": {},
+  "hourly_preference": {
+    "6": [
+      "morning",
+      "fresh",
+      "chill",
+      "smooth",
+      "romantic"
+    ],
+    "10": [
+      "focus"
+    ]
+  },
   "mood_clusters": [
     {
       "mood": "upbeat",
