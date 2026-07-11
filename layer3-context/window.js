@@ -2,7 +2,10 @@
  * Context Window — 6 槽完整拼装
  *
  * 整合所有数据源，生成最终传给 DeepSeek 的完整 prompt。
- * 自动注入：taste profile + env(weather/now) + state(recent plays) + user files
+ * 自动注入：taste profile + env(weather/now) + state(recent likes) + local catalog + user files
+ *
+ * ★ v3.3 修复: session_context 从 local_likes 推导（不再查 plays 表）；
+ *   注入本地歌曲库样本帮助 LLM 推荐用户已有的歌曲。
  *
  * 对应需求：CTX-001~CTX-007
  */
@@ -37,20 +40,30 @@ export async function buildContextWindow(overrides = {}) {
 
   const tasteProfile = overrides.taste_profile || getTasteProfile();
 
-  // slot 4: 最近喜欢的歌曲（v3.3: 从 local_likes 读取，替代已废弃的 plays 表）
+  // slot 4: 最近喜爱的歌曲（v3.3: 从 local_likes 读取）
   let recentPlays = [];
   let recentMessages = [];
+  let lastLikedSong = null;
   try {
     const db = getDB();
     const { getCurrentUID } = await import('../layer2-local-brain/player.js');
     const uid = getCurrentUID();
     if (uid) {
+      // 最近喜爱的歌曲
       recentPlays = db.prepare(
         `SELECT artist, title FROM local_likes WHERE uid = ? ORDER BY liked_at DESC LIMIT 50`
       ).all(uid);
       recentMessages = db.prepare(
         `SELECT role, content FROM messages WHERE uid = ? ORDER BY created_at DESC LIMIT 20`
       ).all(uid);
+
+      // ★ v3.3 问题2修复: session_context 从 local_likes 推导（不再查 plays 表）
+      const lastLike = db.prepare(
+        `SELECT title, artist FROM local_likes WHERE uid = ? ORDER BY liked_at DESC LIMIT 1`
+      ).get(uid);
+      if (lastLike) {
+        lastLikedSong = `${lastLike.artist} - ${lastLike.title}`;
+      }
     }
   } catch { /* DB not ready yet */ }
 
@@ -67,30 +80,10 @@ export async function buildContextWindow(overrides = {}) {
     } catch { /* ignore */ }
   }
 
-  // ★ v3.1: 计算会话上下文（连续跳过、最近点赞等）
-  let sessionContext = {};
-  try {
-    const db = getDB();
-    // 最近 10 首的跳过情况
-    const recentPlaysAll = db.prepare(
-      `SELECT skip_reason, user_liked FROM plays ORDER BY started_at DESC LIMIT 10`
-    ).all();
-    
-    let consecutiveSkips = 0;
-    for (const p of recentPlaysAll) {
-      if (p.skip_reason === 'manual') {
-        consecutiveSkips++;
-      } else {
-        break;
-      }
-    }
-    
-    const lastLiked = recentPlaysAll.find(p => p.user_liked === 1);
-    sessionContext = {
-      consecutive_skips: consecutiveSkips,
-      last_liked: lastLiked ? `${lastLiked.artist} - ${lastLiked.title}` : null,
-    };
-  } catch { /* ignore */ }
+  // ★ v3.3: 会话上下文（从 local_likes 推导，不依赖废弃的 plays 表）
+  const sessionContext = {
+    last_liked: lastLikedSong,
+  };
 
   const slots = {
     taste_profile: tasteProfile,

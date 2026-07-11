@@ -1,8 +1,8 @@
 # DeepAudio 个人 AI 电台 — 需求文档
 
-> 版本: v3.3  
-> 日期: 2026-07-03（晚）  
-> 文档状态: **已更新**  
+> 版本: v3.5  
+> 日期: 2026-07-12  
+> 文档状态: **已更新（v3.4 展示与播放分离 + v3.5 LLM 推荐链路全面修复）**  
 > 对应开发文档: `DEVELOPMENT.md`
 
 ---
@@ -21,6 +21,8 @@
 | v3.1 | 2026-07-03（白天） | 功能增强 | 智能缓存同步、5级音质降级、音频代理、Web Audio 淡入淡出、统一NL三层降级、edge-tts、真实天气、UI全宽Tab重构、分页加载 | ✅ |
 | v3.2 | 2026-07-03（晚） | Bug修复+架构 | 全模块 UID 数据隔离：三表加 uid 列、登录态拦截、游客数据保护、6个数据串扰Bug修复 | ✅ |
 | v3.3 | 2026-07-03（晚） | 重构 | 数据源隔离与同步重构：local_likes 平台内喜欢表、移除历史/歌单模块、增量差异同步 | ✅ |
+| v3.4 | 2026-07-12 | 重构 | 展示与播放分离：移除网络歌曲解析(nl-handler 400→80行)、DeepSeek API优化、SSE展示优先 | ✅ |
+| v3.5 | 2026-07-12 | 修复+增强 | LLM推荐链路全面修复：song_id类型兼容、强制3首补齐、maxTokens 2048→4096、nl-say监听、卡片渲染修复、TDZ修复 | ✅ |
 | v3.4 | 待定 | 功能增强 | QQ音乐备选音源（UnblockNeteaseMusic 灰歌解锁） | ⬜ |
 | v3.5 | 待定 | 功能增强 | 桌面 GUI 增强（音量滑块、口味画像可视化） | ⬜ |
 | v3.6 | 待定 | 性能优化 | 增量蒸馏（避免全量重算） | ⬜ |
@@ -46,6 +48,40 @@
 | DB-008 | 新增 `local_likes` 表（平台内喜欢，PK: song_id+uid） | ✅ |
 | API-014 | 新增 `/api/local-likes` 端点 | ✅ |
 | API-015 | 移除 `/api/history` 端点 | ✅ |
+
+#### v3.4 — 展示与播放分离（2026-07-12）
+
+**版本类型**：重构
+
+核心目标：解决网易云 API 超时导致 LLM 推荐结果全部无法展示的问题。
+
+| 需求ID | 内容 | 状态 |
+|--------|------|------|
+| NL-008 | `nl-handler.js` 极简化：删除 `resolvePlayableTracks`/`preferenceSearch`/`directSearch` (~320行) | ✅ |
+| NL-009 | LLM 推荐结果通过 SSE 实时推送前端展示，不再等待网络歌曲解析 | ✅ |
+| BRN-007 | 移除 `healthCheck` 预检（每次浪费 1 token + 500ms） | ✅ |
+| BRN-008 | `fallbackRules` 纯静态模式：从蒸馏画像生成本地推荐，零网络依赖 | ✅ |
+| API-016 | `maxTokens` 默认 2048 → 4096，确保 3 首歌完整 intro | ✅ |
+| PRM-001 | `persona.md` 中 "json object" 小写关键词，满足 DeepSeek JSON mode 规范 | ✅ |
+
+#### v3.5 — LLM 推荐链路全面修复（2026-07-12）
+
+**版本类型**：Bug 修复 + 功能增强
+
+核心目标：修复推荐仅返回 1 首、卡片不渲染、TDZ 死区等 6 项核心 Bug。
+
+| 需求ID | 内容 | 状态 |
+|--------|------|------|
+| PRS-003 | `parser.js` 完整重写：`song_id` 兼容 number/string、`ensureMinSongs()` 强制 ≥3 首补齐 | ✅ |
+| PRS-004 | `SongSchema` 类型兼容：`z.union([z.string(), z.number()])` 自动转换 | ✅ |
+| BUG-007 | 修复 TDZ 死区 `Cannot access 'result' before initialization` | ✅ |
+| BUG-008 | 新增 `nl-say` SSE 前端监听器，DJ 播报正确显示 | ✅ |
+| BUG-009 | 修复推荐卡片不渲染：移除严格 `hasReason && hasIntro` 过滤 | ✅ |
+| BUG-010 | 修复仅返回 1 首：`maxTokens 4096` + `ensureMinSongs()` 补齐 | ✅ |
+| BUG-011 | 修复 `song_id` 数字被 Zod 拒收 | ✅ |
+| BUG-012 | 修复 DeepSeek JSON mode 不稳定 | ✅ |
+| HTTP-001 | `handleAPI` Promise rejection 加 `.catch()` 防 unhandled rejection | ✅ |
+| CLI-009 | `repl.js` 适配新 NLResult 结构（移除 `result.tracks` 引用） | ✅ |
 
 #### v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
 
@@ -282,6 +318,8 @@
 | **M7** | **★ v3.1 功能增强（音质降级/音频代理/edge-tts/UI重构）** | **✅** |
 | **M8** | **★ v3.2 全模块 UID 数据隔离** | **✅** |
 | **M9** | **★ v3.3 数据源隔离与同步重构** | **✅** |
+| **M10** | **★ v3.4 展示与播放分离** | **✅** |
+| **M11** | **★ v3.5 LLM 推荐链路全面修复** | **✅** |
 
 ---
 
@@ -301,3 +339,9 @@
 | ★ 全量重算同步 | 增量差异同步 (v3.3) | 全量拉取耗时长，仅需新增+删除差异 |
 | ★ 播放历史模块 | 移除 (v3.3) | plays 表写入污染账号数据，功能冗余 |
 | ★ 歌单功能 | 移除 (v3.3) | 非核心需求，简化数据源 |
+| ★ LLM 推荐 → 网络歌曲解析 | 移除 (v3.4) | 网易云 API 频繁超时阻塞展示，改为展示与播放分离 |
+| ★ healthCheck 预检 | 移除 (v3.4) | 每次浪费 1 token + 500ms 延迟，brainChat 已有内置重试 |
+| ★ rules fallback 调网易云 API | 纯静态本地模式 (v3.4) | 降级不应依赖同样不稳定的外部 API |
+| ★ maxTokens 2048 | 4096 (v3.5) | 3 首歌完整 intro (200字×3) 需要更大的输出窗口 |
+| ★ song_id 严格 string | number/string 兼容 (v3.5) | LLM 返回的数字 ID 被 Zod 拒收导致解析失败 |
+| ★ play 数组长度 | 强制 ≥3 补齐 (v3.5) | LLM 可能因截断返回不足 3 首，确保前端始终有 3 张卡片 |

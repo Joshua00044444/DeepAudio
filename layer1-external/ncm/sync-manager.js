@@ -61,7 +61,8 @@ function getLastSyncTime() {
 
 /**
  * 获取同步摘要
- * @returns {{ lastSyncAt: number, likedCount: number, playlistCount: number, historyCount: number, status: string }}
+ * ★ v3.3: 移除 playlistCount/historyCount（功能已删除）
+ * @returns {{ lastSyncAt: number, likedCount: number, status: string }}
  */
 function getSyncSummary() {
   try {
@@ -70,12 +71,10 @@ function getSyncSummary() {
     return {
       lastSyncAt: row?.last_sync_at || 0,
       likedCount: row?.liked_count || 0,
-      playlistCount: row?.playlist_count || 0,
-      historyCount: row?.history_count || 0,
       status: row?.status || 'never',
     };
   } catch {
-    return { lastSyncAt: 0, likedCount: 0, playlistCount: 0, historyCount: 0, status: 'never' };
+    return { lastSyncAt: 0, likedCount: 0, status: 'never' };
   }
 }
 

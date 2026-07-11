@@ -129,7 +129,7 @@ export async function chat(messages, opts = {}) {
   const {
     jsonMode = true,
     temperature = 0.7,
-    maxTokens = 2048,
+    maxTokens = 4096,
   } = opts;
 
   const { model } = loadSecrets();

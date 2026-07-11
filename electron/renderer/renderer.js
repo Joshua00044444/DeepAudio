@@ -1,5 +1,5 @@
-// DeepAudio Desktop Renderer — v3.1 Tabbed Layout
-// Modern tabbed interface with chat/songs/history panels
+// DeepAudio Desktop Renderer — v3.3 Tabbed Layout
+// Modern tabbed interface with chat/songs panels
 
 const API = 'http://localhost:21370';
 const $ = (s) => document.querySelector(s);
@@ -145,9 +145,15 @@ sse.addEventListener('scheduler-event', (e) => {
   if ((ev.type === 'morning_brief' || ev.type === 'morning_plan') && ev.say) addChat('dj', ev.say);
 });
 
+sse.addEventListener('nl-say', (e) => {
+  const { say } = JSON.parse(e.data);
+  if (say) addChat('dj', say);
+});
+
 sse.addEventListener('nl-decision', (e) => {
-  const { reason, mode } = JSON.parse(e.data);
+  const { reason, tracks, mode } = JSON.parse(e.data);
   if (reason) showReasonCard(reason, mode);
+  if (tracks && tracks.length > 0) showAppreciationCards(tracks);
 });
 
 // ---------------------------------------------------------------------------
@@ -220,6 +226,33 @@ function showReasonCard(reason, mode) {
   const el = document.createElement('div');
   el.className = 'msg info';
   el.innerHTML = `<div class="reason-bubble"><div class="reason-header"><span>💡 推荐理由</span><span class="reason-mode">${mode==='llm'?'🤖 AI':'📋 规则'}</span></div><div class="reason-text">${esc(reason)}</div></div>`;
+  c.appendChild(el);
+  c.scrollTop = c.scrollHeight;
+}
+
+// ★ v3.4: 歌曲推荐卡片（三部分：歌名 + 推荐理由 + 赏析）
+function showAppreciationCards(tracks) {
+  const c = $('#chat-messages');
+  if (!c) return;
+  const el = document.createElement('div');
+  el.className = 'msg info';
+  let html = '';
+  tracks.forEach((t, i) => {
+    const title = t.title || '推荐歌曲';
+    const artist = t.artist || '未知艺人';
+    const reason = t.reason?.trim();
+    const intro = t.intro?.trim();
+    html += `<div class="appreciation-card">
+      <div class="appreciation-header">
+        <span class="appreciation-num">#${i + 1}</span>
+        <span class="appreciation-title">🎵 ${esc(artist)} — ${esc(title)}</span>
+      </div>
+      ${reason ? `<div class="appreciation-reason">💡 ${esc(reason)}</div>` : ''}
+      ${intro ? `<div class="appreciation-text">${esc(intro)}</div>` : ''}
+    </div>`;
+  });
+  if (!html) return;
+  el.innerHTML = html;
   c.appendChild(el);
   c.scrollTop = c.scrollHeight;
 }
@@ -450,7 +483,7 @@ async function doLogout() {
 
 // 清除本地缓存
 async function doClearCache() {
-  if (!confirm('⚠ 确定清除本地全部缓存数据吗？\n\n此操作将删除：\n· 所有歌曲缓存\n· 播放历史\n· 喜好记录\n· 蒸馏画像\n\n下次登录需要重新全量同步。')) return;
+  if (!confirm('⚠ 确定清除本地全部缓存数据吗？\n\n此操作将删除：\n· 所有歌曲缓存\n· 平台内喜爱记录\n· 蒸馏画像\n\n下次登录需要重新全量同步。')) return;
   try {
     await api('/api/clear-cache', {});
     setLoggedOut('cache_cleared');
@@ -667,8 +700,10 @@ async function handleSend() {
   input.value = '';
   addChat('user', text);
 
-  // Quick search commands
-  if (/^(play|播放)\s+/i.test(text) || text.length < 20) {
+  // 快速搜索：仅 play/播放 前缀，或纯歌名/艺人名短查询（无中文描述词）
+  const isPlayCmd = /^(play|播放)\s+/i.test(text);
+  const isShortQuery = text.length <= 8 && !/[来想适给我帮现下今早晚夜点首些几]/.test(text);
+  if (isPlayCmd || isShortQuery) {
     const q = text.replace(/^(play|播放)\s+/i, '').trim();
     try {
       const results = await api(`/api/search?q=${encodeURIComponent(q)}`);
@@ -680,14 +715,15 @@ async function handleSend() {
     return;
   }
 
-  // NL via AI
+  // NL via AI — SSE 实时推送 DJ 播报 + 推荐理由 + 赏析卡片
   addChat('info', 'AI 正在理解...');
   try {
     const r = await api('/api/nl', { text });
     if (r.success && r.decision) {
-      if (r.decision.say) addChat('dj', r.decision.say);
-      if (r.decision.reason) showReasonCard(r.decision.reason, r.mode);
-      if (r.tracks_count > 0) addChat('info', `[${r.mode==='llm'?'🤖 AI':'📋 规则'} · ${r.latency_ms}ms · ${r.tracks_count}首]`);
+      const playCount = r.decision.play?.length || 0;
+      if (playCount > 0) {
+        addChat('info', `💡 AI 推荐 ${playCount} 首 · ${r.mode==='llm'?'🤖 AI':'📋 规则'} · ${r.latency_ms}ms`);
+      }
     } else { addChat('info', r.error || '处理失败'); }
   } catch { addChat('info', '连接失败'); }
 }

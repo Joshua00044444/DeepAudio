@@ -1,14 +1,12 @@
 /**
  * DeepSeek 调用层 — LLM 决策中枢
  *
- * 完整链路：buildContextWindow → brain/chat → parseDecision → 返回
- * API 不可用时降级到规则模式（搜索 NetEase 找匹配歌曲）。
- *
- * 对应需求：LOC-003, BRN-001~005
+ * ★ v3.5: 移除 healthCheck 预检（每次浪费 1 token）；
+ *   直接调用 LLM，失败时降级为静态规则模式（不依赖网易云 API）。
  */
 
 import logger from './logger.js';
-import { chat as brainChat, healthCheck } from '../layer1-external/brain/client.js';
+import { chat as brainChat } from '../layer1-external/brain/client.js';
 import { buildContextWindow } from '../layer3-context/window.js';
 import { parseDecision } from '../layer3-context/parser.js';
 import { getTasteProfile } from '../layer1-external/distiller/engine.js';
@@ -41,29 +39,22 @@ import { getTasteProfile } from '../layer1-external/distiller/engine.js';
 export async function callLLM({ userInput, contextSlots = {} }) {
   const start = Date.now();
 
-  // 1) 检查 API 可用性
-  const available = await healthCheck();
-  if (!available) {
-    logger.warn('callLLM: DeepSeek API unavailable → rules mode');
-    return fallbackToRules(userInput, start);
-  }
-
   try {
-    // 2) 构建完整 Context Window（自动注入 taste + env + state + user files）
+    // 1) 构建完整 Context Window（自动注入 taste + env + state）
     const messages = await buildContextWindow(contextSlots);
 
-    // 3) 追加用户本轮输入
+    // 2) 追加用户本轮输入
     messages.push({ role: 'user', content: userInput });
 
-    // 4) 调用 DeepSeek
+    // 3) 调用 DeepSeek（chat 内部已有 3 次重试 + 指数退避）
     logger.debug('callLLM: sending to DeepSeek...');
     const response = await brainChat(messages, {
       jsonMode: true,
       temperature: 0.7,
-      maxTokens: 2048,
+      maxTokens: 4096,
     });
 
-    // 5) 解析响应
+    // 4) 解析响应
     const rawContent = response.choices?.[0]?.message?.content || '{}';
     const traceId = contextSlots.trace?.trace_id || generateTraceId();
     const decision = parseDecision(rawContent, traceId);
@@ -77,62 +68,63 @@ export async function callLLM({ userInput, contextSlots = {} }) {
 
     return { decision, mode: 'llm', latency_ms: latency };
   } catch (err) {
-    logger.error('callLLM: LLM failed → rules mode', { error: err.message });
-    return fallbackToRules(userInput, start);
+    logger.warn('callLLM: DeepSeek unavailable → static rules mode', { error: err.message });
+    return fallbackRules(userInput, start);
   }
 }
 
 // ---------------------------------------------------------------------------
-// Rules mode fallback（降级 — 基于蒸馏数据搜网易云）
+// Static rules fallback（DeepSeek 不可用时，不依赖任何外部 API）
 // ---------------------------------------------------------------------------
 
-/**
- * 规则模式：不调 LLM，用蒸馏偏好直接搜网易云
- */
-async function fallbackToRules(userInput, start) {
+function fallbackRules(userInput, start) {
   const profile = getTasteProfile();
   const hour = new Date().getHours();
+  const timeDesc = hour < 6 ? '深夜' : hour < 9 ? '清晨' : hour < 12 ? '上午'
+    : hour < 14 ? '午后' : hour < 18 ? '下午' : hour < 22 ? '晚间' : '深夜';
 
-  // 从用户输入提取关键词
-  const keywords = extractKeywords(userInput);
+  // 从蒸馏画像提取 top 艺人/流派信息
+  const topArtists = (profile.top_artists || []).slice(0, 3).map(a => a.name);
+  const topGenres = Object.entries(profile.genre_distribution || {})
+    .sort(([, a], [, b]) => b - a)
+    .slice(0, 3)
+    .map(([g]) => g);
 
-  // 当前时段偏好 mood
-  const hourlyMoods = profile.hourly_preference || {};
-  const currentMoods = hourlyMoods[String(hour)] || [];
-  const moodTags = currentMoods.length > 0 ? currentMoods.join('、') : '你喜欢的';
-
-  // 搜索词 = 用户关键词 + top artist
-  const topArtist = profile.top_artists?.[0];
-  const searchQuery = keywords || (topArtist ? topArtist.name : '流行');
-
-  // 实际搜索网易云
-  let songs = [];
-  try {
-    const { search } = await import('../layer1-external/music/netease.js');
-    const results = await search(searchQuery, 5);
-    songs = results.map(r => ({
-      song_id: r.song_id,
-      title: r.title,
-      artist: r.artist,
-    }));
-  } catch (e) {
-    logger.warn('fallbackToRules: search failed', { error: e.message });
-  }
+  const artistText = topArtists.length > 0 ? topArtists.join('、') : '你喜欢的艺人';
+  const genreText = topGenres.length > 0 ? topGenres.join('、') : '你喜欢的风格';
 
   const decision = {
-    say: `现在是 ${hour}:00，根据你的口味为你推荐${moodTags}风格的歌曲${songs.length > 0 ? '' : '～'}`,
-    play: songs,
-    reason: `规则模式：时段偏好 ${hour}:00，搜索「${searchQuery}」`,
+    say: `${timeDesc}好～ 当前 AI 服务暂时繁忙，为你准备了${genreText}方向的推荐`,
+    play: [
+      {
+        song_id: '',
+        title: `${topArtists[0] || '推荐'} 风格精选`,
+        artist: artistText,
+        reason: `根据你的音乐画像，你最近最常听 ${artistText}`,
+        intro: `基于你的品味蒸馏数据，${artistText} 是你收藏最多的艺人。${timeDesc}时段你常听 ${genreText} 类音乐。AI 服务恢复后将为你提供更精准的推荐。`,
+      },
+      {
+        song_id: '',
+        title: `${genreText} 精选集`,
+        artist: 'AI 推荐',
+        reason: `${genreText} 在你的流派偏好中占比最高`,
+        intro: `你的音乐库中有大量 ${genreText} 作品。在 ${timeDesc} 这个时段，这类音乐通常能带来很好的陪伴感。`,
+      },
+      {
+        song_id: '',
+        title: '为你甄选',
+        artist: 'DeepAudio',
+        reason: `结合你收藏的 ${profile.total_songs || 0} 首歌曲的综合推荐`,
+        intro: `DeepAudio 从你的 ${(profile.total_songs || 0).toLocaleString()} 首收藏中提炼出这份推荐。当前 AI 核心服务在重试中，请稍后再试获取完整 AI 赏析。`,
+      },
+    ],
+    reason: `规则降级模式：${timeDesc} ${hour}:00，基于你的 ${profile.total_songs || 0} 首收藏中 top 艺人 ${artistText} 和流派 ${genreText}`,
     segue: 'cross',
     trace_id: generateTraceId(),
   };
 
   const latency = Date.now() - start;
-  logger.info(`fallbackToRules: ✓ rules mode (${latency}ms)`, {
-    songs: songs.length,
-    query: searchQuery,
-  });
-
+  logger.info(`fallbackRules: ✓ static rules (${latency}ms)`);
   return { decision, mode: 'rules', latency_ms: latency };
 }
 
@@ -146,29 +138,4 @@ function generateTraceId() {
     const v = c === 'x' ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
-}
-
-/**
- * 从自然语言中提取搜索关键词
- */
-function extractKeywords(input) {
-  if (!input) return '';
-
-  // 去标点 → 取前 3 个有效词
-  const cleaned = input.replace(/[，。！？、；：""''（）\s]+/g, ' ').trim();
-
-  // 常见停止词
-  const stops = new Set([
-    '来点', '想听', '播放', '推荐', '放', '来', '点', '适合', '的', '一首',
-    '一个', '一下', '给我', '帮我', '请', '现在', '可以', '能不能', '吧',
-    '些', '首', '几', '当前', '现在', '适合', '下雨天', '写代码', '跑步',
-    '工作', '学习', '睡觉', '放松', '休息',
-  ]);
-
-  const words = cleaned.split(' ').filter(w => w.length > 0 && !stops.has(w));
-
-  if (words.length === 0) return '';
-
-  // 拼接前几个词
-  return words.slice(0, 3).join(' ');
 }

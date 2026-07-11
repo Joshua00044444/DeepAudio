@@ -334,6 +334,44 @@ body {
 .reason-mode { margin-left: auto; font-size: 10px; color: var(--text-muted); }
 .reason-text { font-size: 12px; color: var(--text-secondary); line-height: 1.5; }
 
+/* ★ v3.4: Appreciation cards (歌曲赏析) */
+.appreciation-card {
+  background: linear-gradient(135deg, rgba(29,185,84,0.06), rgba(29,185,84,0.02));
+  border: 1px solid rgba(29,185,84,0.15);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  margin-top: 10px;
+  animation: msgIn 0.3s ease-out;
+}
+.appreciation-header {
+  display: flex; align-items: center; gap: 10px;
+  margin-bottom: 8px;
+}
+.appreciation-num {
+  font-size: 13px; font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-dim);
+  padding: 2px 10px; border-radius: 12px;
+  flex-shrink: 0;
+}
+.appreciation-title {
+  font-size: 13px; font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+.appreciation-reason {
+  font-size: 12px; color: var(--accent);
+  line-height: 1.6; padding: 6px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.04);
+  margin-bottom: 8px;
+}
+.appreciation-text {
+  font-size: 12px; color: var(--text-secondary);
+  line-height: 1.7; padding-left: 2px;
+  text-align: justify;
+}
+
 /* Morning brief */
 .brief-card {
   background: rgba(255,165,0,0.06); border: 1px solid rgba(255,165,0,0.15);

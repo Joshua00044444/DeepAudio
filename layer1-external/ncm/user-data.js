@@ -12,9 +12,6 @@ import logger from '../../layer2-local-brain/logger.js';
 import { getCookie } from './account.js';
 import {
   likelist,
-  user_playlist,
-  playlist_detail,
-  user_record,
 } from './loader.js';
 
 // ---------------------------------------------------------------------------
@@ -31,10 +28,9 @@ import {
 
 /**
  * @typedef {Object} SyncResult
- * @property {number} liked - 收藏歌曲数量
- * @property {number} playlist_count - 歌单个数
- * @property {number} playlist_songs - 歌单内歌曲总数（去重后）
- * @property {number} history - 历史歌曲数量
+ * @property {number} liked - 收藏歌曲总数
+ * @property {number} added - 本次新增歌曲数
+ * @property {number} removed - 本次移除歌曲数
  */
 
 // ---------------------------------------------------------------------------
@@ -52,8 +48,9 @@ function await_getDB() {
 
 /**
  * 批量写入歌曲到 ncm_songs 表（去重，幂等）
+ * ★ v3.3: 仅使用 source='liked'（歌单/历史功能已移除）
  * @param {SongRecord[]} songs
- * @param {string} source - liked / playlist:<name> / history
+ * @param {string} source - 数据来源（当前仅 'liked'）
  * @param {{ uid?: string }} [opts]
  * @returns {Promise<number>} 实际写入行数
  */
@@ -199,6 +196,7 @@ export async function fetchPlaylists(opts = {}) {
   const uid = await getCurrentUserId(cookie);
 
   // 1) 获取歌单列表
+  const { user_playlist } = await import('./loader.js');
   const res = await user_playlist({ uid, cookie, limit: 1000, offset: 0 });
   const body = res?.body;
 
@@ -307,6 +305,7 @@ export async function fetchHistory(days = 365, opts = {}) {
   // 策略：type=1 返回最近一周数据，type=0 返回所有数据
   // 先尝试 type=0 获取全部
   try {
+    const { user_record } = await import('./loader.js');
     const res = await user_record({ uid, type: 0, cookie });
     const body = res?.body;
 
@@ -386,17 +385,17 @@ export async function syncAll(opts = {}) {
   // 2) 验证 ncm_songs 表有数据后再蒸馏
   const { getDB } = await import('../../layer2-local-brain/state.js');
   const db = getDB();
-  const songCount = db.prepare('SELECT COUNT(*) as cnt FROM ncm_songs WHERE uid = ?').get(uid);
+  const songCount = db.prepare("SELECT COUNT(*) as cnt FROM ncm_songs WHERE source = 'liked' AND uid = ?").get(uid);
   if (!songCount || songCount.cnt === 0) {
-    logger.warn('syncAll: no songs synced to ncm_songs — skipping distillation');
+    logger.warn('syncAll: no liked songs in ncm_songs — skipping distillation');
     logger.info('syncAll: ============ sync complete (no data) ============');
     return result;
   }
 
-  // 3) 触发蒸馏
+  // 3) 触发蒸馏（★ v3.3: 传入 UID）
   try {
     const { distill } = await import('../distiller/engine.js');
-    await distill(db);
+    await distill(db, uid);
     logger.info('syncAll: ✓ distillation complete');
   } catch (e) {
     logger.error('syncAll: ✗ distillation failed', { error: e.message });

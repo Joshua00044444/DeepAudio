@@ -127,17 +127,19 @@ async function handleNaturalLanguage(userInput) {
         // 异步 TTS
         speakAsync(say);
       },
-      onTracks: (tracks, decision) => {
+      onTracks: (tracks, decision, mode, latency) => {
         // 展示推荐理由
         if (decision?.reason) {
           printReason(decision.reason);
         }
-        // 展示模式
-        const modeTag = result.mode === 'llm'
-          ? chalk.gray(`  [AI 推荐 · ${result.latency_ms}ms]`)
-          : result.mode === 'rules'
-            ? chalk.gray(`  [规则模式 · ${result.latency_ms}ms]`)
-            : chalk.gray(`  [搜索模式 · ${result.latency_ms}ms]`);
+        // 展示模式（★ 修复: 不能引用外层的 result 变量，因为此时还未初始化）
+        const dlMode = mode || 'llm';
+        const dlLatency = latency || 0;
+        const modeTag = dlMode === 'llm'
+          ? chalk.gray(`  [AI 推荐 · ${dlLatency}ms]`)
+          : dlMode === 'rules'
+            ? chalk.gray(`  [规则模式 · ${dlLatency}ms]`)
+            : chalk.gray(`  [搜索模式 · ${dlLatency}ms]`);
         console.log(modeTag);
 
         // 展示歌曲
@@ -155,21 +157,10 @@ async function handleNaturalLanguage(userInput) {
       spinner.stop();
     }
 
-    // 降级：什么都没搜到时走直接搜索
-    if (!result.success || result.tracks.length === 0) {
+    // ★ v3.5: NL 结果已通过 onTracks 展示，此处仅确认状态
+    if (!result.success) {
       spinner.stop();
-      console.log(chalk.gray('  🔍 降级为直接搜索...'));
-      const { search } = await import('../layer1-external/music/netease.js');
-      const results = await search(userInput, 3);
-      if (results.length > 0) {
-        const { play } = await import('../layer2-local-brain/player.js');
-        await play(results.map(r => ({
-          song_id: r.song_id, title: r.title, artist: r.artist,
-          duration_ms: r.duration_ms, source: 'user_command',
-        })));
-      } else {
-        console.log(chalk.yellow(`  ⚠ 未找到 "${userInput}" 相关歌曲`));
-      }
+      console.log(chalk.yellow(`  ⚠ ${result.error || '处理失败'}`));
     }
   } catch (err) {
     spinner.fail(chalk.red(`处理失败: ${err.message}`));

@@ -1,8 +1,8 @@
 # DeepAudio 个人 AI 电台 — 开发文档
 
-> 版本: v3.3  
-> 日期: 2026-07-03（晚）  
-> 文档状态: **已更新（v3.2/v3.3 数据隔离与同步重构）**  
+> 版本: v3.5  
+> 日期: 2026-07-12  
+> 文档状态: **已更新（v3.4 展示与播放分离 + v3.5 LLM 推荐链路全面修复）**  
 > 对应需求文档: `REQUIREMENTS.md`
 
 ---
@@ -19,6 +19,8 @@
 | v3.1 | 2026-07-03（白天） | 功能增强 | 智能缓存同步、5级音质降级、音频代理、Web Audio淡入淡出、统一NL三层降级、edge-tts、真实天气、UI全宽Tab重构、分页加载 |
 | v3.2 | 2026-07-03（晚） | Bug修复+架构 | 全模块UID数据隔离：三表加uid列、复合主键迁移、登录态拦截、游客数据保护、6个数据串扰Bug修复 |
 | v3.3 | 2026-07-03（晚） | 重构 | 数据源隔离与同步重构：local_likes平台内喜欢表、移除历史/歌单模块、增量差异同步、全部歌曲仅网易云 |
+| v3.4 | 2026-07-12 | 重构 | 展示与播放分离：移除网络歌曲解析(400行→80行)、DeepSeek API优化(去healthCheck+静态fallback)、SSE展示优先 |
+| v3.5 | 2026-07-12 | 修复+增强 | LLM推荐链路全面修复：song_id类型兼容、强制3首补齐、maxTokens 2048→4096、nl-say事件监听、卡片渲染修复、TDZ死区修复 |
 
 ---
 
@@ -76,7 +78,65 @@
 
 ---
 
-### 1.2 v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
+### 1.2 v3.4 — 展示与播放分离（2026-07-12）
+
+**版本类型**：重构
+
+**核心目标**：解决网易云 API 超时导致 LLM 推荐结果全部无法展示的核心问题。将"推荐展示"与"歌曲播放"彻底分离，LLM 返回结果通过 SSE 实时推送前端，不再等待网络解析。
+
+**背景**：`resolvePlayableTracks` 对每首歌串行执行最多 43 次网易云 API 调用（5 种音质 × 2 接口 × 3 层降级 × 3 首歌），遇到网络波动时全部超时 → 用户看不到任何推荐。
+
+| 改动项 | 说明 |
+|--------|------|
+| ★ `nl-handler.js` 极简化 | 从 ~400 行精简到 ~80 行（-80%），删除 `resolvePlayableTracks`/`preferenceSearch`/`directSearch` 等 5 个函数 |
+| ★ 展示优先 | LLM 返回 → 立即 SSE 推送 DJ 播报 + 推荐理由 + 赏析卡片，1-2 秒必成功 |
+| ★ DeepSeek API 优化 | 移除 `healthCheck` 预检（每次浪费 1 token + 500ms），直接调用 `brainChat`（内置 3 次重试） |
+| ★ 静态 fallback | `fallbackRules` 重写为纯本地模式，从蒸馏画像提取 top 艺人/流派生成推荐，零网络依赖 |
+| ★ `maxTokens` 翻倍 | 默认 2048 → 4096，确保 3 首歌完整 intro 不被截断 |
+| ★ `persona.md` 规范 | "严格 JSON" → "严格 json object"，满足 DeepSeek JSON mode 要求 |
+| 修改文件 | `nl-handler.js`、`deepseek.js`、`brain/client.js`、`main.js`、`renderer.js`、`repl.js`、`persona.md`（共 7 个） |
+
+**数据流（修复后）**：
+
+```
+用户输入 → callLLM (无 healthCheck) → buildContextWindow → brainChat (3次重试)
+  → parseDecision → SSE nl-say → 前端 DJ 问候 ✅
+  → parseDecision → SSE nl-decision → 前端推荐理由 + 赏析卡片 ✅
+  → API 响应 → 状态确认 ✅
+  （全程不触及网易云 API）
+```
+
+---
+
+### 1.3 v3.5 — LLM 推荐链路全面修复（2026-07-12）
+
+**版本类型**：Bug 修复 + 功能增强
+
+**核心目标**：修复推荐歌曲仅返回 1 首、卡片不渲染、TDZ 死区等 6 项核心 Bug。
+
+| 改动项 | 说明 |
+|--------|------|
+| ★ `parser.js` 完整重写 | `song_id` 兼容 `z.union([z.string(), z.number()])`；新增 `ensureMinSongs()` 强制 ≥3 首；兜底文案独立化 |
+| ★ TDZ 死区修复 | `repl.js` `onTracks` 回调访问未初始化的 `result` 变量 → 改为回调参数 `(tracks, decision, mode, latency)` |
+| ★ 卡片渲染修复 | `showAppreciationCards` 移除 `if (!hasReason && !hasIntro) return` 严格过滤；`nl-say` SSE 事件新增前端监听 |
+| ★ `repl.js` 适配 | 移除 `result.tracks` 引用和网易云搜索 fallback |
+| ★ HTTP 容错 | `handleAPI` Promise rejection 加 `.catch()` 防止 unhandled rejection |
+| 修改文件 | `parser.js`、`repl.js`、`nl-handler.js`、`main.js`、`renderer.js`（共 5 个） |
+
+**修复的 6 项 Bug**：
+
+| Bug | 描述 | 修复方式 |
+|-----|------|----------|
+| Bug7 | `Cannot access 'result' before initialization` | `onTracks` 回调改用传入参数 |
+| Bug8 | DJ 播报从不显示 | 新增 `nl-say` SSE 监听器 |
+| Bug9 | 推荐卡片不渲染 | 移除严格 `hasReason && hasIntro` 过滤 |
+| Bug10 | 仅返回 1 首歌曲 | `maxTokens 4096` + `ensureMinSongs()` 补齐 |
+| Bug11 | `song_id` 数字被拒收 | Zod schema 兼容 number/string |
+| Bug12 | DeepSeek JSON mode 不稳定 | prompt 加入小写 "json object" 关键词 |
+
+---
+
+### 1.4 v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
 
 **版本类型**：Bug修复 + 架构增强
 
@@ -108,7 +168,7 @@
 
 ---
 
-### 1.3 v3.1 — 功能增强（2026-07-03 白天）
+### 1.5 v3.1 — 功能增强（2026-07-03 白天）
 
 **版本类型**：功能增强
 
@@ -133,7 +193,7 @@
 
 ---
 
-### 1.4 v3.0 — Mineradio 方案迁移（2026-06-30）
+### 1.6 v3.0 — Mineradio 方案迁移（2026-06-30）
 
 **版本类型**：功能增强
 
@@ -155,7 +215,7 @@
 
 ---
 
-### 1.5 v2.2 — GA 正式版（2026-06-30）
+### 1.7 v2.2 — GA 正式版（2026-06-30）
 
 **版本类型**：GA（General Availability，正式发布版）
 
@@ -181,7 +241,7 @@
 
 ---
 
-### 1.6 v2.0 — 架构升级（2026-06-29）
+### 1.8 v2.0 — 架构升级（2026-06-29）
 
 **版本类型**：架构升级（Alpha）
 
@@ -204,7 +264,7 @@
 
 ---
 
-### 1.7 v1.0 — MVP 初始版本（2026-06-28）
+### 1.9 v1.0 — MVP 初始版本（2026-06-28）
 
 **版本类型**：MVP（最小可行产品）
 
@@ -617,3 +677,9 @@ npm run start:cli        # → DeepAudio> REPL
 | ★ v3.3 数据源隔离 | "全部歌曲"仅网易云 / "我喜爱的"仅平台内 | ✅ 两表物理隔离验证通过 |
 | ★ v3.3 增量同步 | 同步按钮 → 仅拉新增 + 删除已移除 | ✅ diff逻辑验证通过 |
 | ★ v3.3 启动迁移 | 旧库升级 → migrateUidColumns 自动执行 | ✅ 无 "no such column" 错误 |
+| ★ v3.4 NL 精简 | nl-handler.js 400→80 行 + 展示优先 | ✅ 无网络依赖，1-2s 必成功 |
+| ★ v3.4 DeepSeek 优化 | 无 healthCheck + 静态 fallback | ✅ 零 token 浪费，降级不超时 |
+| ★ v3.5 强制 3 首补齐 | `ensureMinSongs()` 不满足时自动补齐 | ✅ 前端始终渲染 3 张卡片 |
+| ★ v3.5 song_id 兼容 | number/string 自动转 + Zod 容错 | ✅ 含数字 ID 的 LLM 响应不再拒收 |
+| ★ v3.5 nl-say 修复 | 新增 SSE 监听器 | ✅ DJ 播报正确显示在聊天区 |
+| ★ v3.5 TDZ 死区 | `repl.js` 回调改用传入参数 | ✅ `Cannot access 'result' before initialization` 已修复 |

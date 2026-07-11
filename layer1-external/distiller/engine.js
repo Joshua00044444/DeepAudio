@@ -1,11 +1,14 @@
 /**
  * 品味蒸馏引擎 — 核心模块
  *
- * 从 ncm_songs 和 plays 表中统计聚合，生成结构化口味画像。
+ * ★ v3.3 修复: 按 UID 隔离蒸馏数据，仅查询 source='liked' 的网易云歌曲。
+ *   plays 表已废弃（v3.3），hourly_preference/skip_rate 改为从 local_likes 推导。
+ *   novelty_preference 改为基于 local_likes 与 ncm_songs 的差异计算。
+ *
  * 蒸馏结果仅传统计摘要给 DeepSeek，不传原始歌曲列表（隐私保护）。
  *
  * 对应需求：NCM-005, NCM-006, NCM-007
- * 对应开发文档：§5
+ * 对应开发文档：§6.1
  */
 
 import logger from '../../layer2-local-brain/logger.js';
@@ -135,36 +138,51 @@ const HOUR_MOOD_DEFAULT = {
 /**
  * 执行品味蒸馏
  *
+ * ★ v3.3 修复: 按 UID 隔离，仅蒸馏当前用户的 ncm_songs(source='liked') 数据。
+ *   hourly_preference/skip_rate 从 local_likes 表推导（plays 表已废弃）。
+ *   novelty_preference 基于 local_likes 中不在 ncm_songs 中的歌曲占比。
+ *
  * @param {Object} db - DBWrapper 实例
+ * @param {string} [uid] - 当前登录用户 UID（v3.3 新增）
  * @returns {Promise<TasteProfile>}
  */
-export async function distill(db) {
+export async function distill(db, uid) {
   const startTime = Date.now();
-  logger.info('distill: ============ starting taste distillation ============');
+  logger.info(`distill: ============ starting taste distillation (uid=${uid || '(none)'}) ============`);
 
   const profile = emptyProfile();
 
   try {
-    // Step 0: 获取歌曲总数
-    const countRow = db.prepare('SELECT COUNT(*) as cnt FROM ncm_songs').get();
+    // Step 0: 获取歌曲总数（★ v3.3: 按 UID + source='liked' 过滤）
+    const countRow = uid
+      ? db.prepare("SELECT COUNT(*) as cnt FROM ncm_songs WHERE source = 'liked' AND uid = ?").get(uid)
+      : db.prepare("SELECT COUNT(*) as cnt FROM ncm_songs WHERE source = 'liked'").get();
     profile.total_songs = countRow?.cnt || 0;
 
     if (profile.total_songs === 0) {
-      logger.warn('distill: no songs in ncm_songs — returning empty profile');
+      logger.warn('distill: no liked songs in ncm_songs — returning empty profile');
       saveProfile(profile, db);
       return profile;
     }
 
     logger.info(`distill: processing ${profile.total_songs} songs...`);
 
-    // Step 1: 按艺人聚合
-    const artistRows = db.prepare(`
-      SELECT artist, COUNT(*) as cnt
-      FROM ncm_songs
-      WHERE artist IS NOT NULL AND artist != ''
-      GROUP BY artist
-      ORDER BY cnt DESC
-    `).all();
+    // Step 1: 按艺人聚合（★ v3.3: 按 UID + source='liked' 过滤）
+    const artistRows = uid
+      ? db.prepare(`
+        SELECT artist, COUNT(*) as cnt
+        FROM ncm_songs
+        WHERE source = 'liked' AND uid = ? AND artist IS NOT NULL AND artist != ''
+        GROUP BY artist
+        ORDER BY cnt DESC
+      `).all(uid)
+      : db.prepare(`
+        SELECT artist, COUNT(*) as cnt
+        FROM ncm_songs
+        WHERE source = 'liked' AND artist IS NOT NULL AND artist != ''
+        GROUP BY artist
+        ORDER BY cnt DESC
+      `).all();
 
     const artists = artistRows.map(r => r.artist);
     const artistCounts = {};
@@ -207,18 +225,29 @@ export async function distill(db) {
       genres: genreMap.get(r.artist)?.genres || ['其他'],
     }));
 
-    // Step 5: hourly_preference (从 plays 表按小时聚合)
+    // Step 5: hourly_preference（★ v3.3: 从 local_likes 的 liked_at 推导时段偏好）
     try {
-      const hourlyRows = db.prepare(`
-        SELECT
-          CAST(strftime('%H', started_at / 1000, 'unixepoch') AS INTEGER) as hour,
-          artist,
-          COUNT(*) as plays
-        FROM plays
-        WHERE artist IS NOT NULL AND artist != ''
-        GROUP BY hour, artist
-        ORDER BY hour, plays DESC
-      `).all();
+      const hourlyRows = uid
+        ? db.prepare(`
+          SELECT
+            CAST(strftime('%H', liked_at / 1000, 'unixepoch') AS INTEGER) as hour,
+            artist,
+            COUNT(*) as plays
+          FROM local_likes
+          WHERE uid = ? AND artist IS NOT NULL AND artist != ''
+          GROUP BY hour, artist
+          ORDER BY hour, plays DESC
+        `).all(uid)
+        : db.prepare(`
+          SELECT
+            CAST(strftime('%H', liked_at / 1000, 'unixepoch') AS INTEGER) as hour,
+            artist,
+            COUNT(*) as plays
+          FROM local_likes
+          WHERE artist IS NOT NULL AND artist != ''
+          GROUP BY hour, artist
+          ORDER BY hour, plays DESC
+        `).all();
 
       const hourlyMap = {};
       for (const r of hourlyRows) {
@@ -227,7 +256,7 @@ export async function distill(db) {
         hourlyMap[h].set(r.artist, (hourlyMap[h].get(r.artist) || 0) + r.plays);
       }
 
-      // 每个时段取 top 2 艺人，推导 mood
+      // 每个时段取 top 3 艺人，推导 mood
       profile.hourly_preference = {};
       for (const [hour, artistPlays] of Object.entries(hourlyMap)) {
         const topArtists = [...artistPlays.entries()]
@@ -252,44 +281,50 @@ export async function distill(db) {
 
         profile.hourly_preference[hour] = [...moods].slice(0, 5);
       }
+
+      logger.info(`distill: hourly_preference from local_likes — ${Object.keys(profile.hourly_preference).length} hours`);
     } catch (e) {
-      logger.warn('distill: hourly_preference skipped (no plays data)', { error: e.message });
+      logger.warn('distill: hourly_preference skipped (no local_likes data)', { error: e.message });
     }
 
     // Step 6: mood_clusters (基于 genre + hourly 聚类)
     profile.mood_clusters = buildMoodClusters(artistRows, genreMap, profile.hourly_preference);
 
-    // Step 7: skip_rate
+    // Step 7: skip_rate（★ v3.3: plays 表已废弃，skip_rate 置 0 并标注数据源变更）
+    // 注: v3.3 移除了播放历史记录（recordPlay），无法计算真实跳过率
+    // 保留字段以兼容 LLM context 格式，但值固定为 0
+    profile.skip_rate = 0;
+    logger.debug('distill: skip_rate = 0 (plays table deprecated in v3.3)');
+
+    // Step 8: novelty_preference（★ v3.3: 基于 local_likes 中不在 ncm_songs 的歌曲占比）
+    // 衡量用户在平台内喜欢了哪些网易云库之外的歌曲（探索倾向）
     try {
-      const skipRow = db.prepare(`
-        SELECT
-          COUNT(*) as total,
-          SUM(CASE WHEN skip_reason = 'manual' THEN 1 ELSE 0 END) as manual_skips
-        FROM plays
-      `).get();
+      const noveltyRow = uid
+        ? db.prepare(`
+          SELECT
+            (SELECT COUNT(*) FROM local_likes WHERE uid = ?) as likes_total,
+            (SELECT COUNT(*) FROM local_likes WHERE uid = ? AND song_id NOT IN (
+              SELECT song_id FROM ncm_songs WHERE source = 'liked' AND uid = ?
+            )) as novel
+        `).get(uid, uid, uid)
+        : db.prepare(`
+          SELECT
+            (SELECT COUNT(*) FROM local_likes) as likes_total,
+            (SELECT COUNT(*) FROM local_likes WHERE song_id NOT IN (
+              SELECT song_id FROM ncm_songs WHERE source = 'liked'
+            )) as novel
+        `).get();
 
-      if (skipRow && skipRow.total > 0) {
-        profile.skip_rate = Math.round((skipRow.manual_skips / skipRow.total) * 1000) / 1000;
-      }
-    } catch (e) {
-      logger.warn('distill: skip_rate skipped (no plays data)', { error: e.message });
-    }
-
-    // Step 8: novelty_preference (history 中不在 liked/playlist 中的歌曲占比)
-    try {
-      const historyRow = db.prepare(`
-        SELECT
-          (SELECT COUNT(*) FROM ncm_songs WHERE source = 'history') as history_total,
-          (SELECT COUNT(*) FROM ncm_songs WHERE source = 'history' AND song_id NOT IN (
-            SELECT song_id FROM ncm_songs WHERE source = 'liked' OR source LIKE 'playlist:%'
-          )) as novel
-      `).get();
-
-      if (historyRow && historyRow.history_total > 0) {
-        profile.novelty_preference = Math.round((historyRow.novel / historyRow.history_total) * 1000) / 1000;
+      if (noveltyRow && noveltyRow.likes_total > 0) {
+        profile.novelty_preference = Math.round((noveltyRow.novel / noveltyRow.likes_total) * 1000) / 1000;
+        logger.info(`distill: novelty_preference = ${profile.novelty_preference} (${noveltyRow.novel}/${noveltyRow.likes_total} local_likes not in ncm_songs)`);
+      } else {
+        // 无 local_likes 数据时，默认 0.5（中性）
+        profile.novelty_preference = 0.5;
       }
     } catch (e) {
       logger.warn('distill: novelty_preference skipped', { error: e.message });
+      profile.novelty_preference = 0.5;
     }
 
     // 持久化
@@ -415,11 +450,12 @@ export function getTasteProfile() {
 /**
  * 增量更新（当前为全量重算，P1 优化为增量）
  * @param {Object} db
+ * @param {string} [uid] - 当前登录用户 UID（v3.3 新增）
  * @returns {Promise<TasteProfile>}
  */
-export async function incrementalUpdate(db) {
+export async function incrementalUpdate(db, uid) {
   logger.info('incrementalUpdate: running full distill (incremental not yet implemented)');
-  return distill(db);
+  return distill(db, uid);
 }
 
 // ---------------------------------------------------------------------------
@@ -460,9 +496,8 @@ export function profileToContextText(profile) {
     `- 收藏歌曲：${(profile.total_songs || 0).toLocaleString()} 首`,
     genres ? `- 流派偏好：${genres}` : '- 流派偏好：暂无数据',
     topArtists ? `- Top 艺人：${topArtists}` : '- Top 艺人：暂无数据',
-    hourly ? `- 时段偏好：${hourly}` : '',
+    hourly ? `- 时段偏好（基于平台内喜爱）：${hourly}` : '',
     topMoods ? `- 情感聚类：${topMoods}` : '',
-    `- 跳过率：${((profile.skip_rate || 0) * 100).toFixed(0)}%`,
-    `- 新歌偏好：${((profile.novelty_preference || 0) * 100).toFixed(0)}%`,
+    `- 探索偏好：${((profile.novelty_preference || 0) * 100).toFixed(0)}%（平台内喜爱中非网易云库歌曲占比）`,
   ].filter(Boolean).join('\n');
 }

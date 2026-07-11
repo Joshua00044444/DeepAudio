@@ -10,6 +10,7 @@ import logger from './logger.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { profileToContextText } from '../layer1-external/distiller/engine.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -101,39 +102,6 @@ function loadUserFiles() {
 }
 
 // ---------------------------------------------------------------------------
-// Taste profile formatter (imported from distiller if available)
-// ---------------------------------------------------------------------------
-
-/** @type {Function|null} */
-let _realFormatter = null;
-
-function getTasteFormatter() {
-  if (_realFormatter) return _realFormatter;
-  try {
-    // 同步静态 import 会循环依赖，使用延迟缓存
-    _realFormatter = (profile) => {
-      const top = (profile.top_artists || []).slice(0, 10).map(a => `${a.name}(x${a.count})`).join(' | ');
-      const genres = Object.entries(profile.genre_distribution || {}).sort(([,a],[,b]) => b - a).slice(0, 8)
-        .map(([g, p]) => `${g} ${(p * 100).toFixed(0)}%`).join(' | ');
-      const hourly = Object.entries(profile.hourly_preference || {}).slice(0, 5)
-        .map(([h, moods]) => `${h}:00 ${moods.slice(0, 3).join('/')}`).join(' | ');
-      return [
-        `=== 用户音乐画像（基于网易云蒸馏数据） ===`,
-        `- 收藏歌曲：${(profile.total_songs || 0).toLocaleString()} 首`,
-        genres ? `- 流派偏好：${genres}` : '- 流派偏好：暂无数据',
-        top ? `- Top 艺人：${top}` : '- Top 艺人：暂无数据',
-        hourly ? `- 时段偏好：${hourly}` : '',
-        `- 跳过率：${((profile.skip_rate || 0) * 100).toFixed(0)}%`,
-        `- 新歌偏好：${((profile.novelty_preference || 0) * 100).toFixed(0)}%`,
-      ].filter(Boolean).join('\n');
-    };
-    return _realFormatter;
-  } catch {
-    return (p) => `总歌曲: ${p?.total_songs || 0}`;
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Assembly
 // ---------------------------------------------------------------------------
 
@@ -141,8 +109,8 @@ function buildSystemSlot({ tasteProfile } = {}) {
   const persona = loadPersona();
   let tasteSummary = '';
   if (tasteProfile && tasteProfile.total_songs > 0) {
-    const fmt = getTasteFormatter();
-    tasteSummary = '\n\n' + fmt(tasteProfile);
+    // ★ v3.3 修复: 直接使用 engine.js 的 profileToContextText，不再使用过时的本地副本
+    tasteSummary = '\n\n' + profileToContextText(tasteProfile);
   }
   return persona + tasteSummary;
 }
@@ -172,25 +140,26 @@ function buildUserSlot(slots) {
   // 状态
   if (slots.state) {
     const lines = [];
-    // ★ v3.1: 注入最近播放的具体歌曲名（帮助 LLM 生成个性化推荐理由）
+    // ★ v3.3: 注入用户最近喜爱的歌曲（来自 local_likes，帮助 LLM 个性化推荐）
     if (slots.state.recent_plays?.length > 0) {
       const recentTrackNames = slots.state.recent_plays
         .slice(-15)
-        .map((p, i) => `${i + 1}. ${p.artist} - ${p.title}${p.skip_reason ? ' [用户跳过]' : ''}`)
+        .map((p, i) => `${i + 1}. ${p.artist} - ${p.title}`)
         .join('\n');
-      lines.push(`## 用户最近播放记录（越靠后越新）\n${recentTrackNames}`);
+      lines.push(`## 用户最近喜爱的歌曲\n${recentTrackNames}`);
     }
     if (slots.state.recent_messages?.length > 0) {
       lines.push(`对话历史: ${slots.state.recent_messages.length} 条`);
     }
-    // ★ v3.1: 会话上下文
+    // ★ v3.3: 会话上下文（从 local_likes 推导，不依赖废弃的 plays 表）
     if (slots.state.session_context) {
       const ctx = slots.state.session_context;
-      lines.push(`## 会话上下文
-- 用户连续跳过次数：${ctx.consecutive_skips || 0}
-- 用户最近点赞：${ctx.last_liked || '无'}
-- 当前时间：${new Date(slots.env?.now || Date.now()).toLocaleTimeString('zh-CN')}
-${slots.env?.weather ? `- 天气：${slots.env.weather.city} ${slots.env.weather.weather} ${slots.env.weather.temperature}°C` : ''}`);
+      const ctxLines = [
+        `- 当前时间：${new Date(slots.env?.now || Date.now()).toLocaleTimeString('zh-CN')}`,
+      ];
+      if (ctx.last_liked) ctxLines.push(`- 用户最近点赞：${ctx.last_liked}`);
+      if (slots.env?.weather) ctxLines.push(`- 天气：${slots.env.weather.city} ${slots.env.weather.weather} ${slots.env.weather.temperature}°C`);
+      lines.push(`## 会话上下文\n${ctxLines.join('\n')}`);
     }
     if (lines.length > 0) parts.push(lines.join('\n'));
   }

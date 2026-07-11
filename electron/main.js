@@ -822,38 +822,42 @@ async function handleAPI(req, res, body) {
 
         const result = await handleNaturalLanguage(body.text, {
           onSay: (say) => {
-            // SSE 推送 DJ 播报
             broadcastSSE('nl-say', { say, timestamp: Date.now() });
           },
-          onTracks: (tracks, decision) => {
-            // SSE 推送推荐理由 + 歌曲
+          onTracks: (tracks, decision, mode) => {
+            // ★ 实时推送 LLM 推荐（DJ 播报已在 nl-say 推送，此处推送理由+赏析卡片）
             broadcastSSE('nl-decision', {
               reason: decision?.reason || '',
               tracks: tracks.map(t => ({
-                song_id: t.song_id, title: t.title, artist: t.artist, match_method: t.match_method,
+                song_id: t.song_id || '', title: t.title || '', artist: t.artist || '',
+                reason: t.reason || '',
+                intro: t.intro || '',
               })),
-              mode: result.mode,
+              mode: mode || 'llm',
             });
           },
         });
 
+        const playCount = result.decision?.play?.length || 0;
         return json(res, {
           success: result.success,
           decision: {
             say: result.decision?.say || '',
             reason: result.decision?.reason || '',
-            play: result.tracks.map(t => ({
-              song_id: t.song_id, title: t.title, artist: t.artist, match_method: t.match_method,
+            play: (result.decision?.play || []).map(s => ({
+              song_id: s.song_id || '', title: s.title || '', artist: s.artist || '',
+              reason: s.reason || '',
+              intro: s.intro || '',
             })),
           },
           mode: result.mode,
           latency_ms: result.latency_ms,
-          tracks_count: result.tracks.length,
+          tracks_count: playCount,
           error: result.error,
         });
       } catch (e) {
-        logger.error('API: NL failed', { error: e.message });
-        return json(res, { success: false, error: e.message }, 500);
+        logger.error('API: NL failed', { error: e.message, stack: e.stack });
+        return json(res, { success: false, error: e.message, stack: e.stack }, 500);
       }
     }
 
@@ -884,12 +888,12 @@ async function handleAPI(req, res, body) {
         case 'skip': await player.skip('manual'); break;
         case 'pause': player.pause(); break;
         case 'resume': await player.resume(); break;
-        case 'like': await player.feedback(1); break;
-        case 'dislike': await player.feedback(-1); break;
+        case 'like':   // ★ v3.3: 'like' 统一走 toggle_like 逻辑
         case 'toggle_like': {
           const result = player.toggleLike();
           return json(res, { ...player.getStatus(), ...result });
         }
+        case 'dislike': await player.feedback(-1); break;
         case 'play': {
           if (payload) {
             const { getBestUrl } = await import('../layer1-external/music/netease.js');
@@ -998,7 +1002,13 @@ const server = http.createServer((req, res) => {
     req.on('data', c => body += c);
     req.on('end', () => {
       try { body = body ? JSON.parse(body) : {}; } catch { body = {}; }
-      handleAPI(req, res, body);
+      handleAPI(req, res, body).catch(err => {
+        logger.error('HTTP: unhandled API error', { error: err.message, stack: err.stack });
+        if (!res.headersSent) {
+          res.writeHead(500, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({ success: false, error: err.message }));
+        }
+      });
     });
     return;
   }
@@ -1075,7 +1085,7 @@ async function boot() {
         const { getCachedSongCounts } = await import('../layer1-external/ncm/sync-manager.js');
         const counts = getCachedSongCounts();
         if (counts.total > 0) {
-          logger.info(`Desktop: 本地缓存可用 — ${counts.total.toLocaleString()} 首歌曲 (喜欢 ${counts.liked.toLocaleString()} / 歌单 ${counts.playlists.toLocaleString()} / 历史 ${counts.history.toLocaleString()})`);
+          logger.info(`Desktop: 本地缓存可用 — ${counts.total.toLocaleString()} 首歌曲`);
         } else {
           const { loadCookie } = await import('../layer1-external/ncm/cookie-store.js');
           const cookie = await loadCookie();
