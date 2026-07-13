@@ -192,7 +192,7 @@ deepaudio/
 
 ## 版本
 
-当前版本：**v3.5**（2026-07-12）
+当前版本：**v3.5.1**（2026-07-13）
 
 详见 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) 完整版本演进史。
 
