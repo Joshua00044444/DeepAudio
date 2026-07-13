@@ -10,6 +10,7 @@ const $$ = (s) => document.querySelectorAll(s);
 // ---------------------------------------------------------------------------
 let isLoggedIn = false;
 let currentStatus = { state: 'idle', current: null, queue_length: 0, position_ms: 0 };
+let _recommendationTracks = [];  // ★ v3.5: 缓存 LLM 推荐歌曲，供播放按钮使用
 
 // ---------------------------------------------------------------------------
 // ★ v3.1: HTML5 Audio + Web Audio API
@@ -152,6 +153,7 @@ sse.addEventListener('nl-say', (e) => {
 
 sse.addEventListener('nl-decision', (e) => {
   const { reason, tracks, mode } = JSON.parse(e.data);
+  _recommendationTracks = tracks || [];  // ★ 缓存供播放按钮使用
   if (reason) showReasonCard(reason, mode);
   if (tracks && tracks.length > 0) showAppreciationCards(tracks);
 });
@@ -231,6 +233,7 @@ function showReasonCard(reason, mode) {
 }
 
 // ★ v3.4: 歌曲推荐卡片（三部分：歌名 + 推荐理由 + 赏析）
+// ★ v3.5: 新增播放按钮 — 点击 ▶ 搜索并播放该推荐歌曲
 function showAppreciationCards(tracks) {
   const c = $('#chat-messages');
   if (!c) return;
@@ -242,10 +245,11 @@ function showAppreciationCards(tracks) {
     const artist = t.artist || '未知艺人';
     const reason = t.reason?.trim();
     const intro = t.intro?.trim();
-    html += `<div class="appreciation-card">
+    html += `<div class="appreciation-card" data-index="${i}">
       <div class="appreciation-header">
         <span class="appreciation-num">#${i + 1}</span>
         <span class="appreciation-title">🎵 ${esc(artist)} — ${esc(title)}</span>
+        <button class="appreciation-play-btn" data-index="${i}" title="播放此推荐">▶</button>
       </div>
       ${reason ? `<div class="appreciation-reason">💡 ${esc(reason)}</div>` : ''}
       ${intro ? `<div class="appreciation-text">${esc(intro)}</div>` : ''}
@@ -255,12 +259,58 @@ function showAppreciationCards(tracks) {
   el.innerHTML = html;
   c.appendChild(el);
   c.scrollTop = c.scrollHeight;
+
+  // ★ 绑定播放按钮事件
+  el.querySelectorAll('.appreciation-play-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const idx = parseInt(btn.dataset.index);
+      playRecommendation(idx);
+    });
+  });
 }
 
 function esc(s) {
   const d = document.createElement('div');
   d.textContent = s || '';
   return d.innerHTML;
+}
+
+// ★ v3.5: 推荐卡片播放 — 搜索 "艺人 歌名" → 播放第一条结果
+async function playRecommendation(index) {
+  const track = _recommendationTracks[index];
+  if (!track) return;
+
+  const btn = document.querySelector(`.appreciation-play-btn[data-index="${index}"]`);
+  if (!btn || btn.disabled) return;
+
+  // 加载态
+  btn.textContent = '⏳';
+  btn.disabled = true;
+
+  const query = [track.artist, track.title].filter(Boolean).join(' ');
+  try {
+    const results = await api(`/api/search?q=${encodeURIComponent(query)}&limit=3`);
+    if (results.length > 0) {
+      btn.textContent = '✓';
+      btn.classList.add('played');
+      addChat('song', `▶ ${results[0].artist} - ${results[0].title}`);
+      await api('/api/player', { action: 'play', payload: results[0] });
+    } else {
+      btn.textContent = '✗';
+      addChat('info', `⚠ 未找到：${track.artist} - ${track.title}`);
+    }
+  } catch {
+    btn.textContent = '✗';
+    addChat('info', `⚠ 搜索失败：${track.artist} - ${track.title}`);
+  }
+
+  // 1.5s 后恢复按钮
+  setTimeout(() => {
+    btn.textContent = '▶';
+    btn.disabled = false;
+    btn.classList.remove('played');
+  }, 1500);
 }
 
 // ---------------------------------------------------------------------------

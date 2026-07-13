@@ -359,7 +359,21 @@ body {
   font-size: 13px; font-weight: 600;
   color: var(--text-primary);
   line-height: 1.4;
+  flex: 1;
 }
+/* ★ v3.5: 推荐卡片播放按钮 */
+.appreciation-play-btn {
+  margin-left: auto; flex-shrink: 0;
+  width: 30px; height: 30px;
+  border: 1px solid var(--border); border-radius: 50%;
+  background: var(--bg-elevated); color: var(--text-muted);
+  cursor: pointer; font-size: 13px;
+  display: flex; align-items: center; justify-content: center;
+  transition: var(--transition);
+}
+.appreciation-play-btn:hover { color: var(--accent); border-color: var(--accent); }
+.appreciation-play-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.appreciation-play-btn.played { color: var(--accent); border-color: var(--accent); }
 .appreciation-reason {
   font-size: 12px; color: var(--accent);
   line-height: 1.6; padding: 6px 0;
