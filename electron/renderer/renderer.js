@@ -363,7 +363,7 @@ async function playRecommendation(index, tracks, btnEl) {
     if (res.ok) {
       btn.textContent = '✓';
       btn.classList.add('played');
-      addChat('song', `▶ ${res.song.artist || ''} - ${res.song.title || ''}`);
+      // 播放记录统一由 SSE play-command 在真正开始播放时写入，避免重复消息
     } else {
       btn.textContent = '✗';
       addChat('info', `⚠ 未找到：${track.artist} - ${track.title}`);
@@ -392,7 +392,7 @@ async function playAllRecommendations(tracks, btn) {
       payload: { tracks: tracks.map(t => ({ song_id: t.song_id || '', title: t.title || '', artist: t.artist || '' })) },
     });
     if (r.resolved > 0) {
-      addChat('song', `▶ 播放全部推荐（成功解析 ${r.resolved}/${tracks.length} 首，已加入队列）`);
+      addChat('info', `📋 已加入播放队列：解析成功 ${r.resolved}/${tracks.length} 首`);
     } else {
       addChat('info', '⚠ 推荐歌曲暂时无法解析播放地址');
     }
@@ -464,7 +464,6 @@ async function loadSongs(source = '', append = false) {
 }
 
 async function playFromCache(song) {
-  addChat('info', `🎵 ${song.artist} - ${song.title}`);
   await api('/api/player', { action: 'play', payload: { song_id: song.song_id, title: song.title, artist: song.artist, album: song.album } });
 }
 
@@ -622,7 +621,7 @@ async function doLogout() {
 
 // 清除本地缓存
 async function doClearCache() {
-  if (!confirm('⚠ 确定清除本地全部缓存数据吗？\n\n此操作将删除：\n· 所有歌曲缓存\n· 平台内喜爱记录\n· 蒸馏画像\n\n下次登录需要重新全量同步。')) return;
+  if (!confirm('⚠ 确定清除本地全部缓存数据吗？\n\n此操作将删除：\n· 所有歌曲缓存\n· 平台内喜爱记录\n· 电台会话与每日推荐缓存\n\n下次登录需要重新全量同步。')) return;
   try {
     await api('/api/clear-cache', {});
     setLoggedOut('cache_cleared');
@@ -779,7 +778,6 @@ function renderResults(songs) {
 
 async function playSearchResult(i) {
   const s = _searchResults[i]; if (!s) return;
-  addChat('song', `▶ ${s.artist} - ${s.title}`);
   await api('/api/player', { action: 'play', payload: { song_id: s.song_id, title: s.title, artist: s.artist, album: s.album } });
   closeSearchResults();
 }
@@ -1121,7 +1119,6 @@ async function handleSend() {
     try {
       const results = await api(`/api/search?q=${encodeURIComponent(q)}`);
       if (results.length > 0) {
-        addChat('song', `▶ ${results[0].artist} - ${results[0].title}`);
         await api('/api/player', { action: 'play', payload: results[0] });
       } else { addChat('info', '未找到匹配歌曲'); }
     } catch { addChat('info', '搜索失败'); }
