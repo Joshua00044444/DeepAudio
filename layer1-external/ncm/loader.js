@@ -44,6 +44,7 @@ export const {
 
   // 歌曲
   song_url_v1,
+  song_url,
   song_detail,
   lyric,
   simi_song,

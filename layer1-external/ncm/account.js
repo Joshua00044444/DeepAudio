@@ -210,7 +210,7 @@ export async function loginByQR() {
           // code 803 = 登录成功
           if (code === 803) {
             clearInterval(timer);
-            const fullCookie = typeof cookie === 'string' ? cookie : '';
+            let fullCookie = typeof cookie === 'string' ? cookie : '';
             
             if (!fullCookie) {
               // 部分情况 cookie 在 credential 字段

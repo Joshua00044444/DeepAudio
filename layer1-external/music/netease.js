@@ -12,6 +12,7 @@ import { getCookie } from '../ncm/account.js';
 import {
   cloudsearch,
   song_url_v1,
+  song_url,
   song_detail,
   lyric,
   simi_song,

@@ -63,8 +63,8 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 |---|------|------|----------|------|
 | ✅ P0-1 | **流派 API 兜底永远失效（TDZ）**：`lookupViaAPI` 第 105 行调用 `getCookie()`，但该函数第 113 行才在同一个 try 块内动态 import → ReferenceError 被 catch 吞掉，所有未命中静态表/缓存的艺人都落到 `['其他']` | `layer1-external/distiller/genre-map.js:105-113` | 把 `getCookie` 的 import 提到函数开头（或提到模块顶部） | 用一个不在 genre-mapping.json 里的艺人跑 `test-distill.mjs`，日志不再出现 "API lookup failed: Cannot access 'getCookie'" |
 | ✅ P0-2 | **`artist_detail` 未导出**：即使修好 P0-1，第 131 行调用也必抛 TypeError（loader.js 只按分组导出了部分 API） | `genre-map.js:131`、`ncm/loader.js` | 在 loader.js 补导出 `artist_detail` | 同上，genre_cache 表能写入 confidence=0.7 的记录 |
-| P0-3 | **音质降级链断链**：`song_url_v1` 抛错时的降级分支引用了未导入的 `song_url` → ReferenceError，该档位直接记失败，降级链名存实亡 | `layer1-external/music/netease.js:136` | 在顶部 import 中补 `song_url`（loader 已有该 API） | 构造 v1 失败场景（断网/无效 cookie）确认走 `song_url` 分支 |
-| P0-4 | **const 重赋值**：`const fullCookie` 在 cookie 为空时被重新赋值，credential 兜底路径必抛 "Assignment to constant variable" | `layer1-external/ncm/account.js:213-218` | `const` → `let` | 代码审查 + 构造空 cookie 场景 |
+| ✅ P0-3 | **音质降级链断链**：`song_url_v1` 抛错时的降级分支引用了未导入的 `song_url` → ReferenceError，该档位直接记失败，降级链名存实亡 | `layer1-external/music/netease.js:136` | 在顶部 import 中补 `song_url`（loader 已有该 API） | 构造 v1 失败场景（断网/无效 cookie）确认走 `song_url` 分支 |
+| ✅ P0-4 | **const 重赋值**：`const fullCookie` 在 cookie 为空时被重新赋值，credential 兜底路径必抛 "Assignment to constant variable" | `layer1-external/ncm/account.js:213-218` | `const` → `let` | 代码审查 + 构造空 cookie 场景 |
 | P0-5 | **taste_profile 多用户互相覆盖**：`saveProfile` 固定写 `id=1` 单行 + 单一 `taste-profile.json` 文件，与 v3.2 UID 隔离设计矛盾（多账号切换后画像是上一个人的） | `layer1-external/distiller/engine.js:414` | taste_profile 表加 uid 列（或 PK 改 id+uid），读写按 uid；`getTasteProfile(uid)` 带 uid 读取，fallback 到文件 | 登录账号 A 同步→登出→登录 B 同步→A 画像不被覆盖 |
 | P0-6 | **默认模型名疑似无效**：`deepseek-v4-pro` 非 DeepSeek 官方公开命名（官方为 deepseek-chat/reasoner），若 secrets.json 未覆盖 MODEL 会 400，导致一直走静态 fallback | `layer1-external/brain/client.js:20` | 启动时探测：首次 400/模型不存在则 warn 并提示配置；默认值改为官方命名 | 未配置 MODEL 时 LLM 模式可用（`/api/nl` 返回 mode='llm'） |
 | P0-7 | **TTS 音色参数未生效**：`synthesize(text, voice)` 的 voice 声明了但没传给 `synthesizeEdge` | `layer1-external/voice/tts.js:158-160` | 透传 voice 参数 | 指定不同 voice 合成，文件字节数有差异 |
@@ -143,5 +143,6 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | Loop | 版本 | 主题 | 完成项 | 验证 |
 |------|------|------|--------|------|
 | #1 | v3.6.0 | 流派补齐链路修复 | P0-1、P0-2、P0-9（genre-map 单测） | `npx vitest run` 6 passed；`test-distill.mjs` 通过 |
+| #2 | v3.6.1 | 音质降级链与二维码登录修复 | P0-3、P0-4、P0-9（netease 单测 + vitest 串行配置） | `npx vitest run` 8 passed |
 
-**下一迭代建议**：Loop #2 — v3.6.1 P0-3 音质降级链补 `song_url` import。
+**下一迭代建议**：Loop #3 — v3.6.2 P0-5 `taste_profile` 按 UID 隔离（涉及表结构与读写路径，需独立验证）。
