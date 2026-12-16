@@ -21,6 +21,7 @@ let _autoContinueLoading = false;
 let _ttsEnabled = localStorage.getItem('da_tts_enabled') !== '0';
 let _ttsAudio = null;
 let _ttsResumeMusic = false;
+let _ttsPrevVolume = null;
 let _ttsFallbackUtter = null;
 let _voiceState = 'idle'; // idle | recording | recognizing
 let _mediaStream = null;
@@ -808,6 +809,28 @@ $('#import-file').addEventListener('change', async (e) => {
   }
 });
 
+// ★ v3.10.2: 页面刷新/重新打开后从服务端队列恢复当前歌曲直链
+// 后端状态若仍为 playing，但新页面 audioPlayer 没有 src，将按钮同步为“可播放”的 paused 状态
+async function restorePlayerFromQueue() {
+  try {
+    const q = await api('/api/player/queue');
+    if (!q.current || !q.current.url) return;
+    _audioTrackId = q.current.song_id;
+    currentStatus = {
+      ...currentStatus,
+      state: 'paused',
+      current: { ...q.current },
+      queue_length: (q.queue || []).length,
+      position_ms: 0,
+    };
+    audioPlayer.src = proxyUrl(q.current.url);
+    updateNowPlaying(currentStatus);
+    if (q.state === 'playing') {
+      await api('/api/player', { action: 'pause' });
+    }
+  } catch { /* ignore */ }
+}
+
 // ★ v3.9.0: 播放队列面板
 async function refreshQueuePanel() {
   const listEl = $('#queue-panel-list');
@@ -1044,10 +1067,23 @@ function setTtsButtonState() {
   btn.classList.toggle('off', !_ttsEnabled);
 }
 
+// ★ v3.10.1: TTS 播报时压低背景音乐音量（ducking），不再暂停音乐——
+// 避免播报结束后异步 resume 被浏览器自动播放策略拒绝，导致音频停在暂停状态。
+function duckMusicForTts() {
+  if (!audioPlayer.paused && _ttsPrevVolume === null) {
+    _ttsPrevVolume = audioPlayer.volume;
+    _ttsResumeMusic = true;
+    audioPlayer.volume = Math.min(audioPlayer.volume, 0.15);
+  }
+}
+
 function finishTts() {
   if (_ttsResumeMusic) {
     _ttsResumeMusic = false;
-    audioPlayer.play().catch(() => {});
+    if (_ttsPrevVolume !== null) {
+      audioPlayer.volume = _ttsPrevVolume;
+      _ttsPrevVolume = null;
+    }
   }
 }
 
@@ -1071,10 +1107,7 @@ function speakWithBrowser(text) {
   }
   try {
     window.speechSynthesis.cancel();
-    if (!audioPlayer.paused) {
-      _ttsResumeMusic = true;
-      audioPlayer.pause();
-    }
+    duckMusicForTts();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'zh-CN';
     utter.rate = 1.05;
@@ -1108,11 +1141,8 @@ async function speakReply(text) {
     const audio = new Audio(url);
     _ttsAudio = audio;
 
-    // 播报时暂停背景音乐，播报结束后恢复
-    if (!audioPlayer.paused) {
-      _ttsResumeMusic = true;
-      audioPlayer.pause();
-    }
+    // 播报时压低背景音乐音量，播报结束恢复音量（不暂停音频流）
+    duckMusicForTts();
 
     const cleanup = () => {
       URL.revokeObjectURL(url);
@@ -1563,6 +1593,7 @@ $('#user-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') han
       const cached = info.cachedCount ? `，本地缓存 ${info.cachedCount.toLocaleString()} 首` : '';
       addChat('dj', `欢迎回来，${info.nickname || '用户'}${cached}！`);
       // 启动自动增量同步由后端 boot() 单飞任务触发，结果通过 SSE sync-start/sync-done 推送
+      await restorePlayerFromQueue();
     } else {
       $('#app').classList.add('hidden');
       $('#login-overlay').classList.remove('hidden');

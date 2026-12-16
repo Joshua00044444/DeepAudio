@@ -159,5 +159,6 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | #7 | v3.8.5 | Cookie 离线策略 + 今日推荐面板 | P0-8 verifyCookie 72h/online；歌曲库今日推荐标签 | `/api/user/info online=true`；`/api/daily` 面板数据可用 |
 | #8 | v3.9.0 | GUI 增强 | 音量滑块、进度条 seek、播放队列面板、Aurora 登录背景 | 语法检查 + 测试通过 |
 | #9 | v3.10.0 | 种子电台/灰歌兜底/备份 | `/api/similar` 相似歌曲、play 替代版本兜底、`/api/backup/export·import` + 顶栏按钮 | 冒烟测试 `/api/similar` 3 首、`/api/backup/export` 全表统计通过；vitest 15 passed |
+| #10 | v3.10.1–v3.10.2 | 自动化浏览器回归测试 | 3 轮网页点击回归；修复 TTS 播报后音乐暂停（改 ducking）、刷新页面音频源丢失（restorePlayerFromQueue） | 修复后 Round 3 全回归通过；控制台 0 error/warn；截图证据见测试报告 |
 
-**下一迭代建议**：Loop #10 — v3.11.0 推荐深化（相似艺人/场景模板/探索度、流式输出先展示 DJ 播报）或继续按需增强电台体验。
+**下一迭代建议**：Loop #11 — v3.11.0 推荐深化（相似艺人/场景模板/探索度、流式输出先展示 DJ 播报）或继续按需增强电台体验。
