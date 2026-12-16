@@ -28,6 +28,7 @@ const DecisionSchema = z.object({
   // ★ v3.7.0: 数量由 count 参数控制（3/6/9...），不再硬编码 min(3)
   play: z.array(SongSchema).default([]),
   reason: z.string().default(''),
+  style: z.string().optional().default(''),
   segue: z.enum(['cut', 'fade', 'cross']).optional().default('cross'),
 }).passthrough();
 
@@ -68,12 +69,14 @@ export function parseDecision(raw, traceId, count = 3) {
   let play = [];
   let say = '';
   let reason = '';
+  let style = '';
   let segue = 'cross';
 
   if (result.success) {
     play = result.data.play;
     say = result.data.say;
     reason = result.data.reason;
+    style = result.data.style || '';
     segue = result.data.segue || 'cross';
     logger.debug('parseDecision: Zod valid', { sayLen: say.length, playCount: play.length });
   } else {
@@ -90,6 +93,7 @@ export function parseDecision(raw, traceId, count = 3) {
     }
     say = String(json.say || '');
     reason = String(json.reason || '');
+    style = String(json.style || '');
     segue = json.segue || 'cross';
   }
 
@@ -104,6 +108,7 @@ export function parseDecision(raw, traceId, count = 3) {
     say: say || '为你挑选了几首歌，希望你喜欢～',
     play,
     reason: reason || '基于你的音乐画像推荐',
+    style,
     segue,
     trace_id: traceId,
   };
@@ -172,6 +177,7 @@ function fallbackEmpty(reason, traceId, count = 3) {
     say: '信号有点不稳定，给你来点你常听的～',
     play: ensureMinSongs([], Math.min(3, count)),
     reason,
+    style: '',
     segue: 'cross',
     trace_id: traceId,
   };

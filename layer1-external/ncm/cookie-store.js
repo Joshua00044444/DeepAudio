@@ -27,6 +27,13 @@ export async function loadCookie() {
   }
 }
 
+async function persistDB() {
+  try {
+    const { saveToDisk } = await import('../../layer2-local-brain/state.js');
+    saveToDisk();
+  } catch { /* ignore */ }
+}
+
 /**
  * 保存网易云 cookie（同时存储 cookie 字符串和上次验证时间）
  * @param {string} cookie - 完整 cookie 字符串
@@ -47,9 +54,10 @@ export async function saveCookie(cookie, userInfo) {
 
     // ★ 同步缓存用户信息
     if (userInfo && (userInfo.nickname || userInfo.userId)) {
-      saveUserInfo(userInfo);
+      await saveUserInfo(userInfo);
     }
 
+    await persistDB();
     logger.info('saveCookie: cookie persisted');
   } catch (e) {
     logger.error('saveCookie: failed', { error: e.message });
@@ -72,6 +80,7 @@ export async function saveUserInfo(userInfo) {
     db.prepare(
       `INSERT OR REPLACE INTO prefs (key, value, updated_at) VALUES (?, ?, ?)`
     ).run('ncm.user', value, Date.now());
+    await persistDB();
     logger.info('saveUserInfo: cached', { nickname: userInfo.nickname });
   } catch (e) {
     logger.error('saveUserInfo: failed', { error: e.message });
@@ -134,6 +143,7 @@ export async function clearCookie() {
     const { getDB } = await import('../../layer2-local-brain/state.js');
     const db = getDB();
     db.prepare('DELETE FROM prefs WHERE key = ?').run('ncm.cookie');
+    await persistDB();
     logger.info('clearCookie: cookie removed');
   } catch (e) {
     logger.error('clearCookie: failed', { error: e.message });
@@ -148,6 +158,7 @@ export async function clearUserInfo() {
     const { getDB } = await import('../../layer2-local-brain/state.js');
     const db = getDB();
     db.prepare("DELETE FROM prefs WHERE key = 'ncm.user'").run();
+    await persistDB();
     logger.info('clearUserInfo: user info removed');
   } catch (e) {
     logger.error('clearUserInfo: failed', { error: e.message });

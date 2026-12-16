@@ -75,6 +75,7 @@ async function writeSongsToDB(songs, source, opts = {}) {
     }
 
     logger.debug(`writeSongsToDB: ${count} songs → source="${source}" uid=${uid || '(null)'}`);
+    if (count > 0) stateModule.saveToDisk();
     return count;
   } catch (e) {
     logger.error('writeSongsToDB: failed', { error: e.message, source });
@@ -168,6 +169,7 @@ export async function fetchLikedSongs(opts = {}) {
       deleteStmt.run(id, effectiveUid);
       removedCount++;
     }
+    if (removedCount > 0) stateModule.saveToDisk();
     logger.info(`fetchLikedSongs: removed ${removedCount} stale songs`);
   }
 
@@ -351,13 +353,14 @@ export async function fetchHistory(days = 365, opts = {}) {
 // ---------------------------------------------------------------------------
 
 /**
- * ★ v3.3: 同步网易云数据 — 仅拉取「我喜欢的音乐」（增量差异同步）
- * 完成后触发蒸馏引擎。
+ * ★ v3.8.0: 同步网易云数据 — 仅拉取「我喜欢的音乐」（增量差异同步）+ 刷新每日推荐。
+ * 不再触发品味蒸馏（推荐链路已改为电台式直出歌单）。
  *
- * @returns {Promise<{ liked: number, added: number, removed: number }>}
+ * @param {{ uid?: string }} [opts]
+ * @returns {Promise<{ liked: number, added: number, removed: number, dailySongs: number, dailyPlaylists: number }>}
  */
 export async function syncAll(opts = {}) {
-  logger.info('syncAll: ============ starting sync (liked only) ============');
+  logger.info('syncAll: ============ starting incremental sync ============');
 
   // 确保 cookie 有效
   const cookie = await getCookie();
@@ -369,20 +372,18 @@ export async function syncAll(opts = {}) {
     liked: 0,
     added: 0,
     removed: 0,
+    dailySongs: 0,
+    dailyPlaylists: 0,
   };
 
-  // 1) 增量同步「我喜欢的音乐」
-  try {
-    const likedResult = await fetchLikedSongs({ uid });
-    result.liked = likedResult.total;
-    result.added = likedResult.added;
-    result.removed = likedResult.removed;
-    logger.info(`syncAll: ✓ liked: total=${result.liked} added=${result.added} removed=${result.removed}`);
-  } catch (e) {
-    logger.error('syncAll: ✗ liked failed', { error: e.message });
-  }
+  // 1) 增量同步「我喜欢的音乐」（失败直接抛出，由 sync-service 标记 error 并保留旧缓存）
+  const likedResult = await fetchLikedSongs({ uid });
+  result.liked = likedResult.total;
+  result.added = likedResult.added;
+  result.removed = likedResult.removed;
+  logger.info(`syncAll: ✓ liked: total=${result.liked} added=${result.added} removed=${result.removed}`);
 
-  // 1.5) ★ v3.7.0: 刷新网易云每日推荐（歌曲 + 歌单），失败不影响同步
+  // 2) ★ v3.7.0: 刷新网易云每日推荐（歌曲 + 歌单），失败不影响同步
   try {
     const { refreshDailyRecommendations } = await import('./daily-recommend.js');
     const dailyResult = await refreshDailyRecommendations(uid);
@@ -392,28 +393,8 @@ export async function syncAll(opts = {}) {
     logger.warn('syncAll: daily recommend skipped', { error: e.message });
   }
 
-  // 2) 验证 ncm_songs 表有数据后再蒸馏
-  const { getDB } = await import('../../layer2-local-brain/state.js');
-  const db = getDB();
-  const songCount = db.prepare("SELECT COUNT(*) as cnt FROM ncm_songs WHERE source = 'liked' AND uid = ?").get(uid);
-  if (!songCount || songCount.cnt === 0) {
-    logger.warn('syncAll: no liked songs in ncm_songs — skipping distillation');
-    logger.info('syncAll: ============ sync complete (no data) ============');
-    return result;
-  }
-
-  // 3) 触发蒸馏（★ v3.3: 传入 UID）
-  try {
-    const { distill } = await import('../distiller/engine.js');
-    await distill(db, uid);
-    logger.info('syncAll: ✓ distillation complete');
-  } catch (e) {
-    logger.error('syncAll: ✗ distillation failed', { error: e.message });
-  }
-
   logger.info('syncAll: ============ sync complete ============');
-  logger.info(`syncAll: liked=${result.liked} added=${result.added} removed=${result.removed}`);
-
+  logger.info(`syncAll: liked=${result.liked} added=${result.added} removed=${result.removed} daily=${result.dailySongs}`);
   return result;
 }
 

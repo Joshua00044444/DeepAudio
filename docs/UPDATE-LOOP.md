@@ -93,6 +93,8 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | ✅ R-1 | 每日网易云推荐接入 | `daily_songs`/`daily_playlists` 缓存 + 注入 Context（真实 song_id 候选）+ 卡片来源标签 + `/api/daily` | 同步后缓存每日推荐并在 NL 上下文中出现 |
 | ✅ R-2 | 可变推荐数量 | `/api/nl` `count` 1~10；GUI 3/6/9 选择器；parser/prompt/token 适配 | count=6 返回 6 首 |
 | ✅ R-3 | 推荐播放增强 | 单曲 song_id 直连优先；「播放全部」`play_list` 批量入队 | 卡片 ▶ 与播放全部可用 |
+| ✅ R-4 | 去蒸馏改电台式推荐（v3.8.0） | `radio-session.js` + `radio_sessions` 表；Context 注入电台状态/收藏候选抽样/每日推荐/反馈排除；persona 改写电台 DJ 规则；`/api/taste` 降级为 SQL 统计 | NL 无蒸馏可用，推荐带真实 song_id 与来源标签，radio_sessions 更新 |
+| ✅ R-5 | 同步机制重构（v3.8.0） | 启动 restoreSession + 自动增量同步；单飞 `sync-service` + SSE sync 事件；`ncm_sync_state` 按 uid；清理历史非 liked 来源；原子落盘 + 退出/周期 flush；前端去重 | 重启无需登录自动同步，重复触发只执行一次，同步不再蒸馏 |
 
 ### P3 — 后续规划（v3.8+）
 
@@ -100,10 +102,10 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 |---|------|------|
 | P3-1 | GUI 音量滑块 + 画像可视化 | 可用纯 Canvas 画流派环形图；新增「今日推荐」面板展示 `/api/daily` |
 | P3-2 | REACT-BITS 动效（策略 C） | `electron/renderer/fx/` 目录已建但为空；按 REACT-BITS-INTEGRATION.md §4.3 的 10 个原生模块逐步移植，Aurora 登录背景最先 |
-| P3-3 | 增量蒸馏 | `engine.js` 的 `incrementalUpdate` 目前是全量重算占位；改为按 ncm_sync_state 的 last_sync 增量统计 |
+| ❌ P3-3 | 增量蒸馏 | v3.8.0 已弃用蒸馏链路（RAD-001），本项作废 |
 | P3-4 | 灰歌解锁（UnblockNeteaseMusic） | getBestUrl 的 restriction 分类（v3.1 已有）正好是挂载点 |
 | P3-5 | 死代码清理 | `fetchPlaylists`/`fetchHistory`/`hasActiveSession`/`getSongUrl`(deprecated)；仅在 P2 迭代顺带做 |
-| P3-6 | 反馈驱动推荐调权 | 将 `feedback_events` 的 skip/dislike/like 注入 Context 并对候选调权；卡片增加 ♡ 直接喜欢（P1-4） |
+| ⏳ P3-6 | 反馈驱动推荐调权 | v3.8.0 已将 `feedback_events` 的 skip/dislike 作为排除列表注入电台上下文；剩余：按喜欢/跳过权重调权 + 卡片 ♡ 直接喜欢（P1-4） |
 | P3-7 | 推荐自动连播 | 语音对话/推荐出卡后可选自动播放首曲或队列续播；推荐数量支持 12+ 分批 |
 
 ---
@@ -151,5 +153,6 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | #2 | v3.6.1 | 音质降级链与二维码登录修复 | P0-3、P0-4、P0-9（netease 单测 + vitest 串行配置） | `npx vitest run` 8 passed |
 | #3 | v3.6.2 | GUI 语音对话（DeepSeek ASR + TTS） | 语音输入 🎤 + 回答语音播报 🔊 + 本地 TTS 链修复 | `/api/tts` 返回 `audio/wav`；`/api/asr` 识别文本；`node --check` 通过 |
 | #4 | v3.7.0 | CLI 移除 + 推荐系统升级 + 数据正确性 | CLI 代码/依赖删除；P0-5/P0-6/P0-9/P0-10/P0-11；每日推荐 R-1；可变数量 R-2；播放全部/song_id 优先 R-3 | `npx vitest run` 12 passed；本地服务 NL count=6 返回 6 首；`daily_songs` 30 首；`messages` 落库 |
+| #5 | v3.8.0 | 去蒸馏电台式推荐 + 同步机制重构 | R-4 电台会话+候选池替代蒸馏画像；R-5 启动恢复会话自动同步、单飞同步服务、sync_state 按 uid、历史来源清理、原子落盘、前端去重 | `npx vitest run` 15 passed；启动日志自动同步成功（3279 首、无蒸馏）；NL 电台模式返回候选歌曲并写入 radio_sessions |
 
-**下一迭代建议**：Loop #5 — v3.8.0 P3-1 GUI 增强（音量滑块 / 画像可视化 / 今日推荐面板）或 P3-6 反馈驱动推荐。
+**下一迭代建议**：Loop #6 — v3.8.1 电台体验深化（队列临近结束自动续播、反馈加权/卡片喜欢、今日推荐面板）或 P3-1 GUI 增强。

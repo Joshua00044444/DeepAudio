@@ -10,7 +10,6 @@ import logger from './logger.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { profileToContextText } from '../layer1-external/distiller/engine.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -105,14 +104,9 @@ function loadUserFiles() {
 // Assembly
 // ---------------------------------------------------------------------------
 
-function buildSystemSlot({ tasteProfile } = {}) {
-  const persona = loadPersona();
-  let tasteSummary = '';
-  if (tasteProfile && tasteProfile.total_songs > 0) {
-    // ★ v3.3 修复: 直接使用 engine.js 的 profileToContextText，不再使用过时的本地副本
-    tasteSummary = '\n\n' + profileToContextText(tasteProfile);
-  }
-  return persona + tasteSummary;
+function buildSystemSlot() {
+  // ★ v3.8.0: system 槽仅包含电台 DJ 人格提示词（不再注入蒸馏画像）
+  return loadPersona();
 }
 
 function buildUserSlot(slots) {
@@ -158,14 +152,45 @@ function buildUserSlot(slots) {
         .join('\n');
       lines.push(`## 最近对话\n${history}`);
     }
-    // ★ v3.7.0: 注入网易云每日推荐候选（真实 song_id，减少模型编造推荐）
-    if (slots.state.daily_recommend?.songs?.length > 0) {
-      const daily = slots.state.daily_recommend;
+    // ★ v3.8.0: 电台会话状态（风格 / 已推荐历史去重）
+    if (slots.state.radio?.session) {
+      const s = slots.state.radio.session;
+      const radioLines = [];
+      if (s.style) radioLines.push(`- 当前电台风格/氛围：${s.style}`);
+      if (s.playedCount > 0) radioLines.push(`- 电台已推荐过 ${s.playedCount} 首歌曲（请避免重复推荐同一首，除非用户明确要求）`);
+      if (Array.isArray(s.lastBatch) && s.lastBatch.length > 0) {
+        radioLines.push(`- 上一批推荐：${s.lastBatch.map(t => `${t.artist || ''} - ${t.title || ''}`.trim()).filter(Boolean).join(' / ')}`);
+      }
+      if (radioLines.length > 0) lines.push(`## 电台当前状态\n${radioLines.join('\n')}`);
+    }
+
+    // ★ v3.8.0: 反馈排除（用户刚跳过/不喜欢的歌曲，避免再推）
+    if (slots.state.radio?.exclusions?.length > 0) {
+      const ex = slots.state.radio.exclusions
+        .slice(0, 10)
+        .map(e => `- ${e.artist || ''} - ${e.title || ''}`.trim())
+        .filter(Boolean)
+        .join('\n');
+      if (ex) lines.push(`## 最近被跳过/不喜欢的歌曲（请避免推荐）\n${ex}`);
+    }
+
+    // ★ v3.8.0: 收藏候选池（真实 song_id，替代蒸馏画像）
+    if (slots.state.radio?.likedSample?.length > 0) {
+      const likedLines = slots.state.radio.likedSample
+        .slice(0, 30)
+        .map((s, i) => `${i + 1}. [id:${s.song_id}] ${s.artist} - ${s.title}`)
+        .join('\n');
+      lines.push(`## 收藏候选池（从用户「我喜欢的音乐」抽样，均为真实歌曲，可直接选用）\n${likedLines}`);
+    }
+
+    // ★ v3.8.0: 网易云每日推荐候选（真实 song_id）
+    if (slots.state.radio?.daily?.songs?.length > 0) {
+      const daily = slots.state.radio.daily;
       const songLines = daily.songs
         .slice(0, 25)
         .map((s, i) => `${i + 1}. [id:${s.song_id}] ${s.artist} - ${s.title}`)
         .join('\n');
-      let block = `## 网易云每日推荐（今日真实候选歌曲，可用于推荐并直接引用其中的 song_id）\n${songLines}`;
+      let block = `## 网易云每日推荐（今日真实候选歌曲，可选用并直接引用其中的 song_id）\n${songLines}`;
       if (daily.playlists?.length > 0) {
         block += `\n今日网易云推荐歌单：${daily.playlists.slice(0, 8).map(p => p.name).join('、')}`;
       }
@@ -204,7 +229,7 @@ function buildUserSlot(slots) {
 export function assemble(slots = {}) {
   logger.debug('assemble: building context window...');
 
-  const systemContent = buildSystemSlot({ tasteProfile: slots.taste_profile });
+  const systemContent = buildSystemSlot();
   const userContent = buildUserSlot(slots);
 
   const traceTag = slots.trace

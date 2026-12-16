@@ -152,8 +152,25 @@ sse.addEventListener('login-done', (e) => {
 });
 
 sse.addEventListener('taste-profile', (e) => {
-  const p = JSON.parse(e.data);
-  addChat('info', `🔬 蒸馏完成: ${p.total_songs?.toLocaleString()} 首`);
+  // ★ v3.8.0: 蒸馏画像已废弃（推荐改为电台模式），忽略旧事件
+});
+
+// ★ v3.8.0: 同步服务事件（单飞同步，前端只从 SSE 展示一次，避免重复提示）
+sse.addEventListener('sync-start', (e) => {
+  const d = JSON.parse(e.data);
+  addChat('info', '正在同步网易云最新数据...');
+});
+
+sse.addEventListener('sync-done', (e) => {
+  const d = JSON.parse(e.data);
+  addChat('dj', `✅ 同步完成: 新增 ${d.added || 0} 首 / 移除 ${d.removed || 0} 首 / 共 ${(d.total || 0).toLocaleString()} 首`);
+  if (d.dailySongs) addChat('info', `📻 今日网易云推荐已更新: ${d.dailySongs} 首`);
+  setTimeout(() => { loadSongs(); }, 300);
+});
+
+sse.addEventListener('sync-error', (e) => {
+  const d = JSON.parse(e.data);
+  addChat('info', `⚠ 同步失败: ${d.error || '未知错误'}`);
 });
 
 sse.addEventListener('scheduler-event', (e) => {
@@ -456,21 +473,21 @@ function tagSource(s) { if (s==='liked') return '🎵'; if (s==='local_likes') r
 // ---------------------------------------------------------------------------
 // Sync
 // ---------------------------------------------------------------------------
+let _syncRequestRunning = false;
+
 async function syncData() {
   if (!isLoggedIn) { addChat('info', '请先登录'); return; }
-  addChat('info', '正在同步网易云最新数据...');
+  if (_syncRequestRunning) return;
+  _syncRequestRunning = true;
   try {
-    // ★ force: true → 每次点击都真正拉取云端数据，增量差异同步
+    // ★ v3.8.0: 统一走单飞同步服务；进度/结果仅通过 SSE sync-start/sync-done/sync-error 展示一次
     const r = await api('/api/sync/smart', { force: true });
-    if (r.success) {
-      const detail = r.detail || {};
-      const msg = r.fromCache
-        ? `📦 缓存可用: ${r.totalSongs?.toLocaleString()} 首`
-        : `✅ 同步完成: 新增 ${detail.added||0} 首 / 移除 ${detail.removed||0} 首 / 共 ${r.totalSongs?.toLocaleString()} 首`;
-      addChat('dj', msg);
-      setTimeout(() => { loadSongs(); }, 500);
-    } else { addChat('info', `同步失败: ${r.error}`); }
-  } catch { addChat('info', '网络错误'); }
+    if (!r.success) addChat('info', `同步失败: ${r.error || '未知错误'}`);
+  } catch {
+    addChat('info', '网络错误，同步失败');
+  } finally {
+    _syncRequestRunning = false;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -514,7 +531,7 @@ function startLoginPoll() {
           $('#app').classList.remove('hidden');
           resetLoginUI();
           addChat('dj', `欢迎回来，${r.nickname || '用户'}！`);
-          syncData();
+          // 不再直接 syncData()：由 login-done SSE 统一触发一次，避免重复同步
         }, 800);
         loginSessionId = null;
       } else if (['cancelled','timeout','error'].includes(r.status)) {
@@ -1134,16 +1151,17 @@ $('#user-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') han
 // ---------------------------------------------------------------------------
 (async () => {
   try {
-    // ★ 先查完整用户信息（含头像昵称缓存）
+    // ★ 先查完整用户信息（含头像昵称缓存 + 缓存歌曲数 + 同步状态）
     const info = await api('/api/user/info');
     if (info.loggedIn) {
       isLoggedIn = true;
       setLoggedIn(info.nickname || '用户', info.avatarUrl);
       $('#login-overlay').classList.add('hidden');
       $('#app').classList.remove('hidden');
-      addChat('info', `欢迎回来，${info.nickname || '用户'}！系统就绪`);
+      const cached = info.cachedCount ? `，本地缓存 ${info.cachedCount.toLocaleString()} 首` : '';
+      addChat('dj', `欢迎回来，${info.nickname || '用户'}${cached}！`);
+      // 启动自动增量同步由后端 boot() 单飞任务触发，结果通过 SSE sync-start/sync-done 推送
     } else {
-      // ★ 未登录：清空缓存，禁止读取本地歌曲数据
       $('#app').classList.add('hidden');
       $('#login-overlay').classList.remove('hidden');
       resetLoginUI();

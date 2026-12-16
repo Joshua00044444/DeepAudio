@@ -16,7 +16,7 @@
 
 import logger from '../../layer2-local-brain/logger.js';
 import { getCookie } from './account.js';
-import { getDB } from '../../layer2-local-brain/state.js';
+import { getDB, saveToDisk } from '../../layer2-local-brain/state.js';
 
 // ---------------------------------------------------------------------------
 // ★ v3.2: 当前同步用户 UID（由 smartSync 入口设置）
@@ -44,15 +44,17 @@ export function getSyncUID() {
 // ---------------------------------------------------------------------------
 
 /**
- * 获取上次同步时间
+ * 获取上次同步时间（★ v3.8.0: 按 uid 隔离）
+ * @param {string} [uid]
  * @returns {number} timestamp or 0
  */
-function getLastSyncTime() {
+function getLastSyncTime(uid) {
   try {
     const db = getDB();
+    const effectiveUid = uid || _syncUID || '';
     const row = db.prepare(
-      'SELECT last_sync_at FROM ncm_sync_state WHERE id = 1'
-    ).get();
+      'SELECT last_sync_at FROM ncm_sync_state WHERE uid = ?'
+    ).get(effectiveUid);
     return row?.last_sync_at || 0;
   } catch {
     return 0;
@@ -60,43 +62,49 @@ function getLastSyncTime() {
 }
 
 /**
- * 获取同步摘要
- * ★ v3.3: 移除 playlistCount/historyCount（功能已删除）
- * @returns {{ lastSyncAt: number, likedCount: number, status: string }}
+ * 获取同步摘要（★ v3.8.0: 按 uid 隔离）
+ * @param {string} [uid]
+ * @returns {{ lastSyncAt: number, likedCount: number, status: string, errorMessage?: string }}
  */
-function getSyncSummary() {
+function getSyncSummary(uid) {
   try {
     const db = getDB();
-    const row = db.prepare('SELECT * FROM ncm_sync_state WHERE id = 1').get();
+    const effectiveUid = uid || _syncUID || '';
+    const row = db.prepare('SELECT * FROM ncm_sync_state WHERE uid = ?').get(effectiveUid);
     return {
       lastSyncAt: row?.last_sync_at || 0,
       likedCount: row?.liked_count || 0,
       status: row?.status || 'never',
+      errorMessage: row?.error_message || null,
     };
   } catch {
-    return { lastSyncAt: 0, likedCount: 0, status: 'never' };
+    return { lastSyncAt: 0, likedCount: 0, status: 'never', errorMessage: null };
   }
 }
 
 /**
- * 更新同步状态
+ * 更新同步状态（★ v3.8.0: 按 uid 隔离 + 显式落盘）
+ * @param {string} uid
+ * @param {{ syncType?: string, likedCount?: number, status?: string, errorMessage?: string|null }} data
  */
-function updateSyncState(data) {
+export function updateSyncState(uid, data = {}) {
   try {
     const db = getDB();
+    const effectiveUid = uid || _syncUID || '';
     db.prepare(`
       INSERT OR REPLACE INTO ncm_sync_state
-        (id, last_sync_at, sync_type, liked_count, playlist_count, history_count, status, error_message)
-      VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+        (uid, last_sync_at, sync_type, liked_count, status, error_message, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(
+      effectiveUid,
       Date.now(),
-      data.syncType || 'full',
+      data.syncType || 'incremental',
       data.likedCount || 0,
-      data.playlistCount || 0,
-      data.historyCount || 0,
       data.status || 'done',
-      data.errorMessage || null
+      data.errorMessage || null,
+      Date.now()
     );
+    saveToDisk();
   } catch (e) {
     logger.error('updateSyncState: failed', { error: e.message });
   }
@@ -165,13 +173,14 @@ export function getCachedSongCounts(opts = {}) {
  * @returns {boolean}
  */
 export function isCacheValid(maxAgeMs = 24 * 60 * 60 * 1000, opts = {}) {
-  const lastSync = getLastSyncTime();
+  const effectiveUid = opts.uid || _syncUID || '';
+  const lastSync = getLastSyncTime(effectiveUid);
   if (lastSync === 0) return false;
 
   const age = Date.now() - lastSync;
   if (age > maxAgeMs) return false;
 
-  const counts = getCachedSongCounts(opts);
+  const counts = getCachedSongCounts({ uid: effectiveUid });
   return counts.total > 0;
 }
 
@@ -203,7 +212,7 @@ export async function smartSync(options = {}) {
   // Step 1: 缓存有效且非强制 → 直接返回缓存
   if (!force && isCacheValid(maxCacheAge, { uid: _syncUID })) {
     const counts = getCachedSongCounts({ uid: _syncUID });
-    const summary = getSyncSummary();
+    const summary = getSyncSummary(_syncUID);
     const age = Date.now() - summary.lastSyncAt;
     const ageStr = age < 3600000
       ? `${Math.round(age / 60000)} 分钟前`
@@ -220,21 +229,19 @@ export async function smartSync(options = {}) {
     };
   }
 
-  // Step 2: 需要同步
+  // Step 2: 需要同步（增量差异；不再蒸馏）
   const { syncAll } = await import('./user-data.js');
-  updateSyncState({ status: 'syncing', syncType: force ? 'force' : 'full' });
+  updateSyncState(_syncUID, { status: 'syncing', syncType: force ? 'force' : 'incremental' });
 
-  logger.info(`smartSync: starting ${force ? 'force' : 'full'} sync...`);
+  logger.info(`smartSync: starting ${force ? 'force' : 'incremental'} sync...`);
 
   try {
     const result = await syncAll({ uid: _syncUID });
 
     // 更新同步状态
-    updateSyncState({
-      syncType: force ? 'force' : 'full',
+    updateSyncState(_syncUID, {
+      syncType: force ? 'force' : 'incremental',
       likedCount: result.liked,
-      playlistCount: 0,
-      historyCount: 0,
       status: 'done',
     });
 
@@ -245,7 +252,7 @@ export async function smartSync(options = {}) {
       fromCache: false,
       totalSongs: counts.total,
       counts,
-      syncType: force ? 'force' : 'full',
+      syncType: force ? 'force' : 'incremental',
       lastSyncAt: Date.now(),
       detail: result,
     };
@@ -255,30 +262,32 @@ export async function smartSync(options = {}) {
     // 同步失败但可能有旧缓存
     const counts = getCachedSongCounts({ uid: _syncUID });
     if (counts.total > 0) {
-      updateSyncState({ status: 'error', errorMessage: e.message });
+      updateSyncState(_syncUID, { status: 'error', errorMessage: e.message });
       logger.warn(`smartSync: sync failed but ${counts.total} cached songs available`);
       return {
         fromCache: true,
         totalSongs: counts.total,
         counts,
         syncType: 'stale_cache',
-        lastSyncAt: getLastSyncTime(),
+        lastSyncAt: getLastSyncTime(_syncUID),
         error: e.message,
       };
     }
 
-    updateSyncState({ status: 'error', errorMessage: e.message });
+    updateSyncState(_syncUID, { status: 'error', errorMessage: e.message });
     throw e;
   }
 }
 
 /**
  * 获取同步状态（供 API 查询）
+ * @param {string} [uid]
  */
-export function getSyncStatus() {
-  const summary = getSyncSummary();
-  const counts = getCachedSongCounts({ uid: _syncUID });
-  const cacheValid = isCacheValid(24 * 60 * 60 * 1000, { uid: _syncUID });
+export function getSyncStatus(uid) {
+  const effectiveUid = uid || _syncUID || '';
+  const summary = getSyncSummary(effectiveUid);
+  const counts = getCachedSongCounts({ uid: effectiveUid });
+  const cacheValid = isCacheValid(24 * 60 * 60 * 1000, { uid: effectiveUid });
 
   return {
     ...summary,

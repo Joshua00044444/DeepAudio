@@ -1,8 +1,8 @@
 # DeepAudio 个人 AI 电台 — 开发文档
 
-> 版本: v3.7.0  
+> 版本: v3.8.0  
 > 日期: 2026-12-16  
-> 文档状态: **已更新（v3.7.0 GUI-only 清理 + 推荐系统升级 + 数据正确性修复）**  
+> 文档状态: **已更新（v3.8.0 去蒸馏电台式推荐 + 启动自动同步机制重构）**  
 > 对应需求文档: `REQUIREMENTS.md`
 
 ---
@@ -26,12 +26,43 @@
 | **v3.6.1** | **2026-12-16** | **Bug修复** | **音质降级链与二维码登录修复：loader 补导出 song_url + netease 补导入 song_url + account fullCookie 改 let + 降级链单测** |
 | **v3.6.2** | **2026-12-16** | **功能新增** | **GUI 语音对话：DeepSeek ASR 语音输入 + DeepSeek TTS 回答播报（含浏览器兜底）+ 修复本地 TTS 链** |
 | **v3.7.0** | **2026-12-16** | **重构+功能新增** | **移除 CLI 代码与依赖；画像/messages 按 UID 隔离；每日网易云推荐接入；推荐数量 3/6/9 可变；卡片播放全部 + song_id 优先播放；反馈事件表** |
+| **v3.8.0** | **2026-12-16** | **重构** | **去蒸馏改电台式推荐（电台会话+真实候选池直出歌单）；同步服务单飞 + 启动恢复会话自动增量同步；sync_state 按 UID；清理历史来源；sql.js 原子写盘与退出/周期 flush** |
 
 ---
 
 ## 1. 版本演进详述
 
-### 1.1 v3.7.0 — GUI-only 清理 + 推荐系统升级 + 数据正确性修复（2026-12-16）
+### 1.1 v3.8.0 — 去蒸馏电台式推荐 + 同步机制重构（2026-12-16）
+
+**版本类型**：重构
+
+**核心目标**：推荐系统不再使用品味蒸馏画像，改为「电台会话 + 真实候选池 → LLM 直接编排歌单」；同时解决启动不自动同步、同步重复触发、每次同步重复蒸馏、数据口径不一致与 sql.js 未落盘等数据同步问题。
+
+| 改动项 | 说明 |
+|--------|------|
+| ★ 去蒸馏（推荐链路） | `window.js`/`context.js` 不再调用 `getTasteProfile`/`profileToContextText`；`deepseek.js` 去除画像依赖；`persona.md` 重写为电台主播规则（候选优先/真实 song_id/source/去重/反馈回避）；`engine.js` 退役（仅保留离线参考），删除仓库遗留 `taste-profile.json` 并加入 `.gitignore`；`/api/taste` 改为即时 SQL 只读统计 |
+| ★ 电台会话与候选池 | 新增 `layer2-local-brain/radio-session.js` + `radio_sessions` 表（uid 主键：style/queue/played/last_batch/batch_size）：`buildRadioContext()` 汇总收藏 liked 随机抽样（真实 song_id）+ 每日推荐 + 最近反馈排除 + 已推荐历史；`recordRadioTurn()` 在每轮 NL 后记录已推荐歌曲与电台风格；`parser.js` 增加可选 `style` 字段 |
+| ★ Context 重构 | Context 用户槽新增：电台当前状态（风格/已推荐数量/上一批）、最近被跳过/不喜欢歌曲、收藏候选池（带 `[id:xxx]`）、每日推荐候选；保留最近对话/最近红心/环境/用户资料；system 槽仅含 persona |
+| ★ 启动恢复会话 + 自动同步 | `main.js` 新增 `restoreSession()`：启动时加载 Cookie + 缓存用户信息 → 设置 currentUID/syncUID/claimLegacyData（即使 Cookie 失效也保留 UID 与缓存）；`boot()` 在 1.5s 后自动触发 `syncNow(uid,{trigger:'startup'})`；`/api/user/info` 返回 cachedCount/lastSyncAt/isSyncing 且不再因 Cookie 校验失败清空 UID；`globalThis._broadcastSSE` 正式注册（scheduler 事件同步恢复） |
+| ★ 单飞同步服务 | 新增 `layer1-external/ncm/sync-service.js`：`syncNow()` 按 uid 单飞（并发的启动/登录/手动触发复用同一 Promise），广播 SSE `sync-start` / `sync-done` / `sync-error`；`/api/sync` 与 `/api/sync/smart` 统一走该服务；`syncAll()` 移除蒸馏调用，liked 拉取失败直接抛错（保留旧缓存），每日推荐失败不影响主同步 |
+| ★ 同步状态与数据口径 | `ncm_sync_state` 迁移为按 uid 主键（`migrateSyncState`）；初始化时 `cleanupLegacySources()` 清理历史 `playlist:*`/`history` 非 liked 行（本地实测清理 2991 行），所有数量统一为 `liked + uid` 口径；`sync-manager` 的查询/缓存校验/更新全部按 uid 并显式落盘 |
+| ★ 落盘可靠性 | `saveToDisk()` 改为原子写（`state.db.tmp` + rename，失败回退直接写）；`writeSongsToDB`/删除远端已移除/`saveCookie`/`clearCookie`/`saveUserInfo`/`clearUserInfo`/`updateSyncState`/clear-cache 后均显式落盘；GUI 主进程增加 SIGINT/SIGTERM `closeDB()`、exit flush 与 60s 定时 flush 兜底 |
+| ★ 前端去重与提示 | 删除 `taste-profile` SSE 监听与“🔬 蒸馏完成”消息；新增 `sync-start`/`sync-done`/`sync-error` SSE 监听统一展示一次同步结果；移除网页登录轮询成功后重复的 `syncData()`（统一由 `login-done` 触发一次）；`syncData()` 增加请求期锁且不再自行 addChat 重复消息；初始化欢迎语显示本地缓存数量 |
+| 修改文件 | `electron/main.js`、`electron/renderer/renderer.js`、`layer1-external/ncm/{sync-service.js,sync-manager.js,user-data.js,cookie-store.js}`、`layer2-local-brain/{state.js,radio-session.js,deepseek.js,context.js,nl-handler.js}`、`layer3-context/{window.js,parser.js,prompts/persona.md}`、`tests/sync-service.test.js`、`.gitignore`、删除 `layer1-external/distiller/taste-profile.json` |
+
+**验证**：
+
+- `npx vitest run` → 4 files / 15 tests passed（新增 sync-service 单飞/事件/错误 3 用例）
+- 本地服务实测（`DEEPSEEK_NO_OPEN=1 npm start`）：
+  - 启动日志：`restored cached session — uid=1526854496` → 1.5s 后 `本地缓存 3,279 首 — 启动自动增量同步...` → `fetchLikedSongs: diff — 0 new, 0 removed, 3279 unchanged` → 每日推荐 32 首/19 歌单 → `syncNow: ✓ done (trigger=startup)`，全程无蒸馏日志
+  - 迁移：`migrateSyncState` 重建成功；`cleanupLegacySources` 清理 2991 行历史非 liked 来源
+  - 接口：`/api/user/info` 返回 `cachedCount=3279, hasCachedSession=true, isSyncing=false`；`/api/taste` 返回 `total_songs=3279` 与 `/api/songs` 口径一致；`/api/sync/status` 为 `status=done, likedCount=3279`
+  - 电台推荐：`POST /api/nl {text:"来点适合深夜放松的歌", count:3}` 返回 3 首（候选来自收藏池+每日推荐），`radio_sessions` 写入 `style=夜色慢板` 与已推荐 song_id 列表；`messages` 落库
+- 测试完成已恢复原 `state.db` 备份（下次启动自动迁移/清理）
+
+---
+
+### 1.2 v3.7.0 — GUI-only 清理 + 推荐系统升级 + 数据正确性修复（2026-12-16）
 
 **版本类型**：重构 + 功能新增
 
@@ -60,7 +91,7 @@
 
 ---
 
-### 1.2 v3.6.2 — GUI 语音对话：DeepSeek ASR + TTS（2026-12-16）
+### 1.3 v3.6.2 — GUI 语音对话：DeepSeek ASR + TTS（2026-12-16）
 
 **版本类型**：功能新增
 
@@ -84,7 +115,7 @@
 
 ---
 
-### 1.3 v3.6.1 — 音质降级链与二维码登录修复（2026-12-16）
+### 1.4 v3.6.1 — 音质降级链与二维码登录修复（2026-12-16）
 
 **版本类型**：Bug 修复（UPDATE-LOOP #2）
 
@@ -102,7 +133,7 @@
 
 ---
 
-### 1.4 v3.6.0 — 流派补齐链路修复（2026-12-16）
+### 1.5 v3.6.0 — 流派补齐链路修复（2026-12-16）
 
 **版本类型**：Bug 修复 + 测试补齐（UPDATE-LOOP #1）
 
@@ -123,7 +154,7 @@
 
 ---
 
-### 1.5 v3.3 — 数据源隔离与同步重构（2026-07-03 晚）
+### 1.6 v3.3 — 数据源隔离与同步重构（2026-07-03 晚）
 
 **版本类型**：重构
 
@@ -175,7 +206,7 @@
 
 ---
 
-### 1.6 v3.4 — 展示与播放分离（2026-07-12）
+### 1.7 v3.4 — 展示与播放分离（2026-07-12）
 
 **版本类型**：重构
 
@@ -205,7 +236,7 @@
 
 ---
 
-### 1.7 v3.5 — LLM 推荐链路全面修复（2026-07-12）
+### 1.8 v3.5 — LLM 推荐链路全面修复（2026-07-12）
 
 **版本类型**：Bug 修复 + 功能增强
 
@@ -233,7 +264,7 @@
 
 ---
 
-### 1.8 v3.5.1 — 推荐卡片播放按钮（2026-07-13）
+### 1.9 v3.5.1 — 推荐卡片播放按钮（2026-07-13）
 
 **版本类型**：功能增强
 
@@ -267,7 +298,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.9 v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
+### 1.10 v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
 
 **版本类型**：Bug修复 + 架构增强
 
@@ -299,7 +330,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.10 v3.1 — 功能增强（2026-07-03 白天）
+### 1.11 v3.1 — 功能增强（2026-07-03 白天）
 
 **版本类型**：功能增强
 
@@ -324,7 +355,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.11 v3.0 — Mineradio 方案迁移（2026-06-30）
+### 1.12 v3.0 — Mineradio 方案迁移（2026-06-30）
 
 **版本类型**：功能增强
 
@@ -346,7 +377,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.12 v2.2 — GA 正式版（2026-06-30）
+### 1.13 v2.2 — GA 正式版（2026-06-30）
 
 **版本类型**：GA（General Availability，正式发布版）
 
@@ -372,7 +403,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.13 v2.0 — 架构升级（2026-06-29）
+### 1.14 v2.0 — 架构升级（2026-06-29）
 
 **版本类型**：架构升级（Alpha）
 
@@ -395,7 +426,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.14 v1.0 — MVP 初始版本（2026-06-28）
+### 1.15 v1.0 — MVP 初始版本（2026-06-28）
 
 **版本类型**：MVP（最小可行产品）
 

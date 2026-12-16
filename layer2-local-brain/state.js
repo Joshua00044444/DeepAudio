@@ -12,7 +12,7 @@
  */
 
 import initSqlJs from 'sql.js';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import logger from './logger.js';
@@ -252,14 +252,24 @@ CREATE TABLE IF NOT EXISTS genre_cache (
 );
 
 CREATE TABLE IF NOT EXISTS ncm_sync_state (
-  id              INTEGER PRIMARY KEY DEFAULT 1,
-  last_sync_at    INTEGER NOT NULL DEFAULT 0,
-  sync_type       TEXT    NOT NULL DEFAULT 'full',
-  liked_count     INTEGER DEFAULT 0,
-  playlist_count  INTEGER DEFAULT 0,
-  history_count   INTEGER DEFAULT 0,
-  status          TEXT    NOT NULL DEFAULT 'never',
-  error_message   TEXT
+  uid           TEXT PRIMARY KEY,
+  last_sync_at  INTEGER NOT NULL DEFAULT 0,
+  sync_type     TEXT    NOT NULL DEFAULT 'full',
+  liked_count   INTEGER DEFAULT 0,
+  status        TEXT    NOT NULL DEFAULT 'never',
+  error_message TEXT,
+  updated_at    INTEGER
+);
+
+-- ★ v3.8.0: 电台会话状态（不再依赖蒸馏画像，保存会话风格/已推荐历史用于去重）
+CREATE TABLE IF NOT EXISTS radio_sessions (
+  uid             TEXT PRIMARY KEY,
+  style           TEXT,
+  queue_json      TEXT,
+  played_json     TEXT,
+  last_batch_json TEXT,
+  batch_size      INTEGER DEFAULT 3,
+  updated_at      INTEGER NOT NULL
 );
 `;
 
@@ -324,6 +334,10 @@ export async function initDB() {
   migrateUidColumns(_db);
   // ★ v3.7.0: taste_profile 迁移为按 uid 存储（PRIMARY KEY uid）
   migrateTasteProfile(_db);
+  // ★ v3.8.0: ncm_sync_state 迁移为按 uid 存储（PRIMARY KEY uid）
+  migrateSyncState(_db);
+  // ★ v3.8.0: 清理历史遗留的非 liked 来源歌曲（歌单/历史旧数据），统一统计口径
+  cleanupLegacySources(_db);
 
   // 创建索引（此时 uid 列已存在）
   _db.exec(INDEXES);
@@ -356,13 +370,21 @@ export function getDB() {
 }
 
 /**
- * 持久化到磁盘
+ * 持久化到磁盘（★ v3.8.0: 原子写入 tmp + rename，避免写一半损坏 state.db）
  */
 export function saveToDisk() {
   if (!_db) return;
   try {
-    const data = _db.export();
-    writeFileSync(DB_PATH, Buffer.from(data));
+    const data = Buffer.from(_db.export());
+    const tmpPath = DB_PATH + '.tmp';
+    try {
+      writeFileSync(tmpPath, data);
+      renameSync(tmpPath, DB_PATH);
+    } catch (renameErr) {
+      // Windows 下若 rename 失败则退回直接覆盖写，并清理临时文件
+      try { writeFileSync(DB_PATH, data); } catch { /* ignore */ }
+      try { unlinkSync(tmpPath); } catch { /* ignore */ }
+    }
   } catch (e) {
     logger.error('saveToDisk: failed', { error: e.message });
   }
@@ -498,6 +520,56 @@ function migrateTasteProfile(db) {
 }
 
 /**
+ * ★ v3.8.0: ncm_sync_state 从全局单行迁移为按 uid 主键。
+ */
+function migrateSyncState(db) {
+  try {
+    const cols = db.prepare("PRAGMA table_info('ncm_sync_state')").all();
+    if (cols.length === 0) return;
+    if (cols.some(c => c.name === 'uid') && !cols.some(c => c.name === 'id')) return;
+
+    logger.info('migrateSyncState: rebuilding ncm_sync_state with uid PK...');
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS ncm_sync_state_new (
+        uid           TEXT PRIMARY KEY,
+        last_sync_at  INTEGER NOT NULL DEFAULT 0,
+        sync_type     TEXT    NOT NULL DEFAULT 'full',
+        liked_count   INTEGER DEFAULT 0,
+        status        TEXT    NOT NULL DEFAULT 'never',
+        error_message TEXT,
+        updated_at    INTEGER
+      )
+    `);
+    db.exec(`
+      INSERT OR REPLACE INTO ncm_sync_state_new
+        (uid, last_sync_at, sync_type, liked_count, status, error_message, updated_at)
+      SELECT '', last_sync_at, sync_type, liked_count, status, error_message, COALESCE(last_sync_at, 0)
+      FROM ncm_sync_state
+    `);
+    db.exec('DROP TABLE ncm_sync_state');
+    db.exec('ALTER TABLE ncm_sync_state_new RENAME TO ncm_sync_state');
+    logger.info('migrateSyncState: done');
+  } catch (e) {
+    logger.error('migrateSyncState: failed', { error: e.message });
+  }
+}
+
+/**
+ * ★ v3.8.0: 清理历史遗留数据 — ncm_songs 只保留 source='liked'。
+ * 旧版本写入的 playlist:* / history 行会干扰统计口径与排查，迁移时一次性清除。
+ */
+function cleanupLegacySources(db) {
+  try {
+    const r = db.prepare("DELETE FROM ncm_songs WHERE source != 'liked'").run();
+    if (r.changes > 0) {
+      logger.info(`cleanupLegacySources: removed ${r.changes} legacy non-liked song rows`);
+    }
+  } catch (e) {
+    logger.warn('cleanupLegacySources: failed', { error: e.message });
+  }
+}
+
+/**
  * 认领遗留数据 — 首次登录时将 uid 为 NULL 的数据归属给当前用户。
  * @param {string} uid
  */
@@ -511,7 +583,8 @@ export function claimLegacyData(uid) {
     const r4 = db.prepare("UPDATE OR IGNORE taste_profile SET uid = ? WHERE uid = ''").run(uid);
     const r5 = db.prepare("UPDATE OR IGNORE daily_songs SET uid = ? WHERE uid = ''").run(uid);
     const r6 = db.prepare("UPDATE OR IGNORE daily_playlists SET uid = ? WHERE uid = ''").run(uid);
-    const total = (r1.changes || 0) + (r2.changes || 0) + (r3.changes || 0) + (r4.changes || 0) + (r5.changes || 0) + (r6.changes || 0);
+    const r7 = db.prepare("UPDATE OR IGNORE ncm_sync_state SET uid = ? WHERE uid = ''").run(uid);
+    const total = (r1.changes || 0) + (r2.changes || 0) + (r3.changes || 0) + (r4.changes || 0) + (r5.changes || 0) + (r6.changes || 0) + (r7.changes || 0);
     if (total > 0) {
       logger.info(`claimLegacyData: claimed ${total} legacy rows for uid=${uid}`);
       saveToDisk();

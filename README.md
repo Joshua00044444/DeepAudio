@@ -2,7 +2,7 @@
 
 > "DeepAudio 懂你的耳朵 · 你的网易云数据就是它的教材"
 
-由 **DeepSeek V4 Pro** 大模型驱动的个人 AI 电台。对接你的网易云音乐账号，从收藏数据中蒸馏品味画像，用自然语言对话即可获得个性化歌曲推荐。
+由 **DeepSeek V4 Pro** 大模型驱动的个人 AI 电台。对接你的网易云音乐账号，以**电台式对话 + 真实候选池（收藏抽样 + 网易云每日推荐）**直接编排歌单，用自然语言或语音对话即可获得个性化推荐歌单。
 
 ---
 
@@ -31,7 +31,7 @@ npm start
 
 - **文字对话**：底部输入框输入自然语言；右下角可选择本次推荐数量（3 / 6 / 9 首）
 - **语音对话**：点击 🎤 开始说话，再次点击结束 → DeepSeek ASR 识别并自动发送 → AI 回答自动通过 DeepSeek TTS 朗读（🔊 可开关）
-- **推荐卡片**：每首带推荐理由、赏析与来源标签（画像 / 每日推荐 / 探索）；支持单曲 ▶ 与「▶ 播放全部」，优先用真实 `song_id` 直连播放，失败才回退搜索
+- **推荐卡片**：每首带推荐理由、赏析与来源标签（收藏 / 每日推荐 / 探索）；支持单曲 ▶ 与「▶ 播放全部」，优先用真实 `song_id` 直连播放，失败才回退搜索
 
 ### GUI 对话示例
 
@@ -65,7 +65,7 @@ DeepAudio：深夜的雨天来点情绪流淌的音乐吧～ 为你挑选了三�
                    ▼
 ┌──────────────────────────────────────────────┐
 │ layer3-context               Context Window  │
-│   6 槽 + 每日推荐候选 → DeepSeek API → Zod    │
+│   电台会话 + 候选池 → DeepSeek API → Zod     │
 │   ★ 数量 3/6/9 可变，不编造 song_id            │
 └──────────────────┬───────────────────────────┘
                    │
@@ -79,7 +79,7 @@ DeepAudio：深夜的雨天来点情绪流淌的音乐吧～ 为你挑选了三�
                    ▼
 ┌──────────────────────────────────────────────┐
 │ layer1-external              外部上下文       │
-│   网易云登录/同步/每日推荐 · 品味蒸馏           │
+│   网易云登录/同步/每日推荐 · 单飞同步服务        │
 │   DeepSeek API(对话/ASR/TTS) · 天气 · 音乐搜索  │
 └──────────────────────────────────────────────┘
 ```
@@ -91,22 +91,27 @@ DeepAudio：深夜的雨天来点情绪流淌的音乐吧～ 为你挑选了三�
 ### 🎵 AI 推荐 + 即时展示
 - 自然语言输入 → DeepSeek 实时返回 3 / 6 / 9 首推荐（DJ 播报 + 推荐理由 + 歌曲赏析 + 来源标签）
 - **展示与播放分离**：推荐结果通过 SSE 1-2 秒即时推送前端，不等待网络解析
-- **网易云每日推荐接入**：同步时缓存当日推荐歌曲/歌单，作为真实候选注入上下文（画像 60~70% + 每日推荐 30~40%）
+- **电台式推荐（v3.8.0）**：逐步弃用品味蒸馏画像，改为「电台会话状态 + 真实候选池」；LLM 作为 DJ 根据多轮对话、收藏候选抽样、每日推荐、最近跳过/不喜欢反馈，直接编排歌单并标注来源（收藏 / 每日推荐 / 探索）
+- **网易云每日推荐接入**：同步时缓存当日推荐歌曲/歌单，作为真实候选注入上下文
 - **语音对话**：DeepSeek ASR 语音输入 + DeepSeek TTS 朗读回答（含浏览器语音合成兜底）
-- DeepSeek 不可用时自动降级为静态规则模式（基于本地蒸馏画像）
+- DeepSeek 不可用时自动降级为规则模式（从本地候选池选取，不再依赖蒸馏）
 
-### 📊 品味蒸馏引擎
-- 从网易云收藏数据中提取 8 维画像（流派分布、Top 艺人、时段偏好、情感聚类、探索倾向）
-- 隐私保护：只传统计摘要给 LLM，**绝不传输原始歌曲列表**
+### 📻 电台会话（替代品味蒸馏）
+- 新增 `radio_sessions` 表：记录电台风格、已推荐历史与上一批歌曲，用于跨轮延续与去重
+- 候选池：`ncm_songs(liked)` 随机抽样 + `daily_songs` 每日推荐 + `local_likes` 近期红心
+- 反馈回避：`feedback_events` 中最近 skip/dislike 的歌曲不再推荐
+- 运行时不再运行 `distill`，`taste-profile` 已退役（`/api/taste` 仅返回即时 SQL 统计）
 
 ### 🔐 多方式登录
 - **Puppeteer 官方网页登录**（推荐，规避 API 风控）
 - Cookie 导入 / 手机号密码 / 二维码扫码（降级方案）
 
-### 📦 智能数据同步
-- 首次全量拉取 → 后续增量差异同步（仅新增 + 删除已移除）
-- 24 小时内直接使用本地缓存
-- "全部歌曲"（网易云）与"我喜爱的"（平台内）数据物理隔离
+### 📦 智能数据同步（v3.8.0 重构）
+- **启动自动同步**：系统打开时恢复缓存账号 UID/Cookie，自动执行增量差异同步，无需重新登录
+- **单飞同步服务**：并发触发（启动/登录/手动按钮）复用同一个 Promise，SSE 推送 `sync-start / sync-done / sync-error`，前端只显示一次结果
+- 增量同步仅拉新增 + 删除已移除；同步不再触发蒸馏
+- "全部歌曲"（网易云 `liked`）与"我喜爱的"（平台内 `local_likes`）数据物理隔离，历史非 `liked` 来源迁移时自动清理
+- `ncm_sync_state` 按 uid 隔离；sql.js 原子写盘（tmp + rename）+ 退出/定时 flush
 
 ### 🎨 桌面 GUI
 - 深色 Spotify 风格主题、LED 时钟
@@ -140,8 +145,8 @@ DeepAudio：深夜的雨天来点情绪流淌的音乐吧～ 为你挑选了三�
 ```
 deepaudio/
 ├── docs/                      # 需求与开发文档
-│   ├── REQUIREMENTS.md        # 需求文档（v3.5）
-│   ├── DEVELOPMENT.md         # 开发文档（v3.5，含完整版本演进史）
+│   ├── REQUIREMENTS.md        # 需求文档（v3.8）
+│   ├── DEVELOPMENT.md         # 开发文档（v3.8，含完整版本演进史）
 │   └── ...
 ├── config/
 │   ├── secrets.json           # DeepSeek API Key
@@ -154,42 +159,43 @@ deepaudio/
 │       └── style.css          # 深色主题样式
 ├── tests/                     # vitest 单元测试
 ├── layer1-external/           # 第一层：外部上下文
-│   ├── ncm/                   # 网易云账号对接（登录/同步/每日推荐/cookie管理）
-│   ├── distiller/             # 品味蒸馏引擎（8步统计聚合）
+│   ├── ncm/                   # 网易云账号对接（登录/同步/单飞同步服务/每日推荐/cookie）
+│   ├── distiller/             # 旧品味蒸馏模块（v3.8.0 起已退役，仅离线参考）
 │   ├── brain/                 # DeepSeek API 封装（对话 / ASR / TTS）
 │   ├── music/                 # 网易云音乐 API（搜索/直链/5级音质降级）
 │   └── voice/                 # TTS / 天气
 ├── layer2-local-brain/        # 第二层：本地大脑
-│   ├── nl-handler.js          # 自然语言处理（展示优先 + 对话落库）
-│   ├── deepseek.js            # LLM 调用中枢（可变数量 + 静态 fallback）
+│   ├── nl-handler.js          # 自然语言处理（展示优先 + 对话落库 + 电台记录）
+│   ├── radio-session.js       # ★ 电台会话状态 + 候选池构建（v3.8.0）
+│   ├── deepseek.js            # LLM 调用中枢（可变数量 + 候选池规则 fallback）
 │   ├── player.js              # 播放控制 + 队列 + 反馈事件
 │   ├── scheduler.js           # Cron 调度
-│   ├── state.js               # SQLite 建表 + Schema 迁移
-│   ├── context.js             # 6 槽拼装引擎（含每日推荐/最近对话）
+│   ├── state.js               # SQLite 建表 + Schema 迁移 + 原子落盘
+│   ├── context.js             # 电台上下文拼装（候选池/电台状态/最近对话）
 │   └── logger.js              # pino 日志
 ├── layer3-context/            # 第三层：Context Window
-│   ├── window.js              # buildContextWindow() 按 UID 注入
+│   ├── window.js              # buildContextWindow() 按 UID 注入电台上下文
 │   ├── parser.js              # 可变数量 Zod 校验 + 兜底
-│   └── prompts/persona.md     # DJ 角色（可热更新）
-└── docs/                      # 需求与开发文档
+│   └── prompts/persona.md     # 电台 DJ 角色（可热更新）
 ```
 
 ---
 
-## 数据库表结构（10 张表）
+## 数据库表结构
 
 | 表 | 说明 |
 | --- | --- |
-| `ncm_songs` | 网易云歌曲本地镜像（PK: `song_id + source + uid`） |
-| `local_likes` | *平台内喜欢列表（PK: `song_id + uid`，与网易云物理隔离） |
-| `taste_profile` | 蒸馏画像（按 uid 主键隔离） |
-| `genre_cache` | 艺人→流派映射缓存 |
-| `messages` | 对话记录（按 uid 隔离，v3.7.0 起真实落库） |
-| `plays` | 播放历史（v3.3 起废弃写入） |
-| `feedback_events` | 反馈事件（skip/dislike/like，用于 mood_check） |
+| `ncm_songs` | 网易云歌曲本地镜像（仅保留 `source='liked'`，PK: `song_id + source + uid`） |
+| `local_likes` | 平台内喜欢列表（PK: `song_id + uid`，与网易云物理隔离） |
+| `radio_sessions` | ★ 电台会话状态（uid 主键：风格/已推荐历史/最近批次） |
+| `messages` | 对话记录（按 uid 隔离，多轮上下文） |
+| `feedback_events` | 反馈事件（skip/dislike/like，用于 mood_check 与推荐回避） |
 | `daily_songs` | 网易云每日推荐歌曲缓存（按 uid + 日刷新） |
 | `daily_playlists` | 网易云每日推荐歌单缓存（按 uid） |
-| `ncm_sync_state` | 同步状态（时间戳 + 计数） |
+| `ncm_sync_state` | 同步状态（**按 uid 主键**：时间戳 + 计数 + 状态） |
+| `taste_profile` | 旧蒸馏画像表（v3.8.0 起不再参与推荐，仅保留历史数据） |
+| `genre_cache` | 旧艺人→流派映射缓存（随蒸馏退役） |
+| `plays` | 播放历史（v3.3 起废弃写入） |
 | `tts_cache` | TTS 音频缓存索引 |
 | `plan` | 调度计划 |
 | `prefs` | 用户偏好（含 Cookie / 音量等） |
@@ -198,7 +204,7 @@ deepaudio/
 
 ## 版本
 
-当前版本：**v3.7.0**（2026-12-16）
+当前版本：**v3.8.0**（2026-12-16）
 
 详见 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) 完整版本演进史。
 

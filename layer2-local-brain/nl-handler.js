@@ -44,6 +44,12 @@ export async function handleNaturalLanguage(userInput, options = {}) {
     // ═══ 1.5) 持久化对话（★ v3.7.0: messages 按 uid 落库，供多轮上下文使用） ═══
     await persistConversation(userInput, decision, uid || options.uid, options.source || 'gui');
 
+    // ═══ 1.6) ★ v3.8.0: 记录电台会话（已推荐历史 + 氛围风格，供下一轮去重/延续） ═══
+    try {
+      const { recordRadioTurn } = await import('./radio-session.js');
+      recordRadioTurn(uid || options.uid, { decision, tracks: decision.play });
+    } catch { /* ignore */ }
+
     logger.info(`nl-handler: LLM decision ready (${llmLatency}ms)`, {
       sayLen: decision.say?.length,
       playCount: decision.play?.length,
