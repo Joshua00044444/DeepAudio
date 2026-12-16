@@ -104,34 +104,78 @@ export async function loadUserInfo() {
 }
 
 /**
- * 验证 cookie 是否仍然有效
- * 通过调用网易云 /user/account 接口检测
- *
+ * 验证 cookie 是否仍然有效（★ v3.8.5: 区分网络错误/过期；离线最多容忍 72h 未验证）
  * @param {string} cookie
- * @returns {Promise<boolean>}
+ * @returns {Promise<{valid: boolean, online: boolean, lastCheckedAt: number, offlineHours?: number}>}
  */
-export async function isCookieValid(cookie) {
-  if (!cookie) return false;
+export async function verifyCookie(cookie) {
+  if (!cookie) return { valid: false, online: true, lastCheckedAt: 0 };
 
   try {
-    // 调 user_account 接口检测登录态
-    // 注意：网易云 cookie 中 MUSIC_U 是关键字段
     const res = await user_account({ cookie });
     const code = res?.body?.code;
-
-    // code 200 表示登录有效
-    // code 301 表示需要登录
     if (code === 200) {
-      logger.debug('isCookieValid: cookie valid');
-      return true;
+      await recordCookieCheck(true);
+      logger.debug('verifyCookie: cookie valid');
+      return { valid: true, online: true, lastCheckedAt: Date.now() };
     }
-
-    logger.info(`isCookieValid: cookie expired (code=${code})`);
-    return false;
+    await recordCookieCheck(false);
+    logger.info(`verifyCookie: cookie expired (code=${code})`);
+    return { valid: false, online: true, lastCheckedAt: Date.now() };
   } catch (e) {
-    logger.error('isCookieValid: check failed', { error: e.message });
-    // 网络错误时保守认为有效，避免频繁重新登录
-    return true;
+    logger.warn('verifyCookie: network error, fallback to offline check', { error: e.message });
+    const check = await getCookieCheck();
+    const baseline = check?.at || await getCookieSavedAt();
+    const ageMs = baseline ? Date.now() - baseline : Infinity;
+    const OFFLINE_TOLERANCE_MS = 72 * 60 * 60 * 1000;
+    if (ageMs > OFFLINE_TOLERANCE_MS) {
+      // 超过 72 小时未验证，强制要求重新校验
+      logger.warn(`verifyCookie: offline for ${Math.round(ageMs / 3600000)}h — revalidation required`);
+      return { valid: false, online: false, lastCheckedAt: baseline || 0, offlineHours: Math.round(ageMs / 3600000) };
+    }
+    const assumed = check?.ok !== false;
+    logger.info(`verifyCookie: offline ${baseline ? Math.round(ageMs / 3600000) + 'h' : 'just now'} — using cached validity (${assumed})`);
+    return { valid: assumed, online: false, lastCheckedAt: baseline || 0 };
+  }
+}
+
+/**
+ * 兼容旧调用：仅返回是否有效
+ */
+export async function isCookieValid(cookie) {
+  const r = await verifyCookie(cookie);
+  return r.valid;
+}
+
+async function recordCookieCheck(ok) {
+  try {
+    const { getDB, saveToDisk } = await import('../../layer2-local-brain/state.js');
+    const db = getDB();
+    db.prepare('INSERT OR REPLACE INTO prefs (key, value, updated_at) VALUES (?, ?, ?)')
+      .run('ncm.cookie_check', JSON.stringify({ ok: !!ok, at: Date.now() }), Date.now());
+    saveToDisk();
+  } catch { /* ignore */ }
+}
+
+export async function getCookieCheck() {
+  try {
+    const { getDB } = await import('../../layer2-local-brain/state.js');
+    const row = getDB().prepare("SELECT value FROM prefs WHERE key = 'ncm.cookie_check'").get();
+    return row?.value ? JSON.parse(row.value) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function getCookieSavedAt() {
+  try {
+    const { getDB } = await import('../../layer2-local-brain/state.js');
+    const row = getDB().prepare("SELECT value FROM prefs WHERE key = 'ncm.cookie'").get();
+    if (!row?.value) return 0;
+    const parsed = JSON.parse(row.value);
+    return parsed?.saved_at || 0;
+  } catch {
+    return 0;
   }
 }
 

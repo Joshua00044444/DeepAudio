@@ -450,6 +450,46 @@ export function toggleLike() {
   }
 }
 
+/**
+ * ★ v3.8.4: 卡片直接喜欢/取消喜欢（不需要先播放）
+ * @param {{song_id?: string, title?: string, artist?: string, album?: string}} track
+ * @returns {{liked: boolean, error?: string}}
+ */
+export function toggleLocalLike(track) {
+  if (!_currentUID) return { liked: false, error: 'not_logged_in' };
+  if (!track) return { liked: false, error: 'missing_track' };
+  const songId = String(track.song_id || `${track.artist || ''}-${track.title || ''}`).trim();
+  if (!songId) return { liked: false, error: 'missing_song' };
+  try {
+    const db = getDB();
+    const existing = db.prepare(
+      'SELECT 1 as ok FROM local_likes WHERE song_id = ? AND uid = ?'
+    ).get(songId, _currentUID);
+
+    if (existing) {
+      db.prepare('DELETE FROM local_likes WHERE song_id = ? AND uid = ?').run(songId, _currentUID);
+      saveToDisk();
+      logger.info(`toggleLocalLike: 💔 removed — ${track.title || songId}`);
+      return { liked: false };
+    }
+
+    db.prepare(
+      `INSERT OR REPLACE INTO local_likes (song_id, title, artist, album, liked_at, uid)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).run(songId, track.title || '', track.artist || '', track.album || '', Date.now(), _currentUID);
+    db.prepare(
+      `INSERT INTO feedback_events (uid, song_id, title, artist, action, reason, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(_currentUID, songId, track.title || '', track.artist || '', 'like', 'card_like', Date.now());
+    saveToDisk();
+    logger.info(`toggleLocalLike: ❤ added — ${track.title || songId}`);
+    return { liked: true };
+  } catch (e) {
+    logger.error('toggleLocalLike: db error', { error: e.message });
+    return { liked: false, error: e.message };
+  }
+}
+
 // ---------------------------------------------------------------------------
 // TTS playback — 独立于音乐队列，不记录播放历史
 // ---------------------------------------------------------------------------

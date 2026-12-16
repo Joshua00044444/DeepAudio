@@ -68,7 +68,7 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | ✅ P0-5 | **taste_profile 多用户互相覆盖**：`saveProfile` 固定写 `id=1` 单行 + 单一 `taste-profile.json` 文件，与 v3.2 UID 隔离设计矛盾（多账号切换后画像是上一个人的） | `layer1-external/distiller/engine.js:414` | taste_profile 表加 uid 列（或 PK 改 id+uid），读写按 uid；`getTasteProfile(uid)` 带 uid 读取，fallback 到文件 | 登录账号 A 同步→登出→登录 B 同步→A 画像不被覆盖 |
 | ✅ P0-6 | **默认模型名疑似无效**：`deepseek-v4-pro` 非 DeepSeek 官方公开命名（官方为 deepseek-chat/reasoner），若 secrets.json 未覆盖 MODEL 会 400，导致一直走静态 fallback | `layer1-external/brain/client.js:20` | 启动时探测：首次 400/模型不存在则 warn 并提示配置；默认值改为官方命名 | 未配置 MODEL 时 LLM 模式可用（`/api/nl` 返回 mode='llm'） |
 | ✅ P0-7 | **TTS 音色参数未生效**：`synthesize(text, voice)` 的 voice 声明了但没传给 `synthesizeEdge` | `layer1-external/voice/tts.js:158-160` | 透传 voice 参数 | 指定不同 voice 合成，文件字节数有差异 |
-| P0-8 | **cookie 校验网络错误误判有效**：`isCookieValid` 网络异常时保守返回 true，可能长期携带失效 cookie | `layer1-external/ncm/cookie-store.js:125` | 网络错误返回 true 可以保留（离线可用），但需加"已离线 N 小时未验证"标记，超 72h 强制重验 | 断网启动 → 恢复网络 → 自动重新校验 |
+| ✅ P0-8 | **cookie 校验网络错误误判有效** |：`isCookieValid` 网络异常时保守返回 true，可能长期携带失效 cookie | `layer1-external/ncm/cookie-store.js:125` | 网络错误返回 true 可以保留（离线可用），但需加"已离线 N 小时未验证"标记，超 72h 强制重验 | 断网启动 → 恢复网络 → 自动重新校验 |
 | ✅ P0-9 | **vitest 配了但没有测试**
 | ✅ P0-10 | **`messages` 表从未写入**：全项目只有建表语句，无 INSERT，`window.js` 读到的对话历史永远为空，多轮上下文未生效（2026-12-16 审查新发现） | `layer2-local-brain/` | 对话结束后写入 user/assistant 消息（带 uid、trace_id） | 连续两轮对话后 `messages` 有记录且 `window.js` 能读出 |
 | ✅ P0-11 | **`mood_check` 读取已废弃 `plays` 表**：v3.3 起 plays 不再写入，连续跳歌检测永远不触发（2026-12-16 审查新发现） | `layer2-local-brain/scheduler.js:136` | 改用可用的信号源或在下轮迭代中降级为 no-op 并记录 | 调度日志不再依赖空表 |
@@ -80,7 +80,7 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | ✅ P1-1 | 推荐播放优先用 song_id | 卡片 ▶ 按钮目前一律走"搜索艺人+歌名取第一条"，LLM 返回的 song_id 直接被弃用。改为：song_id 为纯数字 → 先 `getBestUrl(song_id)` 直连；失败再走搜索兜底 | 有合法 song_id 的推荐 1 次请求即播放；编造 ID 自动回退搜索 |
 | ✅ P1-2 | "三首连播"按钮（已扩展为「播放全部」`play_list` 支持 3/6/9 首） | nl-decision 卡片区新增 "▶ 全部播放"，把 3 首推荐依次入队（复用 P1-1 的解析逻辑） | 点击后队列长度=3，第一首自动播放 |
 | ✅ P1-3 | DJ 播报 TTS（GUI） | v3.6.2 已实现：SSE `nl-say` 自动调用 DeepSeek TTS 播报，另新增 DeepSeek ASR 语音输入（见 DEVELOPMENT §1.1） | 已通过 `/api/tts` + `/api/asr` 实测 |
-| P1-4 | 推荐→喜欢闭环 | 播放推荐歌后 Now Playing 的红心照常写 local_likes；在卡片上直接加 ♡ 按钮（不播放也可喜欢） | 卡片 ♡ → local_likes 出现记录 → "我喜爱的"列表可见 |
+| ✅ P1-4 | 推荐→喜欢闭环（v3.8.4 已实现卡片 ♡ 直接喜欢/取消，写 local_likes + feedback_events） | Now Playing 红心 + 卡片 ♡ 均可收藏 | 卡片 ♡ 后 "我喜爱的" 列表可见 |
 
 ### P2 — CLI-DEVELOPMENT-PLAN 全量落地（v3.7）
 
@@ -100,13 +100,13 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 
 | # | 项目 | 备注 |
 |---|------|------|
-| P3-1 | GUI 音量滑块 + 画像可视化 | 可用纯 Canvas 画流派环形图；新增「今日推荐」面板展示 `/api/daily` |
-| P3-2 | REACT-BITS 动效（策略 C） | `electron/renderer/fx/` 目录已建但为空；按 REACT-BITS-INTEGRATION.md §4.3 的 10 个原生模块逐步移植，Aurora 登录背景最先 |
+| ✅ P3-1 | GUI 音量滑块 + 播放队列 + 今日推荐面板（v3.9.0/3.8.5 已交付；画像可视化改为电台历史统计，后续可选） | 已完成音量滑块、进度条 seek、队列面板、Aurora 背景、今日推荐标签 |
+| ⏳ P3-2 | REACT-BITS 动效（Aurora 登录背景 v3.9.0 已实现；其余原生动效后续按需移植） | 其余模块可后续增量添加 |
 | ❌ P3-3 | 增量蒸馏 | v3.8.0 已弃用蒸馏链路（RAD-001），本项作废 |
-| P3-4 | 灰歌解锁（UnblockNeteaseMusic） | getBestUrl 的 restriction 分类（v3.1 已有）正好是挂载点 |
-| P3-5 | 死代码清理 | `fetchPlaylists`/`fetchHistory`/`hasActiveSession`/`getSongUrl`(deprecated)；仅在 P2 迭代顺带做 |
-| ⏳ P3-6 | 反馈驱动推荐调权 | v3.8.0 已将 `feedback_events` 的 skip/dislike 作为排除列表注入电台上下文；剩余：按喜欢/跳过权重调权 + 卡片 ♡ 直接喜欢（P1-4） |
-| P3-7 | 推荐自动连播 | 语音对话/推荐出卡后可选自动播放首曲或队列续播；推荐数量支持 12+ 分批 |
+| ⏳ P3-4 | 灰歌解锁（v3.10.0 已实现网易云同名版本替代兜底；QQ 音乐外部音源仍为远期） | 外部备选音源需额外服务 |
+| ⏳ P3-5 | 死代码清理（旧 distiller 保留离线参考，user-data 旧 fetchPlaylists/fetchHistory 待清理） | 低优先级 |
+| ✅ P3-6 | 反馈驱动推荐调权（v3.8.4 已实现：like/收藏加权、skip/dislike 降权与排除 + 卡片 ♡） | 已验证候选按反馈信号排序 |
+| ✅ P3-7 | 推荐自动连播（v3.8.4 已实现：队列播完自动 /api/radio/next + enqueue_list；📻 开关） | 电台模式可连续播放 |
 
 ---
 
@@ -155,5 +155,9 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | #4 | v3.7.0 | CLI 移除 + 推荐系统升级 + 数据正确性 | CLI 代码/依赖删除；P0-5/P0-6/P0-9/P0-10/P0-11；每日推荐 R-1；可变数量 R-2；播放全部/song_id 优先 R-3 | `npx vitest run` 12 passed；本地服务 NL count=6 返回 6 首；`daily_songs` 30 首；`messages` 落库 |
 | #5 | v3.8.0 | 去蒸馏电台式推荐 + 同步机制重构 | R-4 电台会话+候选池替代蒸馏画像；R-5 启动恢复会话自动同步、单飞同步服务、sync_state 按 uid、历史来源清理、原子落盘、前端去重 | `npx vitest run` 15 passed；启动日志自动同步成功（3279 首、无蒸馏）；NL 电台模式返回候选歌曲并写入 radio_sessions |
 | #5.1 | v3.8.3 | AI 推荐加速 | 天气缓存+后台刷新不阻塞；候选/对话上下文与 persona 输出长度精简；启动预热天气 | 实测 `/api/nl` 端到端 4.17s（优化前约 16.7s，其中天气阻塞 8s），`buildContextWindow` 8ms |
+| #6 | v3.8.4 | 电台核心闭环 | 卡片♡直接喜欢、反馈加权候选、电台自动续播、语音换一批/播放喜欢 | 冒烟测试 `/api/likes/toggle`、`/api/radio/next` 通过 |
+| #7 | v3.8.5 | Cookie 离线策略 + 今日推荐面板 | P0-8 verifyCookie 72h/online；歌曲库今日推荐标签 | `/api/user/info online=true`；`/api/daily` 面板数据可用 |
+| #8 | v3.9.0 | GUI 增强 | 音量滑块、进度条 seek、播放队列面板、Aurora 登录背景 | 语法检查 + 测试通过 |
+| #9 | v3.10.0 | 种子电台/灰歌兜底/备份 | `/api/similar` 相似歌曲、play 替代版本兜底、`/api/backup/export·import` + 顶栏按钮 | 冒烟测试 `/api/similar` 3 首、`/api/backup/export` 全表统计通过；vitest 15 passed |
 
-**下一迭代建议**：Loop #6 — v3.8.1 电台体验深化（队列临近结束自动续播、反馈加权/卡片喜欢、今日推荐面板）或 P3-1 GUI 增强。
+**下一迭代建议**：Loop #10 — v3.11.0 推荐深化（相似艺人/场景模板/探索度、流式输出先展示 DJ 播报）或继续按需增强电台体验。

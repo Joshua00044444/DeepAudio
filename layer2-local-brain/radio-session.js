@@ -53,13 +53,45 @@ export function getRadioSession(uid) {
 }
 
 /**
- * 收藏歌曲随机抽样候选（真实 song_id）
+ * ★ v3.8.4: 反馈驱动偏好信号（收藏喜欢艺人 + 最近 like 加权；最近 skip/dislike 降权）
  */
-export function getLikedSample(uid, { limit = 40, excludeIds = [] } = {}) {
+function getPreferenceSignals(uid) {
+  const likedArtists = new Map();
+  const skippedArtists = new Map();
+  try {
+    const db = getDB();
+    for (const row of db.prepare(
+      `SELECT artist, COUNT(*) as cnt FROM local_likes
+       WHERE uid = ? AND artist IS NOT NULL AND artist != '' GROUP BY artist`
+    ).all(uid)) {
+      likedArtists.set(row.artist, (likedArtists.get(row.artist) || 0) + row.cnt);
+    }
+    for (const row of db.prepare(
+      `SELECT artist FROM feedback_events
+       WHERE uid = ? AND action = 'like' ORDER BY created_at DESC LIMIT 30`
+    ).all(uid)) {
+      if (row.artist) likedArtists.set(row.artist, (likedArtists.get(row.artist) || 0) + 1);
+    }
+    for (const row of db.prepare(
+      `SELECT artist FROM feedback_events
+       WHERE uid = ? AND action IN ('skip', 'dislike') AND COALESCE(reason, '') != 'track_end'
+       ORDER BY created_at DESC LIMIT 60`
+    ).all(uid)) {
+      if (row.artist) skippedArtists.set(row.artist, (skippedArtists.get(row.artist) || 0) + 1);
+    }
+  } catch { /* DB not ready */ }
+  return { likedArtists, skippedArtists };
+}
+
+/**
+ * 收藏歌曲随机抽样候选（真实 song_id）
+ * ★ v3.8.4: 按反馈信号加权排序：喜欢过的艺人优先，连续被跳过的艺人降权/排除
+ */
+export function getLikedSample(uid, { limit = 40, excludeIds = [], signals = null } = {}) {
   if (!uid) return [];
   try {
     const db = getDB();
-    const fetchLimit = Math.min(200, limit + excludeIds.length + 10);
+    const fetchLimit = Math.min(300, limit + excludeIds.length + 60);
     const rows = db.prepare(
       `SELECT song_id, title, artist, album
        FROM ncm_songs
@@ -67,9 +99,24 @@ export function getLikedSample(uid, { limit = 40, excludeIds = [] } = {}) {
        ORDER BY RANDOM() LIMIT ?`
     ).all(uid, fetchLimit);
     const excluded = new Set(excludeIds.map(String));
-    return rows
-      .filter(r => r.song_id && !excluded.has(String(r.song_id)))
-      .slice(0, limit);
+    const sig = signals || getPreferenceSignals(uid);
+
+    const scored = [];
+    for (const r of rows) {
+      if (!r.song_id || excluded.has(String(r.song_id))) continue;
+      const artist = r.artist || '';
+      const skipped = sig.skippedArtists.get(artist) || 0;
+      const liked = sig.likedArtists.has(artist) ? 1 : 0;
+      // 连续跳过 >=2 次且未被喜欢过 → 直接排除
+      if (skipped >= 2 && !liked) continue;
+      let score = 0;
+      if (liked) score += 2;
+      if (skipped === 1) score -= 1;
+      scored.push({ row: r, score });
+    }
+    // 稳定排序：分数高的优先，同分保持 SQL 随机顺序
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, limit).map(item => item.row);
   } catch (e) {
     logger.debug('radio-session: liked sample failed', { error: e.message });
     return [];
@@ -144,7 +191,8 @@ export function buildRadioContext(uid, { batchSize = DEFAULT_BATCH_SIZE } = {}) 
     if (e.song_id) excludeIds.add(String(e.song_id));
   }
   const daily = getDailyCandidates(uid, 20);
-  const likedSample = getLikedSample(uid, { limit: 20, excludeIds: [...excludeIds] });
+  const signals = getPreferenceSignals(uid);
+  const likedSample = getLikedSample(uid, { limit: 20, excludeIds: [...excludeIds], signals });
 
   return {
     session: {

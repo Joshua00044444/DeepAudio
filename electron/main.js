@@ -95,6 +95,51 @@ function json(res, data, code = 200) {
   res.end(JSON.stringify(data));
 }
 
+function mapTrackDto(t) {
+  return {
+    song_id: t?.song_id || '',
+    title: t?.title || '',
+    artist: t?.artist || '',
+    reason: t?.reason || '',
+    intro: t?.intro || '',
+    source: t?.source || '',
+  };
+}
+
+/**
+ * ★ v3.8.4: 解析一批推荐歌曲的可播放地址（优先真实 song_id 直连，失败回退搜索）
+ */
+async function resolvePlayableTracks(inputTracks, maxTracks = 12) {
+  const { getBestUrl, search } = await import('../layer1-external/music/netease.js');
+  const list = Array.isArray(inputTracks) ? inputTracks.slice(0, maxTracks) : [];
+  const playable = [];
+  for (const t of list) {
+    let song = { song_id: String(t.song_id || ''), title: t.title || '', artist: t.artist || '' };
+    let url = null;
+    if (/^\d+$/.test(song.song_id)) {
+      try {
+        const u = await getBestUrl(song.song_id);
+        if (u?.url) url = u.url;
+      } catch { /* fallback to search */ }
+    }
+    if (!url) {
+      try {
+        const q = [t.artist, t.title].filter(Boolean).join(' ');
+        if (q) {
+          const results = await search(q, 1);
+          if (results[0]) {
+            song = results[0];
+            const u = await getBestUrl(song.song_id);
+            if (u?.url) url = u.url;
+          }
+        }
+      } catch { /* skip */ }
+    }
+    if (url) playable.push({ ...song, url, source: 'recommendation' });
+  }
+  return playable;
+}
+
 async function handleAPI(req, res, body) {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   const path = url.pathname;
@@ -587,7 +632,7 @@ async function handleAPI(req, res, body) {
     // ★ v3.1: 获取用户信息（登录态 + 头像昵称 + 缓存摘要）
     if (path === '/api/user/info') {
       try {
-        const { loadCookie, loadUserInfo, isCookieValid, saveUserInfo } = await import('../layer1-external/ncm/cookie-store.js');
+        const { loadCookie, loadUserInfo, verifyCookie, saveUserInfo } = await import('../layer1-external/ncm/cookie-store.js');
         const cookie = await loadCookie();
         if (!cookie) {
           const player = await import('../layer2-local-brain/player.js');
@@ -623,7 +668,8 @@ async function handleAPI(req, res, body) {
           setSyncUID(uid);
         }
 
-        const valid = await isCookieValid(cookie);
+        const checked = await verifyCookie(cookie);
+        const valid = checked.valid;
         const { getCachedSongCounts, getSyncStatus } = await import('../layer1-external/ncm/sync-manager.js');
         const { isSyncing } = await import('../layer1-external/ncm/sync-service.js');
         const syncStatus = getSyncStatus(uid);
@@ -631,7 +677,8 @@ async function handleAPI(req, res, body) {
 
         return json(res, {
           loggedIn: valid,
-          online: valid,
+          online: checked.online,
+          offlineHours: checked.offlineHours || 0,
           hasCachedSession: !!uid,
           userId: uid,
           nickname: userInfo?.nickname || '',
@@ -646,8 +693,11 @@ async function handleAPI(req, res, body) {
     }
 
     if (path === '/api/check-login') {
-      const { checkCookie } = await import('../layer1-external/ncm/account.js');
-      return json(res, { loggedIn: await checkCookie() });
+      const { verifyCookie } = await import('../layer1-external/ncm/cookie-store.js');
+      const { loadCookie } = await import('../layer1-external/ncm/cookie-store.js');
+      const cookie = await loadCookie();
+      const checked = await verifyCookie(cookie);
+      return json(res, { loggedIn: checked.valid, online: checked.online });
     }
 
     // ★ v3.1: 退出登录（保留本地缓存数据）
@@ -903,12 +953,7 @@ async function handleAPI(req, res, body) {
             // ★ 实时推送 LLM 推荐（DJ 播报已在 nl-say 推送，此处推送理由+赏析卡片）
             broadcastSSE('nl-decision', {
               reason: decision?.reason || '',
-              tracks: tracks.map(t => ({
-                song_id: t.song_id || '', title: t.title || '', artist: t.artist || '',
-                reason: t.reason || '',
-                intro: t.intro || '',
-                source: t.source || '',
-              })),
+              tracks: tracks.map(mapTrackDto),
               mode: mode || 'llm',
             });
           },
@@ -920,12 +965,7 @@ async function handleAPI(req, res, body) {
           decision: {
             say: result.decision?.say || '',
             reason: result.decision?.reason || '',
-            play: (result.decision?.play || []).map(s => ({
-              song_id: s.song_id || '', title: s.title || '', artist: s.artist || '',
-              reason: s.reason || '',
-              intro: s.intro || '',
-              source: s.source || '',
-            })),
+            play: (result.decision?.play || []).map(mapTrackDto),
           },
           mode: result.mode,
           latency_ms: result.latency_ms,
@@ -973,48 +1013,104 @@ async function handleAPI(req, res, body) {
         case 'dislike': await player.feedback(-1); break;
         case 'play': {
           if (payload) {
-            const { getBestUrl } = await import('../layer1-external/music/netease.js');
-            const u = await getBestUrl(payload.song_id);
-            if (u?.url) await player.play([{ ...payload, url: u.url, source: 'user_command' }]);
+            const { getBestUrl, search } = await import('../layer1-external/music/netease.js');
+            let playPayload = { ...payload };
+            let u = null;
+            if (/^\d+$/.test(String(payload.song_id || ''))) {
+              u = await getBestUrl(payload.song_id);
+            }
+            // ★ v3.10.0: 原曲不可播（灰歌/版权）时自动搜索同名替代版本
+            if (!u?.url) {
+              const q = [payload.artist, payload.title].filter(Boolean).join(' ');
+              if (q) {
+                try {
+                  const results = await search(q, 3);
+                  for (const alt of results) {
+                    if (String(alt.song_id) === String(payload.song_id)) continue;
+                    const au = await getBestUrl(alt.song_id);
+                    if (au?.url) { u = au; playPayload = { ...alt }; break; }
+                  }
+                } catch { /* ignore */ }
+              }
+            }
+            if (u?.url) await player.play([{ ...playPayload, url: u.url, source: 'user_command' }]);
           }
           break;
         }
         case 'play_list': {
-          // ★ v3.7.0: 批量播放推荐列表（优先真实 song_id 直连，失败回退搜索）
-          const { getBestUrl, search } = await import('../layer1-external/music/netease.js');
-          const inputTracks = Array.isArray(payload?.tracks) ? payload.tracks.slice(0, 12) : [];
-          const playable = [];
-          for (const t of inputTracks) {
-            let song = { song_id: String(t.song_id || ''), title: t.title || '', artist: t.artist || '' };
-            let url = null;
-            if (/^\d+$/.test(song.song_id)) {
-              try {
-                const u = await getBestUrl(song.song_id);
-                if (u?.url) url = u.url;
-              } catch { /* fallback to search */ }
-            }
-            if (!url) {
-              try {
-                const q = [t.artist, t.title].filter(Boolean).join(' ');
-                if (q) {
-                  const results = await search(q, 1);
-                  if (results[0]) {
-                    song = results[0];
-                    const u = await getBestUrl(song.song_id);
-                    if (u?.url) url = u.url;
-                  }
-                }
-              } catch { /* skip */ }
-            }
-            if (url) playable.push({ ...song, url, source: 'recommendation' });
-          }
+          // ★ v3.7.0/v3.8.4: 批量播放推荐列表（优先真实 song_id 直连，失败回退搜索）
+          const playable = await resolvePlayableTracks(payload?.tracks);
           if (playable.length > 0) {
             await player.play(playable);
           }
-          return json(res, { ...player.getStatus(), resolved: playable.length, requested: inputTracks.length });
+          const requested = Array.isArray(payload?.tracks) ? Math.min(payload.tracks.length, 12) : 0;
+          return json(res, { ...player.getStatus(), resolved: playable.length, requested });
+        }
+        case 'enqueue_list': {
+          // ★ v3.8.4: 电台自动续播 — 追加到队列末尾（不打断当前播放；空闲时自动开始）
+          const playable = await resolvePlayableTracks(payload?.tracks);
+          if (playable.length > 0) {
+            const st = player.getStatus();
+            if (st.current && (st.state === 'playing' || st.state === 'paused' || st.state === 'fetching')) {
+              player.enqueue(playable);
+            } else {
+              await player.play(playable);
+            }
+          }
+          const requested = Array.isArray(payload?.tracks) ? Math.min(payload.tracks.length, 12) : 0;
+          return json(res, { ...player.getStatus(), resolved: playable.length, requested });
         }
       }
       return json(res, player.getStatus());
+    }
+
+    // ★ v3.8.4: 推荐卡片直接喜欢/取消喜欢（不需要播放）
+    if (path === '/api/likes/toggle' && req.method === 'POST') {
+      try {
+        const player = await import('../layer2-local-brain/player.js');
+        const r = player.toggleLocalLike(body);
+        if (r.error === 'not_logged_in') return json(res, { success: false, error: 'not_logged_in' }, 401);
+        return json(res, { success: !r.error, ...r });
+      } catch (e) {
+        return json(res, { success: false, error: e.message }, 500);
+      }
+    }
+
+    // ★ v3.8.4: 电台自动续播 — 延续当前电台氛围生成下一批推荐
+    if (path === '/api/radio/next' && req.method === 'POST') {
+      try {
+        const player = await import('../layer2-local-brain/player.js');
+        const uid = player.getCurrentUID();
+        if (!uid) return json(res, { success: false, error: 'not_logged_in' }, 401);
+        const count = Math.max(1, Math.min(10, parseInt(body.count) || 3));
+        const prompt = body.prompt || '请延续当前电台氛围，继续推荐下一批歌曲，避免与上一批重复';
+        const { handleNaturalLanguage } = await import('../layer2-local-brain/nl-handler.js');
+        const result = await handleNaturalLanguage(prompt, {
+          count,
+          source: 'radio',
+          onSay: (say) => broadcastSSE('nl-say', { say, auto: true, timestamp: Date.now() }),
+          onTracks: (tracks, decision, mode) => broadcastSSE('nl-decision', {
+            reason: decision?.reason || '',
+            tracks: tracks.map(mapTrackDto),
+            mode: mode || 'llm',
+            auto: true,
+          }),
+        });
+        return json(res, {
+          success: result.success,
+          decision: {
+            say: result.decision?.say || '',
+            reason: result.decision?.reason || '',
+            play: (result.decision?.play || []).map(mapTrackDto),
+          },
+          mode: result.mode,
+          latency_ms: result.latency_ms,
+          error: result.error,
+        });
+      } catch (e) {
+        logger.error('API: radio next failed', { error: e.message });
+        return json(res, { success: false, error: e.message }, 500);
+      }
     }
 
     // ★ v3.3: 获取平台内喜欢列表（local_likes 表，与网易云隔离）
@@ -1044,6 +1140,114 @@ async function handleAPI(req, res, body) {
       const limit = Math.min(parseInt(url.searchParams.get('limit') || '15'), 30);
       const { search } = await import('../layer1-external/music/netease.js');
       return json(res, await search(q || '', limit));
+    }
+
+    // ★ v3.10.0: 相似歌曲（种子电台）
+    if (path === '/api/similar') {
+      const songId = url.searchParams.get('song_id');
+      const limit = Math.min(parseInt(url.searchParams.get('limit') || '5'), 10);
+      if (!songId) return json(res, { success: false, error: 'missing song_id' }, 400);
+      try {
+        const { getSimilarSongs } = await import('../layer1-external/music/netease.js');
+        const songs = await getSimilarSongs(songId);
+        return json(res, (songs || []).slice(0, limit));
+      } catch (e) {
+        return json(res, { success: false, error: e.message }, 500);
+      }
+    }
+
+    // ★ v3.10.0: 跨设备备份导出 / 导入（仅当前登录用户的数据，不含 Cookie）
+    if (path === '/api/backup/export') {
+      try {
+        const player = await import('../layer2-local-brain/player.js');
+        const uid = player.getCurrentUID();
+        if (!uid) return json(res, { success: false, error: 'not_logged_in' }, 401);
+        const { getDB } = await import('../layer2-local-brain/state.js');
+        const db = getDB();
+        const tables = {
+          ncm_songs: db.prepare("SELECT song_id,title,artist,album,source,added_at FROM ncm_songs WHERE source='liked' AND uid=?").all(uid),
+          local_likes: db.prepare('SELECT song_id,title,artist,album,liked_at FROM local_likes WHERE uid=?').all(uid),
+          radio_sessions: db.prepare('SELECT style,queue_json,played_json,last_batch_json,batch_size,updated_at FROM radio_sessions WHERE uid=?').all(uid),
+          messages: db.prepare('SELECT trace_id,role,content,source,created_at FROM messages WHERE uid=?').all(uid),
+          feedback_events: db.prepare('SELECT song_id,title,artist,action,reason,created_at FROM feedback_events WHERE uid=?').all(uid),
+          daily_songs: db.prepare('SELECT song_id,title,artist,album,reason,fetched_at FROM daily_songs WHERE uid=?').all(uid),
+          daily_playlists: db.prepare('SELECT playlist_id,name,cover,track_count,fetched_at FROM daily_playlists WHERE uid=?').all(uid),
+          ncm_sync_state: db.prepare('SELECT last_sync_at,sync_type,liked_count,status,error_message,updated_at FROM ncm_sync_state WHERE uid=?').all(uid),
+        };
+        return json(res, {
+          success: true,
+          version: '3.10.0',
+          exportedAt: Date.now(),
+          uid,
+          tables,
+        });
+      } catch (e) {
+        return json(res, { success: false, error: e.message }, 500);
+      }
+    }
+
+    if (path === '/api/backup/import' && req.method === 'POST') {
+      try {
+        const player = await import('../layer2-local-brain/player.js');
+        const uid = player.getCurrentUID();
+        if (!uid) return json(res, { success: false, error: 'not_logged_in' }, 401);
+        const tables = body?.tables;
+        if (!tables || typeof tables !== 'object') return json(res, { success: false, error: 'invalid backup' }, 400);
+        const { getDB, saveToDisk } = await import('../layer2-local-brain/state.js');
+        const db = getDB();
+        const counts = {};
+        const safe = (arr) => (Array.isArray(arr) ? arr : []);
+        const tx = (name, deleteSql, insertSql, fieldFn, rows) => {
+          db.prepare(deleteSql).run(uid);
+          const stmt = db.prepare(insertSql);
+          let n = 0;
+          for (const raw of safe(rows)) {
+            try { const f = fieldFn(raw || {}); if (f) { stmt.run(...f); n++; } } catch { /* skip bad row */ }
+          }
+          counts[name] = n;
+        };
+
+        tx('ncm_songs', 'DELETE FROM ncm_songs WHERE uid = ?',
+          `INSERT OR REPLACE INTO ncm_songs (song_id,title,artist,album,source,added_at,uid) VALUES (?,?,?,?,?,?,?)`,
+          r => r.song_id ? [String(r.song_id), String(r.title || ''), String(r.artist || ''), String(r.album || ''), 'liked', Number(r.added_at) || Date.now(), uid] : null,
+          tables.ncm_songs);
+        tx('local_likes', 'DELETE FROM local_likes WHERE uid = ?',
+          `INSERT OR REPLACE INTO local_likes (song_id,title,artist,album,liked_at,uid) VALUES (?,?,?,?,?,?)`,
+          r => r.song_id ? [String(r.song_id), String(r.title || ''), String(r.artist || ''), String(r.album || ''), Number(r.liked_at) || Date.now(), uid] : null,
+          tables.local_likes);
+        tx('radio_sessions', 'DELETE FROM radio_sessions WHERE uid = ?',
+          `INSERT OR REPLACE INTO radio_sessions (uid,style,queue_json,played_json,last_batch_json,batch_size,updated_at) VALUES (?,?,?,?,?,?,?)`,
+          r => [uid, String(r.style || ''), String(r.queue_json || '[]'), String(r.played_json || '[]'), String(r.last_batch_json || '[]'), Number(r.batch_size) || 3, Number(r.updated_at) || Date.now()],
+          tables.radio_sessions);
+        tx('messages', 'DELETE FROM messages WHERE uid = ?',
+          `INSERT INTO messages (trace_id,role,content,source,created_at,uid) VALUES (?,?,?,?,?,?)`,
+          r => r.content ? [String(r.trace_id || ''), String(r.role || 'user'), String(r.content), String(r.source || 'import'), Number(r.created_at) || Date.now(), uid] : null,
+          tables.messages);
+        tx('feedback_events', 'DELETE FROM feedback_events WHERE uid = ?',
+          `INSERT INTO feedback_events (uid,song_id,title,artist,action,reason,created_at) VALUES (?,?,?,?,?,?,?)`,
+          r => r.action ? [uid, String(r.song_id || ''), String(r.title || ''), String(r.artist || ''), String(r.action), r.reason ?? null, Number(r.created_at) || Date.now()] : null,
+          tables.feedback_events);
+        tx('daily_songs', 'DELETE FROM daily_songs WHERE uid = ?',
+          `INSERT OR REPLACE INTO daily_songs (song_id,title,artist,album,reason,fetched_at,uid) VALUES (?,?,?,?,?,?,?)`,
+          r => r.song_id ? [String(r.song_id), String(r.title || ''), String(r.artist || ''), String(r.album || ''), String(r.reason || ''), Number(r.fetched_at) || Date.now(), uid] : null,
+          tables.daily_songs);
+        tx('daily_playlists', 'DELETE FROM daily_playlists WHERE uid = ?',
+          `INSERT OR REPLACE INTO daily_playlists (playlist_id,name,cover,track_count,fetched_at,uid) VALUES (?,?,?,?,?,?)`,
+          r => r.playlist_id ? [String(r.playlist_id), String(r.name || ''), String(r.cover || ''), Number(r.track_count) || 0, Number(r.fetched_at) || Date.now(), uid] : null,
+          tables.daily_playlists);
+        tx('ncm_sync_state', 'DELETE FROM ncm_sync_state WHERE uid = ?',
+          `INSERT OR REPLACE INTO ncm_sync_state (uid,last_sync_at,sync_type,liked_count,status,error_message,updated_at) VALUES (?,?,?,?,?,?,?)`,
+          r => [uid, Number(r.last_sync_at) || Date.now(), String(r.sync_type || 'import'), Number(r.liked_count) || 0, String(r.status || 'done'), r.error_message ?? null, Number(r.updated_at) || Date.now()],
+          tables.ncm_sync_state);
+        saveToDisk();
+        logger.info('API: backup imported', counts);
+        // 导入后推送一次收藏数（不改动前端结构）
+        const total = counts.ncm_songs || 0;
+        return json(res, { success: true, imported: counts, totalSongs: total });
+      } catch (e) {
+        logger.error('API: backup import failed', { error: e.message });
+        return json(res, { success: false, error: e.message }, 500);
+      }
     }
 
     // ★ v3.8.0: 蒸馏画像已废弃；保留 /api/taste 返回即时 SQL 统计（只读，不跑蒸馏）
