@@ -295,6 +295,9 @@ function showAppreciationCards(tracks) {
       ${intro ? `<div class="appreciation-text">${esc(intro)}</div>` : ''}
     </div>`;
   });
+  if (tracks.length > 0) {
+    html += `<div class="appreciation-hint">🎤 可语音或文字回复：「播放第 1 首」「播放全部」「下一首」</div>`;
+  }
   if (!html) return;
   el.innerHTML = html;
   c.appendChild(el);
@@ -382,17 +385,23 @@ async function playRecommendation(index, tracks, btnEl) {
 }
 
 // ★ v3.7.0: 播放全部推荐（后端解析直链/搜索兜底并整批入队）
+async function playTracksQueue(tracks) {
+  if (!tracks || !tracks.length) return { resolved: 0, requested: 0 };
+  const r = await api('/api/player', {
+    action: 'play_list',
+    payload: { tracks: tracks.map(t => ({ song_id: t.song_id || '', title: t.title || '', artist: t.artist || '' })) },
+  });
+  return { resolved: r?.resolved || 0, requested: tracks.length };
+}
+
 async function playAllRecommendations(tracks, btn) {
   if (!tracks || !tracks.length) return;
   if (btn?.disabled) return;
   if (btn) { btn.disabled = true; btn.textContent = `⏳ 正在解析 ${tracks.length} 首...`; }
   try {
-    const r = await api('/api/player', {
-      action: 'play_list',
-      payload: { tracks: tracks.map(t => ({ song_id: t.song_id || '', title: t.title || '', artist: t.artist || '' })) },
-    });
+    const r = await playTracksQueue(tracks);
     if (r.resolved > 0) {
-      addChat('info', `📋 已加入播放队列：解析成功 ${r.resolved}/${tracks.length} 首`);
+      addChat('info', `📋 已加入播放队列：解析成功 ${r.resolved}/${r.requested} 首`);
     } else {
       addChat('info', '⚠ 推荐歌曲暂时无法解析播放地址');
     }
@@ -1102,6 +1111,129 @@ if (voiceBtn) {
 }
 
 // ---------------------------------------------------------------------------
+// ★ v3.8.2: 语音/文字点播指令 — 对已推荐歌曲直接执行播放控制（不经过 LLM）
+// ---------------------------------------------------------------------------
+const CN_DIGITS = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+
+function parseSpokenNumber(token) {
+  if (/^\d+$/.test(token)) return parseInt(token, 10);
+  if (!token) return NaN;
+  if (token.length === 1) return CN_DIGITS[token] ?? NaN;
+  if (token.startsWith('十')) {
+    const rest = token.slice(1);
+    return 10 + (rest ? (CN_DIGITS[rest] ?? NaN) : 0);
+  }
+  if (token.includes('十')) {
+    const [a, b] = token.split('十');
+    const tens = (CN_DIGITS[a] ?? 1) * 10;
+    const ones = b ? (CN_DIGITS[b] ?? 0) : 0;
+    return tens + ones;
+  }
+  return CN_DIGITS[token] ?? NaN;
+}
+
+async function searchAndPlaySong(query) {
+  const q = String(query || '').trim();
+  if (!q) return;
+  try {
+    const results = await api(`/api/search?q=${encodeURIComponent(q)}`);
+    if (results.length > 0) {
+      await api('/api/player', { action: 'play', payload: results[0] });
+    } else {
+      addChat('info', `⚠ 未找到匹配歌曲：${q}`);
+    }
+  } catch {
+    addChat('info', '⚠ 搜索失败');
+  }
+}
+
+/**
+ * 识别并执行语音点播/播放控制指令
+ * @returns {Promise<boolean>} 是否已被识别处理
+ */
+async function handlePlaybackIntent(rawText) {
+  const text = String(rawText || '').trim();
+  if (!text) return false;
+  const compact = text
+    .replace(/\s+/g, '')
+    .replace(/[，。！？!?~～…、]/g, '')
+    .replace(/[吧呗呀啊哈嘛]+$/g, '');
+
+  // 播放控制
+  if (/^(下一首|切歌|换一首|跳过|换歌|下一曲)$/.test(compact)) {
+    await api('/api/player', { action: 'skip' });
+    return true;
+  }
+  if (/^(暂停|暂停播放|停止|停止播放|别放了|停一下)$/.test(compact)) {
+    await api('/api/player', { action: 'pause' });
+    return true;
+  }
+  if (/^(继续|继续播放|恢复|恢复播放|接着放|接着播放)$/.test(compact)) {
+    await api('/api/player', { action: 'resume' });
+    return true;
+  }
+
+  const playVerb = /(播放|放|来|听|播|要)/.test(compact);
+  const numToken = '[0-9零一二两三四五六七八九十]+';
+
+  // 播放全部 / 都放一遍
+  const allTok = /(全部|都|所有|全放|整批|这些)/.test(compact);
+  if (allTok && playVerb && compact.length <= 14 && !new RegExp(`第${numToken}(?:首|个)`).test(compact)) {
+    const tracks = _recommendationTracks || [];
+    if (!tracks.length) {
+      addChat('info', '还没有推荐歌曲，先让我推荐几首再让我播放吧～');
+      return true;
+    }
+    await playTracksQueue(tracks).then(r => {
+      if (!r.resolved) addChat('info', '⚠ 推荐歌曲暂时无法解析播放地址');
+    }).catch(() => addChat('info', '⚠ 播放失败'));
+    return true;
+  }
+
+  // 播放第 N 首 / 第 N 首和 M 首 / 第一首
+  const idxRe = new RegExp(`第(${numToken})(?:首|个)?`, 'g');
+  const idxMatches = [...compact.matchAll(idxRe)];
+  if (idxMatches.length) {
+    const exactOnly = new RegExp(`^第${numToken}(?:首|个)?$`).test(compact);
+    if (exactOnly || playVerb) {
+      const nums = [];
+      for (const m of idxMatches) {
+        const n = parseSpokenNumber(m[1]);
+        if (Number.isFinite(n) && n > 0 && !nums.includes(n)) nums.push(n);
+      }
+      if (!nums.length) return false;
+      const tracks = _recommendationTracks || [];
+      if (!tracks.length) {
+        addChat('info', '还没有推荐歌曲，先让我推荐几首再让我播放吧～');
+        return true;
+      }
+      const invalid = nums.filter(n => n > tracks.length);
+      if (invalid.length) {
+        addChat('info', `⚠ 当前推荐只有 ${tracks.length} 首，没有第 ${invalid.join('、')} 首`);
+        return true;
+      }
+      const selected = nums.map(n => tracks[n - 1]).filter(Boolean);
+      try {
+        const r = await playTracksQueue(selected);
+        if (!r.resolved) addChat('info', '⚠ 推荐歌曲暂时无法解析播放地址');
+      } catch {
+        addChat('info', '⚠ 播放失败');
+      }
+      return true;
+    }
+  }
+
+  // 播放 <歌名/艺人>（支持无空格中文点播，如「播放周杰伦」）
+  const m = compact.match(/^(?:play|播放)(.+)$/i);
+  if (m && m[1]) {
+    await searchAndPlaySong(m[1]);
+    return true;
+  }
+
+  return false;
+}
+
+// ---------------------------------------------------------------------------
 // Send message
 // ---------------------------------------------------------------------------
 async function handleSend() {
@@ -1110,6 +1242,11 @@ async function handleSend() {
   if (!text) return;
   input.value = '';
   addChat('user', text);
+
+  // ★ v3.8.2: 先识别语音/文字点播与播放控制指令（播放第N首/播放全部/暂停/下一首等）
+  try {
+    if (await handlePlaybackIntent(text)) return;
+  } catch { /* 继续走后续正常链路 */ }
 
   // 快速搜索：仅 play/播放 前缀，或纯歌名/艺人名短查询（无中文描述词）
   const isPlayCmd = /^(play|播放)\s+/i.test(text);

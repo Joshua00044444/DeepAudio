@@ -409,6 +409,10 @@ body {
   line-height: 1.7; padding-left: 2px;
   text-align: justify;
 }
+.appreciation-hint {
+  margin-top: 8px; font-size: 11px; color: var(--text-muted);
+  text-align: center; opacity: 0.85;
+}
 
 /* Morning brief */
 .brief-card {
