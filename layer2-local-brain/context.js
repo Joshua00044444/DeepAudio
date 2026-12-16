@@ -137,7 +137,7 @@ function buildUserSlot(slots) {
     // ★ v3.3: 注入用户最近喜爱的歌曲（来自 local_likes，帮助 LLM 个性化推荐）
     if (slots.state.recent_plays?.length > 0) {
       const recentTrackNames = slots.state.recent_plays
-        .slice(-15)
+        .slice(-8)
         .map((p, i) => `${i + 1}. ${p.artist} - ${p.title}`)
         .join('\n');
       lines.push(`## 用户最近喜爱的歌曲\n${recentTrackNames}`);
@@ -147,8 +147,8 @@ function buildUserSlot(slots) {
       const history = slots.state.recent_messages
         .slice()
         .reverse()
-        .slice(-10)
-        .map(m => `${m.role === 'user' ? '用户' : 'DJ'}：${String(m.content || '').replace(/\s+/g, ' ').slice(0, 180)}`)
+        .slice(-6)
+        .map(m => `${m.role === 'user' ? '用户' : 'DJ'}：${String(m.content || '').replace(/\s+/g, ' ').slice(0, 140)}`)
         .join('\n');
       lines.push(`## 最近对话\n${history}`);
     }
@@ -167,7 +167,7 @@ function buildUserSlot(slots) {
     // ★ v3.8.0: 反馈排除（用户刚跳过/不喜欢的歌曲，避免再推）
     if (slots.state.radio?.exclusions?.length > 0) {
       const ex = slots.state.radio.exclusions
-        .slice(0, 10)
+        .slice(0, 8)
         .map(e => `- ${e.artist || ''} - ${e.title || ''}`.trim())
         .filter(Boolean)
         .join('\n');
@@ -177,7 +177,7 @@ function buildUserSlot(slots) {
     // ★ v3.8.0: 收藏候选池（真实 song_id，替代蒸馏画像）
     if (slots.state.radio?.likedSample?.length > 0) {
       const likedLines = slots.state.radio.likedSample
-        .slice(0, 30)
+        .slice(0, 18)
         .map((s, i) => `${i + 1}. [id:${s.song_id}] ${s.artist} - ${s.title}`)
         .join('\n');
       lines.push(`## 收藏候选池（从用户「我喜欢的音乐」抽样，均为真实歌曲，可直接选用）\n${likedLines}`);
@@ -187,7 +187,7 @@ function buildUserSlot(slots) {
     if (slots.state.radio?.daily?.songs?.length > 0) {
       const daily = slots.state.radio.daily;
       const songLines = daily.songs
-        .slice(0, 25)
+        .slice(0, 15)
         .map((s, i) => `${i + 1}. [id:${s.song_id}] ${s.artist} - ${s.title}`)
         .join('\n');
       let block = `## 网易云每日推荐（今日真实候选歌曲，可选用并直接引用其中的 song_id）\n${songLines}`;

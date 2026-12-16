@@ -154,5 +154,6 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | #3 | v3.6.2 | GUI 语音对话（DeepSeek ASR + TTS） | 语音输入 🎤 + 回答语音播报 🔊 + 本地 TTS 链修复 | `/api/tts` 返回 `audio/wav`；`/api/asr` 识别文本；`node --check` 通过 |
 | #4 | v3.7.0 | CLI 移除 + 推荐系统升级 + 数据正确性 | CLI 代码/依赖删除；P0-5/P0-6/P0-9/P0-10/P0-11；每日推荐 R-1；可变数量 R-2；播放全部/song_id 优先 R-3 | `npx vitest run` 12 passed；本地服务 NL count=6 返回 6 首；`daily_songs` 30 首；`messages` 落库 |
 | #5 | v3.8.0 | 去蒸馏电台式推荐 + 同步机制重构 | R-4 电台会话+候选池替代蒸馏画像；R-5 启动恢复会话自动同步、单飞同步服务、sync_state 按 uid、历史来源清理、原子落盘、前端去重 | `npx vitest run` 15 passed；启动日志自动同步成功（3279 首、无蒸馏）；NL 电台模式返回候选歌曲并写入 radio_sessions |
+| #5.1 | v3.8.3 | AI 推荐加速 | 天气缓存+后台刷新不阻塞；候选/对话上下文与 persona 输出长度精简；启动预热天气 | 实测 `/api/nl` 端到端 4.17s（优化前约 16.7s，其中天气阻塞 8s），`buildContextWindow` 8ms |
 
 **下一迭代建议**：Loop #6 — v3.8.1 电台体验深化（队列临近结束自动续播、反馈加权/卡片喜欢、今日推荐面板）或 P3-1 GUI 增强。

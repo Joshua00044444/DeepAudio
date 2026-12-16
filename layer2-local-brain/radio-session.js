@@ -138,13 +138,13 @@ export function getFeedbackExclusions(uid, limit = 20) {
 export function buildRadioContext(uid, { batchSize = DEFAULT_BATCH_SIZE } = {}) {
   if (!uid) return null;
   const session = getRadioSession(uid);
-  const exclusions = getFeedbackExclusions(uid, 20);
+  const exclusions = getFeedbackExclusions(uid, 12);
   const excludeIds = new Set(session.played.slice(-120).map(String));
   for (const e of exclusions) {
     if (e.song_id) excludeIds.add(String(e.song_id));
   }
-  const daily = getDailyCandidates(uid, 30);
-  const likedSample = getLikedSample(uid, { limit: 40, excludeIds: [...excludeIds] });
+  const daily = getDailyCandidates(uid, 20);
+  const likedSample = getLikedSample(uid, { limit: 20, excludeIds: [...excludeIds] });
 
   return {
     session: {

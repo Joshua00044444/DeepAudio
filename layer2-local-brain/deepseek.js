@@ -47,9 +47,12 @@ export async function callLLM({ userInput, contextSlots = {}, count = 3 }) {
     // 1) 构建完整 Context Window（自动注入 taste + env + state + daily）
     const messages = await buildContextWindow(contextSlots);
 
-    // 2) 追加用户本轮输入 + 推荐数量要求
+    // 2) 追加用户本轮输入 + 推荐数量/输出长度要求（控制输出长度以加速响应）
     const desired = normalizeCount(count);
-    const countHint = `\n\n[本次要求：play 数组请返回 ${desired} 首歌曲${desired > 3 ? '；为控制长度，每首 intro 请精简到 60~100 字' : ''}]`;
+    const lenHint = desired > 3
+      ? '每首 intro 精简到 40~70 字，reason 20~50 字'
+      : '每首 intro 控制在 80~120 字，reason 20~50 字';
+    const countHint = `\n\n[本次要求：play 数组请返回 ${desired} 首歌曲；${lenHint}；整体 reason 40~100 字]`;
     messages.push({ role: 'user', content: userInput + countHint });
 
     // 3) 调用 DeepSeek（chat 内部已有 3 次重试 + 指数退避）
@@ -57,7 +60,7 @@ export async function callLLM({ userInput, contextSlots = {}, count = 3 }) {
     const response = await brainChat(messages, {
       jsonMode: true,
       temperature: 0.7,
-      maxTokens: desired > 3 ? 8192 : 4096,
+      maxTokens: desired > 3 ? 6144 : 3072,
     });
 
     // 4) 解析响应

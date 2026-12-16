@@ -32,6 +32,7 @@ import { buildRadioContext } from '../layer2-local-brain/radio-session.js';
  * @returns {Promise<Array<{role: string, content: string}>>}
  */
 export async function buildContextWindow(overrides = {}) {
+  const ctxStart = Date.now();
   logger.debug('buildContextWindow: assembling radio context...');
 
   // ★ v3.8.0: 先取 UID，候选/喜欢/对话/每日推荐全部按 UID 隔离
@@ -51,10 +52,10 @@ export async function buildContextWindow(overrides = {}) {
     if (uid) {
       // 最近红心歌曲（平台内喜欢）
       recentPlays = db.prepare(
-        `SELECT artist, title FROM local_likes WHERE uid = ? ORDER BY liked_at DESC LIMIT 50`
+        `SELECT artist, title FROM local_likes WHERE uid = ? ORDER BY liked_at DESC LIMIT 20`
       ).all(uid);
       recentMessages = db.prepare(
-        `SELECT role, content FROM messages WHERE uid = ? ORDER BY created_at DESC LIMIT 20`
+        `SELECT role, content FROM messages WHERE uid = ? ORDER BY created_at DESC LIMIT 12`
       ).all(uid);
 
       const lastLike = db.prepare(
@@ -74,11 +75,11 @@ export async function buildContextWindow(overrides = {}) {
     now: Date.now(),
   };
 
-  // 尝试获取天气（不阻塞）
+  // 天气：★ v3.8.3 仅用内存缓存/后台刷新，不阻塞 LLM 请求
   if (!overrides.env?.weather) {
     try {
       const { getCurrentWeather } = await import('../layer1-external/voice/weather.js');
-      env.weather = await getCurrentWeather();
+      env.weather = await getCurrentWeather('auto', { wait: false });
     } catch { /* ignore */ }
   }
 
@@ -103,7 +104,9 @@ export async function buildContextWindow(overrides = {}) {
     },
   };
 
-  return assemble(slots);
+  const messages = assemble(slots);
+  logger.debug(`buildContextWindow: built in ${Date.now() - ctxStart}ms`);
+  return messages;
 }
 
 // ---------------------------------------------------------------------------

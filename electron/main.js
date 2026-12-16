@@ -1279,6 +1279,11 @@ async function boot() {
   // ★ v3.8.0: 启动即恢复登录会话（设置 UID / syncUID / 认领遗留数据）
   await restoreSession();
 
+  // ★ v3.8.3: 启动后台预热天气缓存（之后 AI 推荐不再等待天气网络请求）
+  import('../layer1-external/voice/weather.js')
+    .then(w => w.refreshWeatherInBackground())
+    .catch(() => {});
+
   server.listen(PORT, () => {
     logger.info(`Desktop: http://localhost:${PORT}`);
 
