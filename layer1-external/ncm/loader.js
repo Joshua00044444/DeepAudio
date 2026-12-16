@@ -40,6 +40,7 @@ export const {
   cloudsearch,
   search_hot,
   search_suggest,
+  artist_detail,
 
   // 歌曲
   song_url_v1,

@@ -102,6 +102,10 @@ async function writeCache(artist, genres, confidence) {
  */
 async function lookupViaAPI(artist) {
   try {
+    // 必须先 import 再调用，避免 TDZ（Cannot access 'getCookie' before initialization）
+    const { getCookie } = await import('../ncm/account.js');
+    const { search, artist_detail } = await import('../ncm/loader.js');
+
     const cookie = await getCookie();
     if (!cookie) {
       logger.debug(`genre-map: no cookie, skip API lookup for "${artist}"`);
@@ -109,9 +113,6 @@ async function lookupViaAPI(artist) {
     }
 
     // 方案1: 先搜索艺人获取 ID
-    const { search, artist_detail } = await import('../ncm/loader.js');
-    const { getCookie } = await import('../ncm/account.js');
-
     const res = await search({ keywords: artist, type: 100, limit: 1, cookie });
     const artists = res?.body?.result?.artists;
     if (!artists || artists.length === 0) {

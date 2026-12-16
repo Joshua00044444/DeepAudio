@@ -1,0 +1,147 @@
+# DeepAudio 更新迭代 Loop — v3.6 起的开发循环规约
+
+> 版本: v1.0（基于 v3.5.1 代码审查）
+> 日期: 2026-08-22
+> 性质: 迭代开发循环规约 + 优先级 Backlog
+> 前置: `REQUIREMENTS.md`（需求）、`DEVELOPMENT.md`（版本演进史）
+
+---
+
+## 0. 现状快照（v3.5.1 代码审查结论）
+
+v3.5.1 已实现：四层架构稳定运行、展示与播放分离（v3.4）、LLM 推荐链路修复 + 强制 3 首（v3.5）、推荐卡片播放按钮（v3.5.1）、UID 数据隔离（v3.2）、数据源隔离 + 增量同步（v3.3）。
+
+本次审查同时发现一批**真实存在但文档未记录的缺陷**（详见 §3 Backlog P0），以及**三份已写好但完全未实施的计划**（CLI-DEVELOPMENT-PLAN、REACT-BITS、REQUIREMENTS §0.3 未来规划）。
+
+---
+
+## 1. 迭代 Loop 流程（每个迭代固定 6 步）
+
+```
+      ┌────────────────────────────────────────────────┐
+      │                                                │
+      ▼                                                │
+ ① SELECT ──→ ② PLAN ──→ ③ IMPLEMENT ──→ ④ VERIFY ──→ ⑤ COMMIT ──→ ⑥ RETRO
+ 从 Backlog    写 mini-plan   按 plan 改代码     跑验证清单      git 提交      更新三文档
+ 取最高优先级  (改哪些文件)   (小步提交)        (见 §4)        (中文说明)    + 回填 Backlog
+      │                                                │
+      └────────────── 进入下一个迭代 ◄─────────────────┘
+```
+
+| 步骤 | 做什么 | 产出 |
+|------|--------|------|
+| ① SELECT | 从 §3 Backlog 按 P0→P3 取最高优先级且未完成的一项 | 本迭代主题（一个迭代只做一个主题） |
+| ② PLAN | 列出要改的文件、函数、验收标准（参考 `.zcode/plans/` 既有 mini-plan 格式） | mini-plan（≤1 屏） |
+| ③ IMPLEMENT | 按 plan 实施；发现新 Bug 时记入 Backlog 而不是顺手修（防扩散） | 代码改动 |
+| ④ VERIFY | 跑 §4 验证清单中与本主题相关的项，全绿才进 ⑤ | 验证记录 |
+| ⑤ COMMIT | `git commit`，消息格式：`vX.Y.Z 主题一句话 — 修复/新增 N 项` | 提交 |
+| ⑥ RETRO | 更新 `DEVELOPMENT.md`（版本演进详述）+ `REQUIREMENTS.md`（需求状态）+ 本文档 Backlog 打勾 | 三文档同步 |
+
+**Loop 中止条件**：Backlog 全部完成，或连续 2 个迭代无 P0/P1 可做。
+
+**Loop 节奏约定**：P0 修复类迭代宜小（半天内）；P2/P3 功能类迭代宜完整（1~3 天）。
+
+---
+
+## 2. 版本号约定（避免 REQUIREMENTS §0.3 的编号冲突）
+
+REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发布占用。自本文档起：
+
+- **v3.6.x** = P0 缺陷修复 + 推荐链路深化
+- **v3.7** = CLI-DEVELOPMENT-PLAN 落地
+- **v3.8** = GUI 增强（音量滑块、画像可视化、REACT-BITS 动效）
+- **v3.9** = 增量蒸馏
+- **v4.0** = 灰歌解锁（UnblockNeteaseMusic 备选音源）、跨设备同步
+
+---
+
+## 3. Backlog（按优先级）
+
+### P0 — 代码审查发现的真实缺陷（v3.6 首批，每个都可独立验证）
+
+| # | 缺陷 | 位置 | 修复方式 | 验收 |
+|---|------|------|----------|------|
+| ✅ P0-1 | **流派 API 兜底永远失效（TDZ）**：`lookupViaAPI` 第 105 行调用 `getCookie()`，但该函数第 113 行才在同一个 try 块内动态 import → ReferenceError 被 catch 吞掉，所有未命中静态表/缓存的艺人都落到 `['其他']` | `layer1-external/distiller/genre-map.js:105-113` | 把 `getCookie` 的 import 提到函数开头（或提到模块顶部） | 用一个不在 genre-mapping.json 里的艺人跑 `test-distill.mjs`，日志不再出现 "API lookup failed: Cannot access 'getCookie'" |
+| ✅ P0-2 | **`artist_detail` 未导出**：即使修好 P0-1，第 131 行调用也必抛 TypeError（loader.js 只按分组导出了部分 API） | `genre-map.js:131`、`ncm/loader.js` | 在 loader.js 补导出 `artist_detail` | 同上，genre_cache 表能写入 confidence=0.7 的记录 |
+| P0-3 | **音质降级链断链**：`song_url_v1` 抛错时的降级分支引用了未导入的 `song_url` → ReferenceError，该档位直接记失败，降级链名存实亡 | `layer1-external/music/netease.js:136` | 在顶部 import 中补 `song_url`（loader 已有该 API） | 构造 v1 失败场景（断网/无效 cookie）确认走 `song_url` 分支 |
+| P0-4 | **const 重赋值**：`const fullCookie` 在 cookie 为空时被重新赋值，credential 兜底路径必抛 "Assignment to constant variable" | `layer1-external/ncm/account.js:213-218` | `const` → `let` | 代码审查 + 构造空 cookie 场景 |
+| P0-5 | **taste_profile 多用户互相覆盖**：`saveProfile` 固定写 `id=1` 单行 + 单一 `taste-profile.json` 文件，与 v3.2 UID 隔离设计矛盾（多账号切换后画像是上一个人的） | `layer1-external/distiller/engine.js:414` | taste_profile 表加 uid 列（或 PK 改 id+uid），读写按 uid；`getTasteProfile(uid)` 带 uid 读取，fallback 到文件 | 登录账号 A 同步→登出→登录 B 同步→A 画像不被覆盖 |
+| P0-6 | **默认模型名疑似无效**：`deepseek-v4-pro` 非 DeepSeek 官方公开命名（官方为 deepseek-chat/reasoner），若 secrets.json 未覆盖 MODEL 会 400，导致一直走静态 fallback | `layer1-external/brain/client.js:20` | 启动时探测：首次 400/模型不存在则 warn 并提示配置；默认值改为官方命名 | 未配置 MODEL 时 LLM 模式可用（`/api/nl` 返回 mode='llm'） |
+| P0-7 | **TTS 音色参数未生效**：`synthesize(text, voice)` 的 voice 声明了但没传给 `synthesizeEdge` | `layer1-external/voice/tts.js:158-160` | 透传 voice 参数 | 指定不同 voice 合成，文件字节数有差异 |
+| P0-8 | **cookie 校验网络错误误判有效**：`isCookieValid` 网络异常时保守返回 true，可能长期携带失效 cookie | `layer1-external/ncm/cookie-store.js:125` | 网络错误返回 true 可以保留（离线可用），但需加"已离线 N 小时未验证"标记，超 72h 强制重验 | 断网启动 → 恢复网络 → 自动重新校验 |
+| ⏳ P0-9（部分）| **vitest 配了但没有测试**：已新增 `tests/genre-map.test.js`（6 用例，v3.6.0）；其余模块单测与删除未使用的 express 依赖待后续迭代 | `package.json` | 为 P0 修复时顺手为被修函数补最小单测（parser/state 均可纯本地测）；删除 express 依赖 | `vitest run` 有真实用例且全绿 |
+| P0-10 | **`messages` 表从未写入**：全项目只有建表语句，无 INSERT，`window.js` 读到的对话历史永远为空，多轮上下文未生效（2026-12-16 审查新发现） | `layer2-local-brain/` | 对话结束后写入 user/assistant 消息（带 uid、trace_id） | 连续两轮对话后 `messages` 有记录且 `window.js` 能读出 |
+| P0-11 | **`mood_check` 读取已废弃 `plays` 表**：v3.3 起 plays 不再写入，连续跳歌检测永远不触发（2026-12-16 审查新发现） | `layer2-local-brain/scheduler.js:136` | 改用可用的信号源或在下轮迭代中降级为 no-op 并记录 | 调度日志不再依赖空表 |
+
+### P1 — 推荐链路体验深化（延续 v3.5.1，v3.6 后半）
+
+| # | 项目 | 说明 | 验收 |
+|---|------|------|------|
+| P1-1 | 推荐播放优先用 song_id | 卡片 ▶ 按钮目前一律走"搜索艺人+歌名取第一条"，LLM 返回的 song_id 直接被弃用。改为：song_id 为纯数字 → 先 `getBestUrl(song_id)` 直连；失败再走搜索兜底 | 有合法 song_id 的推荐 1 次请求即播放；编造 ID 自动回退搜索 |
+| P1-2 | "三首连播"按钮 | nl-decision 卡片区新增 "▶ 全部播放"，把 3 首推荐依次入队（复用 P1-1 的解析逻辑） | 点击后队列长度=3，第一首自动播放 |
+| P1-3 | DJ 播报 TTS（GUI） | `nl-say` 事件目前只显示文字；接入已有 tts.js（edge-tts 优先）朗读 say 字段，带开关（默认关，避免打扰） | 开关开启后推荐时先播报后出卡片 |
+| P1-4 | 推荐→喜欢闭环 | 播放推荐歌后 Now Playing 的红心照常写 local_likes；在卡片上直接加 ♡ 按钮（不播放也可喜欢） | 卡片 ♡ → local_likes 出现记录 → "我喜爱的"列表可见 |
+
+### P2 — CLI-DEVELOPMENT-PLAN 全量落地（v3.7）
+
+> 该文档（329 行）识别了 12 项缺口且验收标准齐备，但代码验证全部未实施。按其原排期执行：
+
+1. **P0 项**：CLI 侧 UID 隔离接入（启动恢复登录态时调 `setCurrentUID`/`claimLegacyData`/`setSyncUID`——GUI 在 main.js 已做，CLI 的 bin/commands.js 完全没做）、`toggle_like` 命令、`songs`/`likes` 列表浏览
+2. **P1 项**：`logout`、`clear-cache`、增量同步展示、`random` 加载队列、登录态恢复
+3. **P2 项**：搜索历史、isLiked 显示、`queue` 查看、搜索结果选择播放
+4. 顺带清理：`layer4-cli/test-nl.mjs` 与新链路对齐
+
+### P3 — REQUIREMENTS §0.3 / REACT-BITS（v3.8+）
+
+| # | 项目 | 备注 |
+|---|------|------|
+| P3-1 | GUI 音量滑块 + 画像可视化 | REQUIREMENTS §0.3 原生规划；可视化可用纯 Canvas 画流派环形图 |
+| P3-2 | REACT-BITS 动效（策略 C） | `electron/renderer/fx/` 目录已建但为空；按 REACT-BITS-INTEGRATION.md §4.3 的 10 个原生模块逐步移植，Aurora 登录背景最先 |
+| P3-3 | 增量蒸馏 | `engine.js` 的 `incrementalUpdate` 目前是全量重算占位；改为按 ncm_sync_state 的 last_sync 增量统计 |
+| P3-4 | 灰歌解锁（UnblockNeteaseMusic） | getBestUrl 的 restriction 分类（v3.1 已有）正好是挂载点 |
+| P3-5 | 死代码清理 | `fetchPlaylists`/`fetchHistory`/`hasActiveSession`/`getSongUrl`(deprecated)；仅在 P2 迭代顺带做 |
+
+---
+
+## 4. VERIFY 验证清单（按主题选用）
+
+| 类别 | 命令/操作 | 预期 |
+|------|-----------|------|
+| 蒸馏 | `node layer1-external/distiller/test-distill.mjs` | 全步骤通过，genre_cache 有 API 写入（验 P0-1/2） |
+| NL 管道 | `node layer4-cli/test-nl.mjs` | 3/3 LLM 调用通过，mode='llm'（验 P0-6） |
+| 单测 | `npx vitest run` | 全绿（P0-9 起） |
+| GUI 冒烟 | `npm start` → `curl localhost:21370/api/status` | HTTP 200 + JSON |
+| 登录/同步 | GUI 登录 → 同步 → `/api/songs?limit=5` | 返回歌曲且 uid 隔离 |
+| 推荐链路 | GUI 输入"来点 Lo-Fi" | 1-3s 出 DJ 播报 + 3 张卡片；▶ 可播放 |
+| 回归守卫 | 游客模式（跳过登录）切账号 | 四表数据不串扰（v3.2 用例） |
+| 播放 | CLI `play 周杰伦` / GUI ▶ | 正常出声、可 skip/pause |
+
+---
+
+## 5. 文档同步规约（RETRO 步骤）
+
+每个迭代完成时同步三处（延续项目传统）：
+
+1. `docs/DEVELOPMENT.md` — 版本演进表加一行 + 详述加一节（改动表 + 数据流图）
+2. `docs/REQUIREMENTS.md` — §0.1/§0.2 状态打勾，§0.3 移除已完成项
+3. `docs/UPDATE-LOOP.md`（本文档）— Backlog 项标记 ✅ 或补充新发现项
+
+---
+
+## 6. 首轮迭代（Loop #1）建议
+
+**主题：v3.6.0 — 蒸馏流派链路修复（P0-1 + P0-2 + P0-9 部分）**
+
+- 改动：`genre-map.js`（import 顺序）、`loader.js`（补导出 artist_detail）、新增 `tests/genre-map.test.js` 最小用例
+- 理由：P0-1/2 是"画像质量"的根因——当前所有非常见艺人的流派都是"其他"，直接拉低 LLM 推荐理由的具体性；改动面最小、验证手段现成（test-distill.mjs）
+- 完成 → ⑥ RETRO → Loop #2 取 P0-3（song_url 降级链）→ Loop #3 取 P0-5（画像 UID 隔离）→ 以此类推直到 P0 清空
+
+---
+
+## 7. 迭代记录
+
+| Loop | 版本 | 主题 | 完成项 | 验证 |
+|------|------|------|--------|------|
+| #1 | v3.6.0 | 流派补齐链路修复 | P0-1、P0-2、P0-9（genre-map 单测） | `npx vitest run` 6 passed；`test-distill.mjs` 通过 |
+
+**下一迭代建议**：Loop #2 — v3.6.1 P0-3 音质降级链补 `song_url` import。
