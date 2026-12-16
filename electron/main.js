@@ -669,6 +669,9 @@ async function handleAPI(req, res, body) {
         db.prepare('DELETE FROM plays').run();
         db.prepare("DELETE FROM messages").run();
         db.prepare('DELETE FROM local_likes').run();
+        db.prepare('DELETE FROM daily_songs').run();
+        db.prepare('DELETE FROM daily_playlists').run();
+        db.prepare('DELETE FROM feedback_events').run();
         // 清除登录凭证和用户信息
         await clearCookie();
         await clearUserInfo();
@@ -780,7 +783,7 @@ async function handleAPI(req, res, body) {
         const force = body.force === true;
         const result = await smartSync({ force, maxCacheAge: 24 * 60 * 60 * 1000, uid });
         const { getTasteProfile } = await import('../layer1-external/distiller/engine.js');
-        broadcastSSE('taste-profile', getTasteProfile());
+        broadcastSSE('taste-profile', getTasteProfile(uid));
         return json(res, { success: true, ...result });
       } catch (e) {
         logger.error('API: smart sync failed', { error: e.message });
@@ -860,7 +863,7 @@ async function handleAPI(req, res, body) {
       const { syncAll } = await import('../layer1-external/ncm/user-data.js');
       const result = await syncAll({ uid });
       const { getTasteProfile } = await import('../layer1-external/distiller/engine.js');
-      broadcastSSE('taste-profile', getTasteProfile());
+      broadcastSSE('taste-profile', getTasteProfile(uid));
       return json(res, { success: true, ...result });
     }
 
@@ -870,6 +873,7 @@ async function handleAPI(req, res, body) {
         const { handleNaturalLanguage } = await import('../layer2-local-brain/nl-handler.js');
 
         const result = await handleNaturalLanguage(body.text, {
+          count: body.count,
           onSay: (say) => {
             broadcastSSE('nl-say', { say, timestamp: Date.now() });
           },
@@ -881,6 +885,7 @@ async function handleAPI(req, res, body) {
                 song_id: t.song_id || '', title: t.title || '', artist: t.artist || '',
                 reason: t.reason || '',
                 intro: t.intro || '',
+                source: t.source || '',
               })),
               mode: mode || 'llm',
             });
@@ -897,6 +902,7 @@ async function handleAPI(req, res, body) {
               song_id: s.song_id || '', title: s.title || '', artist: s.artist || '',
               reason: s.reason || '',
               intro: s.intro || '',
+              source: s.source || '',
             })),
           },
           mode: result.mode,
@@ -951,6 +957,40 @@ async function handleAPI(req, res, body) {
           }
           break;
         }
+        case 'play_list': {
+          // ★ v3.7.0: 批量播放推荐列表（优先真实 song_id 直连，失败回退搜索）
+          const { getBestUrl, search } = await import('../layer1-external/music/netease.js');
+          const inputTracks = Array.isArray(payload?.tracks) ? payload.tracks.slice(0, 12) : [];
+          const playable = [];
+          for (const t of inputTracks) {
+            let song = { song_id: String(t.song_id || ''), title: t.title || '', artist: t.artist || '' };
+            let url = null;
+            if (/^\d+$/.test(song.song_id)) {
+              try {
+                const u = await getBestUrl(song.song_id);
+                if (u?.url) url = u.url;
+              } catch { /* fallback to search */ }
+            }
+            if (!url) {
+              try {
+                const q = [t.artist, t.title].filter(Boolean).join(' ');
+                if (q) {
+                  const results = await search(q, 1);
+                  if (results[0]) {
+                    song = results[0];
+                    const u = await getBestUrl(song.song_id);
+                    if (u?.url) url = u.url;
+                  }
+                }
+              } catch { /* skip */ }
+            }
+            if (url) playable.push({ ...song, url, source: 'recommendation' });
+          }
+          if (playable.length > 0) {
+            await player.play(playable);
+          }
+          return json(res, { ...player.getStatus(), resolved: playable.length, requested: inputTracks.length });
+        }
       }
       return json(res, player.getStatus());
     }
@@ -986,7 +1026,22 @@ async function handleAPI(req, res, body) {
 
     if (path === '/api/taste') {
       const { getTasteProfile } = await import('../layer1-external/distiller/engine.js');
-      return json(res, getTasteProfile());
+      const player = await import('../layer2-local-brain/player.js');
+      return json(res, getTasteProfile(player.getCurrentUID()));
+    }
+
+    // ★ v3.7.0: 每日网易云推荐（缓存读取 / 手动刷新）
+    if (path === '/api/daily') {
+      const player = await import('../layer2-local-brain/player.js');
+      const uid = player.getCurrentUID();
+      if (!uid) return json(res, { success: false, error: 'not_logged_in' }, 401);
+      const { getDailyPool, refreshDailyRecommendations, isDailyFresh } = await import('../layer1-external/ncm/daily-recommend.js');
+      if (req.method === 'POST') {
+        const r = await refreshDailyRecommendations(uid);
+        return json(res, { success: r.refreshed, ...r, pool: getDailyPool(uid), fresh: isDailyFresh(uid) });
+      }
+      const pool = getDailyPool(uid);
+      return json(res, { success: true, pool, fresh: isDailyFresh(uid) });
     }
 
     if (path === '/api/weather') {

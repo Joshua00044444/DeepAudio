@@ -1,8 +1,8 @@
 # DeepAudio 个人 AI 电台 — 开发文档
 
-> 版本: v3.6.2  
+> 版本: v3.7.0  
 > 日期: 2026-12-16  
-> 文档状态: **已更新（v3.6.0 流派补齐链路修复 + v3.6.1 音质降级链/二维码登录修复 + v3.6.2 GUI 语音对话）**  
+> 文档状态: **已更新（v3.7.0 GUI-only 清理 + 推荐系统升级 + 数据正确性修复）**  
 > 对应需求文档: `REQUIREMENTS.md`
 
 ---
@@ -25,12 +25,42 @@
 | **v3.6.0** | **2026-12-16** | **Bug修复** | **流派补齐链路修复：genre-map 动态 import 顺序（TDZ）+ loader 补导出 artist_detail + genre-map 最小单测（6 用例）** |
 | **v3.6.1** | **2026-12-16** | **Bug修复** | **音质降级链与二维码登录修复：loader 补导出 song_url + netease 补导入 song_url + account fullCookie 改 let + 降级链单测** |
 | **v3.6.2** | **2026-12-16** | **功能新增** | **GUI 语音对话：DeepSeek ASR 语音输入 + DeepSeek TTS 回答播报（含浏览器兜底）+ 修复本地 TTS 链** |
+| **v3.7.0** | **2026-12-16** | **重构+功能新增** | **移除 CLI 代码与依赖；画像/messages 按 UID 隔离；每日网易云推荐接入；推荐数量 3/6/9 可变；卡片播放全部 + song_id 优先播放；反馈事件表** |
 
 ---
 
 ## 1. 版本演进详述
 
-### 1.1 v3.6.2 — GUI 语音对话：DeepSeek ASR + TTS（2026-12-16）
+### 1.1 v3.7.0 — GUI-only 清理 + 推荐系统升级 + 数据正确性修复（2026-12-16）
+
+**版本类型**：重构 + 功能新增
+
+**核心目标**：按产品决策暂停并删除 CLI 版本；修复画像/messages/mood_check 的数据正确性缺陷；接入网易云每日推荐作为真实候选；支持一次推荐 3/6/9 首并增强卡片播放体验。
+
+| 改动项 | 说明 |
+|--------|------|
+| ★ 删除 CLI | 删除 `bin/`、`layer4-cli/`、仅 CLI 使用的 `layer2-local-brain/router.js`；`scheduler.js` 移除对 `layer4-cli/notifications.js` 的引用（仅保留 SSE 推送）；`package.json` 移除 `bin`、`start:cli` 及 CLI 依赖（chalk/boxen/inquirer/ora/express/electron） |
+| ★ P0-5 画像 UID 隔离 | `taste_profile` 表迁移为 `uid` 主键 + `skip_rate/novelty_preference` 列；`saveProfile(profile, db, uid)` 按 UID 写入（仅无 UID 时写兼容文件）；`getTasteProfile(uid)` 按 UID 读取；`claimLegacyData` 认领旧画像；`window.js`/`deepseek.js`/`main.js` 全部传入当前 UID |
+| ★ P0-10 对话落库 | `nl-handler.js` 将每轮 user/assistant 消息写入 `messages`（带 uid、trace_id、source）；`context.js` 将最近对话内容按时间正序注入 prompt（不再只显示条数） |
+| ★ P0-11 反馈事件 | 新增 `feedback_events` 表；`player.js` 在 skip/like/dislike/toggleLike 时记录事件；`scheduler.js` 的 `mood_check` 改读反馈事件（不再读已废弃的 `plays` 表） |
+| ★ 每日网易云推荐 | 新增 `layer1-external/ncm/daily-recommend.js`：调用 `recommend_songs` + `recommend_resource`，按 uid 缓存到 `daily_songs`/`daily_playlists` 表；`syncAll` 同步后自动刷新；新增 `GET/POST /api/daily`；`window.js` 读取缓存注入 Context（含真实 `[id:xxx]` 候选）；`persona.md` 规定画像 60~70% + 每日推荐 30~40%，每首带 `source` 标签（画像/每日推荐/探索） |
+| ★ 可变推荐数量 | `/api/nl` 支持 `count`（1~10，前端 3/6/9 下拉选择）；`deepseek.js` 将数量提示追加给 LLM 并按数量调整 `maxTokens`（3 首 4096 / 超过 3 首 8192）；`parser.js` 取消硬编码 `min(3)`，按 `Math.min(3,count)` 兜底补齐并兼容 `source` 字段；GUI 输入栏新增数量选择器 |
+| ★ 播放增强 | `playRecommendation` 优先用合法数字 `song_id` 走 `/api/player` 直连，失败才回退 `/api/search`；新增「▶ 播放全部」按钮与 `/api/player` `play_list` 动作（批量解析直链/搜索兜底入队）；卡片显示来源标签；修复多批卡片播放按钮串号问题 |
+| 修改文件 | `electron/main.js`、`electron/renderer/{index.html,renderer.js,style.css}`、`layer1-external/{brain/speech.js,distiller/engine.js,ncm/{daily-recommend.js,loader.js,user-data.js},voice/tts.js}`、`layer2-local-brain/{state.js,scheduler.js,player.js,nl-handler.js,deepseek.js,context.js,tts.js}`、`layer3-context/{window.js,parser.js,prompts/persona.md}`、`tests/parser.test.js` |
+
+**验证**：
+
+- `npx vitest run` → 3 files / 12 tests passed（含新增 parser 可变数量 4 用例）
+- `node --check` 全部修改模块通过
+- 本地服务实测（`DEEPSEEK_NO_OPEN=1 npm start`）：
+  - 旧 `taste_profile` 表自动迁移为 uid PK 表，原画像由登录用户认领（uid=1526854496, total=5873）
+  - `POST /api/nl {text, count:6}` → 返回 6 首带 `source` 的推荐（LLM 模式，17s）；user/assistant 消息成功写入 `messages`
+  - `POST /api/daily` → 缓存 30 首每日推荐歌曲（`daily_songs`），歌单接口偶发 301 错误已做容错不影响主流程
+- `config/secrets.json` 已配置 DeepSeek Key（未入库）
+
+---
+
+### 1.2 v3.6.2 — GUI 语音对话：DeepSeek ASR + TTS（2026-12-16）
 
 **版本类型**：功能新增
 
@@ -54,7 +84,7 @@
 
 ---
 
-### 1.2 v3.6.1 — 音质降级链与二维码登录修复（2026-12-16）
+### 1.3 v3.6.1 — 音质降级链与二维码登录修复（2026-12-16）
 
 **版本类型**：Bug 修复（UPDATE-LOOP #2）
 
@@ -72,7 +102,7 @@
 
 ---
 
-### 1.3 v3.6.0 — 流派补齐链路修复（2026-12-16）
+### 1.4 v3.6.0 — 流派补齐链路修复（2026-12-16）
 
 **版本类型**：Bug 修复 + 测试补齐（UPDATE-LOOP #1）
 
@@ -93,7 +123,7 @@
 
 ---
 
-### 1.4 v3.3 — 数据源隔离与同步重构（2026-07-03 晚）
+### 1.5 v3.3 — 数据源隔离与同步重构（2026-07-03 晚）
 
 **版本类型**：重构
 
@@ -145,7 +175,7 @@
 
 ---
 
-### 1.5 v3.4 — 展示与播放分离（2026-07-12）
+### 1.6 v3.4 — 展示与播放分离（2026-07-12）
 
 **版本类型**：重构
 
@@ -175,7 +205,7 @@
 
 ---
 
-### 1.6 v3.5 — LLM 推荐链路全面修复（2026-07-12）
+### 1.7 v3.5 — LLM 推荐链路全面修复（2026-07-12）
 
 **版本类型**：Bug 修复 + 功能增强
 
@@ -203,7 +233,7 @@
 
 ---
 
-### 1.7 v3.5.1 — 推荐卡片播放按钮（2026-07-13）
+### 1.8 v3.5.1 — 推荐卡片播放按钮（2026-07-13）
 
 **版本类型**：功能增强
 
@@ -237,7 +267,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.8 v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
+### 1.9 v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
 
 **版本类型**：Bug修复 + 架构增强
 
@@ -269,7 +299,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.9 v3.1 — 功能增强（2026-07-03 白天）
+### 1.10 v3.1 — 功能增强（2026-07-03 白天）
 
 **版本类型**：功能增强
 
@@ -294,7 +324,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.10 v3.0 — Mineradio 方案迁移（2026-06-30）
+### 1.11 v3.0 — Mineradio 方案迁移（2026-06-30）
 
 **版本类型**：功能增强
 
@@ -316,7 +346,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.11 v2.2 — GA 正式版（2026-06-30）
+### 1.12 v2.2 — GA 正式版（2026-06-30）
 
 **版本类型**：GA（General Availability，正式发布版）
 
@@ -342,7 +372,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.12 v2.0 — 架构升级（2026-06-29）
+### 1.13 v2.0 — 架构升级（2026-06-29）
 
 **版本类型**：架构升级（Alpha）
 
@@ -365,7 +395,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.13 v1.0 — MVP 初始版本（2026-06-28）
+### 1.14 v1.0 — MVP 初始版本（2026-06-28）
 
 **版本类型**：MVP（最小可行产品）
 

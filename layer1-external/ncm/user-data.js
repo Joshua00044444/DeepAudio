@@ -382,6 +382,16 @@ export async function syncAll(opts = {}) {
     logger.error('syncAll: ✗ liked failed', { error: e.message });
   }
 
+  // 1.5) ★ v3.7.0: 刷新网易云每日推荐（歌曲 + 歌单），失败不影响同步
+  try {
+    const { refreshDailyRecommendations } = await import('./daily-recommend.js');
+    const dailyResult = await refreshDailyRecommendations(uid);
+    result.dailySongs = dailyResult.songs;
+    result.dailyPlaylists = dailyResult.playlists;
+  } catch (e) {
+    logger.warn('syncAll: daily recommend skipped', { error: e.message });
+  }
+
   // 2) 验证 ncm_songs 表有数据后再蒸馏
   const { getDB } = await import('../../layer2-local-brain/state.js');
   const db = getDB();

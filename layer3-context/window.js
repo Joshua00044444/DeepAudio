@@ -38,16 +38,22 @@ import { getDB } from '../layer2-local-brain/state.js';
 export async function buildContextWindow(overrides = {}) {
   logger.debug('buildContextWindow: assembling 6 slots...');
 
-  const tasteProfile = overrides.taste_profile || getTasteProfile();
+  // ★ v3.7.0: 先取 UID，画像/喜欢/对话/每日推荐全部按 UID 隔离
+  let uid = null;
+  try {
+    const { getCurrentUID } = await import('../layer2-local-brain/player.js');
+    uid = getCurrentUID();
+  } catch { /* ignore */ }
 
-  // slot 4: 最近喜爱的歌曲（v3.3: 从 local_likes 读取）
+  const tasteProfile = overrides.taste_profile || getTasteProfile(uid);
+
+  // slot 4: 最近喜爱的歌曲 + 最近对话（按 UID 隔离）
   let recentPlays = [];
   let recentMessages = [];
   let lastLikedSong = null;
+  let dailyRecommendations = null;
   try {
     const db = getDB();
-    const { getCurrentUID } = await import('../layer2-local-brain/player.js');
-    const uid = getCurrentUID();
     if (uid) {
       // 最近喜爱的歌曲
       recentPlays = db.prepare(
@@ -64,6 +70,12 @@ export async function buildContextWindow(overrides = {}) {
       if (lastLike) {
         lastLikedSong = `${lastLike.artist} - ${lastLike.title}`;
       }
+
+      // ★ v3.7.0: 每日网易云推荐（真实候选歌曲，供 LLM 参考/选用）
+      try {
+        const { getDailyPool } = await import('../layer1-external/ncm/daily-recommend.js');
+        dailyRecommendations = getDailyPool(uid);
+      } catch { /* ignore */ }
     }
   } catch { /* DB not ready yet */ }
 
@@ -92,12 +104,13 @@ export async function buildContextWindow(overrides = {}) {
       recent_plays: recentPlays,
       recent_messages: recentMessages,
       session_context: sessionContext,
+      daily_recommend: dailyRecommendations,
       ...overrides.state,
     },
     ...overrides,
     trace: {
       trace_id: overrides.trace?.trace_id || generateTraceId(),
-      source: overrides.trace?.source || 'cli',
+      source: overrides.trace?.source || 'gui',
     },
   };
 

@@ -143,7 +143,8 @@ export async function synthesize(text, voice = 'default') {
   try {
     logger.debug('TTS: trying DeepSeek TTS...');
     const { synthesizeSpeech } = await import('../brain/speech.js');
-    const { buffer, contentType } = await synthesizeSpeech(text);
+    const voiceId = (voice === 'stella' || voice === 'tide') ? voice : undefined;
+    const { buffer, contentType } = await synthesizeSpeech(text, voiceId);
     if (buffer && buffer.length > 500) {
       logger.debug(`TTS: DeepSeek OK (${buffer.length} bytes, ${contentType})`);
       return buffer;

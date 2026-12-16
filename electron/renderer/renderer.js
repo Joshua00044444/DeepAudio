@@ -258,15 +258,20 @@ function showAppreciationCards(tracks) {
   const el = document.createElement('div');
   el.className = 'msg info';
   let html = '';
+  if (tracks.length > 1) {
+    html += `<div class="appreciation-actions"><button class="play-all-rec-btn">▶ 播放全部 (${tracks.length})</button></div>`;
+  }
   tracks.forEach((t, i) => {
     const title = t.title || '推荐歌曲';
     const artist = t.artist || '未知艺人';
     const reason = t.reason?.trim();
     const intro = t.intro?.trim();
+    const source = t.source?.trim();
     html += `<div class="appreciation-card" data-index="${i}">
       <div class="appreciation-header">
         <span class="appreciation-num">#${i + 1}</span>
         <span class="appreciation-title">🎵 ${esc(artist)} — ${esc(title)}</span>
+        ${source ? `<span class="appreciation-source">${esc(source)}</span>` : ''}
         <button class="appreciation-play-btn" data-index="${i}" title="播放此推荐">▶</button>
       </div>
       ${reason ? `<div class="appreciation-reason">💡 ${esc(reason)}</div>` : ''}
@@ -278,14 +283,21 @@ function showAppreciationCards(tracks) {
   c.appendChild(el);
   c.scrollTop = c.scrollHeight;
 
-  // ★ 绑定播放按钮事件
+  // ★ 绑定播放按钮事件（按当前消息的 tracks 传参，避免多批推荐串号）
   el.querySelectorAll('.appreciation-play-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const idx = parseInt(btn.dataset.index);
-      playRecommendation(idx);
+      playRecommendation(idx, tracks, btn);
     });
   });
+  const playAllBtn = el.querySelector('.play-all-rec-btn');
+  if (playAllBtn) {
+    playAllBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      playAllRecommendations(tracks, playAllBtn);
+    });
+  }
 }
 
 function esc(s) {
@@ -294,33 +306,54 @@ function esc(s) {
   return d.innerHTML;
 }
 
-// ★ v3.5: 推荐卡片播放 — 搜索 "艺人 歌名" → 播放第一条结果
-async function playRecommendation(index) {
-  const track = _recommendationTracks[index];
+// ★ v3.7.0: 单曲推荐播放 — 优先使用真实 song_id 直连，失败回退搜索
+async function playOneTrack(track) {
+  const id = String(track?.song_id || '').trim();
+  if (/^\d+$/.test(id)) {
+    try {
+      const r = await api('/api/player', {
+        action: 'play',
+        payload: { song_id: id, title: track.title || '', artist: track.artist || '' },
+      });
+      if (r?.current && String(r.current.song_id) === id) {
+        return { ok: true, song: { title: r.current.title || track.title, artist: r.current.artist || track.artist } };
+      }
+    } catch { /* fallback */ }
+  }
+  const query = [track?.artist, track?.title].filter(Boolean).join(' ');
+  if (!query) return { ok: false };
+  const results = await api(`/api/search?q=${encodeURIComponent(query)}&limit=3`);
+  if (results.length > 0) {
+    await api('/api/player', { action: 'play', payload: results[0] });
+    return { ok: true, song: results[0] };
+  }
+  return { ok: false };
+}
+
+async function playRecommendation(index, tracks, btnEl) {
+  const track = (tracks || _recommendationTracks)[index];
   if (!track) return;
 
-  const btn = document.querySelector(`.appreciation-play-btn[data-index="${index}"]`);
+  const btn = btnEl || document.querySelector(`.appreciation-play-btn[data-index="${index}"]`);
   if (!btn || btn.disabled) return;
 
   // 加载态
   btn.textContent = '⏳';
   btn.disabled = true;
 
-  const query = [track.artist, track.title].filter(Boolean).join(' ');
   try {
-    const results = await api(`/api/search?q=${encodeURIComponent(query)}&limit=3`);
-    if (results.length > 0) {
+    const res = await playOneTrack(track);
+    if (res.ok) {
       btn.textContent = '✓';
       btn.classList.add('played');
-      addChat('song', `▶ ${results[0].artist} - ${results[0].title}`);
-      await api('/api/player', { action: 'play', payload: results[0] });
+      addChat('song', `▶ ${res.song.artist || ''} - ${res.song.title || ''}`);
     } else {
       btn.textContent = '✗';
       addChat('info', `⚠ 未找到：${track.artist} - ${track.title}`);
     }
   } catch {
     btn.textContent = '✗';
-    addChat('info', `⚠ 搜索失败：${track.artist} - ${track.title}`);
+    addChat('info', `⚠ 播放失败：${track.artist} - ${track.title}`);
   }
 
   // 1.5s 后恢复按钮
@@ -329,6 +362,27 @@ async function playRecommendation(index) {
     btn.disabled = false;
     btn.classList.remove('played');
   }, 1500);
+}
+
+// ★ v3.7.0: 播放全部推荐（后端解析直链/搜索兜底并整批入队）
+async function playAllRecommendations(tracks, btn) {
+  if (!tracks || !tracks.length) return;
+  if (btn?.disabled) return;
+  if (btn) { btn.disabled = true; btn.textContent = `⏳ 正在解析 ${tracks.length} 首...`; }
+  try {
+    const r = await api('/api/player', {
+      action: 'play_list',
+      payload: { tracks: tracks.map(t => ({ song_id: t.song_id || '', title: t.title || '', artist: t.artist || '' })) },
+    });
+    if (r.resolved > 0) {
+      addChat('song', `▶ 播放全部推荐（成功解析 ${r.resolved}/${tracks.length} 首，已加入队列）`);
+    } else {
+      addChat('info', '⚠ 推荐歌曲暂时无法解析播放地址');
+    }
+  } catch {
+    addChat('info', '⚠ 播放全部失败');
+  }
+  if (btn) { btn.disabled = false; btn.textContent = `▶ 播放全部 (${tracks.length})`; }
 }
 
 // ---------------------------------------------------------------------------
@@ -1060,7 +1114,9 @@ async function handleSend() {
   // NL via AI — SSE 实时推送 DJ 播报 + 推荐理由 + 赏析卡片
   addChat('info', 'AI 正在理解...');
   try {
-    const r = await api('/api/nl', { text });
+    const countSel = $('#rec-count-select');
+    const count = countSel ? parseInt(countSel.value) || 3 : 3;
+    const r = await api('/api/nl', { text, count });
     if (r.success && r.decision) {
       const playCount = r.decision.play?.length || 0;
       if (playCount > 0) {

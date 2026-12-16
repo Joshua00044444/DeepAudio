@@ -51,6 +51,7 @@ export const {
 
   // 推荐
   recommend_songs,
+  recommend_resource,
   personalized_playlist,
   daily_signin,
 

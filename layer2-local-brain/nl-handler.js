@@ -34,15 +34,20 @@ import logger from './logger.js';
  */
 export async function handleNaturalLanguage(userInput, options = {}) {
   const start = Date.now();
+  const count = Number(options.count) || 3;
 
   try {
     // ═══ 1) LLM 决策 ═══
     const { callLLM } = await import('./deepseek.js');
-    const { decision, mode, latency_ms: llmLatency } = await callLLM({ userInput });
+    const { decision, mode, latency_ms: llmLatency, uid } = await callLLM({ userInput, count });
+
+    // ═══ 1.5) 持久化对话（★ v3.7.0: messages 按 uid 落库，供多轮上下文使用） ═══
+    await persistConversation(userInput, decision, uid || options.uid, options.source || 'gui');
 
     logger.info(`nl-handler: LLM decision ready (${llmLatency}ms)`, {
       sayLen: decision.say?.length,
       playCount: decision.play?.length,
+      requestedCount: count,
       reason: decision.reason?.slice(0, 60),
     });
 
@@ -76,5 +81,37 @@ export async function handleNaturalLanguage(userInput, options = {}) {
       latency_ms: Date.now() - start,
       error: err.message,
     };
+  }
+}
+
+/**
+ * ★ v3.7.0: 写入 messages 表（user + assistant），按 uid 隔离
+ */
+async function persistConversation(userInput, decision, uid, source = 'gui') {
+  if (!uid) return;
+  try {
+    const { getDB, saveToDisk } = await import('./state.js');
+    const db = getDB();
+    const now = Date.now();
+    const traceId = decision?.trace_id || '';
+    const playSummary = (decision?.play || [])
+      .map(p => `${p.artist || ''}-${p.title || ''}`.trim())
+      .filter(Boolean)
+      .join(' / ');
+    const assistantContent = [
+      decision?.say || '',
+      decision?.reason ? `理由: ${decision.reason}` : '',
+      playSummary ? `推荐: ${playSummary}` : '',
+    ].filter(Boolean).join('\n');
+
+    const stmt = db.prepare(
+      `INSERT INTO messages (trace_id, role, content, source, created_at, uid)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    );
+    stmt.run(traceId, 'user', userInput, source, now, uid);
+    stmt.run(traceId, 'assistant', assistantContent, source, now + 1, uid);
+    saveToDisk();
+  } catch (e) {
+    logger.warn('nl-handler: persist messages failed', { error: e.message });
   }
 }

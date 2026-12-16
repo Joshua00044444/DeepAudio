@@ -173,13 +173,49 @@ CREATE TABLE IF NOT EXISTS ncm_playlist_sync (
 );
 
 CREATE TABLE IF NOT EXISTS taste_profile (
-  id                  INTEGER PRIMARY KEY DEFAULT 1,
+  uid                 TEXT PRIMARY KEY,
   genre_distribution  TEXT,
   top_artists         TEXT,
   hourly_preference   TEXT,
   mood_clusters       TEXT,
   total_songs         INTEGER,
+  skip_rate           REAL DEFAULT 0,
+  novelty_preference  REAL DEFAULT 0.5,
   updated_at          INTEGER NOT NULL
+);
+
+-- ★ v3.7.0: 网易云每日推荐缓存（与 liked 数据隔离）
+CREATE TABLE IF NOT EXISTS daily_songs (
+  song_id    TEXT NOT NULL,
+  title      TEXT NOT NULL,
+  artist     TEXT NOT NULL,
+  album      TEXT,
+  reason     TEXT,
+  fetched_at INTEGER NOT NULL,
+  uid        TEXT NOT NULL,
+  PRIMARY KEY (song_id, uid)
+);
+
+CREATE TABLE IF NOT EXISTS daily_playlists (
+  playlist_id TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  cover       TEXT,
+  track_count INTEGER,
+  fetched_at  INTEGER NOT NULL,
+  uid         TEXT NOT NULL,
+  PRIMARY KEY (playlist_id, uid)
+);
+
+-- ★ v3.7.0: 反馈事件（替代已废弃的 plays 表，用于 mood_check 与后续推荐调权）
+CREATE TABLE IF NOT EXISTS feedback_events (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid        TEXT,
+  song_id    TEXT,
+  title      TEXT,
+  artist     TEXT,
+  action     TEXT NOT NULL,
+  reason     TEXT,
+  created_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS plan (
@@ -239,6 +275,8 @@ CREATE INDEX IF NOT EXISTS idx_ncm_songs_source ON ncm_songs(source);
 CREATE INDEX IF NOT EXISTS idx_ncm_songs_uid    ON ncm_songs(uid);
 CREATE INDEX IF NOT EXISTS idx_local_likes_uid  ON local_likes(uid);
 CREATE INDEX IF NOT EXISTS idx_local_likes_time ON local_likes(liked_at DESC);
+CREATE INDEX IF NOT EXISTS idx_daily_songs_uid  ON daily_songs(uid);
+CREATE INDEX IF NOT EXISTS idx_feedback_uid_time ON feedback_events(uid, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_plan_next        ON plan(next_run);
 `;
 
@@ -284,6 +322,8 @@ export async function initDB() {
   // ★ v3.2: 迁移 — 为 plays/messages/ncm_songs 添加 uid 列 + 重建 ncm_songs 三字段主键
   // ★ 必须在 INDEXES 之前执行，否则索引引用 uid 列会报 "no such column: uid"
   migrateUidColumns(_db);
+  // ★ v3.7.0: taste_profile 迁移为按 uid 存储（PRIMARY KEY uid）
+  migrateTasteProfile(_db);
 
   // 创建索引（此时 uid 列已存在）
   _db.exec(INDEXES);
@@ -414,6 +454,50 @@ function migrateUidColumns(db) {
 }
 
 /**
+ * ★ v3.7.0: taste_profile 按 UID 隔离迁移。
+ * 旧表为单行 (id=1) 结构，迁移为 uid 主键表，旧数据归属 uid=''（首次登录由 claimLegacyData 认领）。
+ */
+function migrateTasteProfile(db) {
+  try {
+    const cols = db.prepare("PRAGMA table_info('taste_profile')").all();
+    if (cols.length === 0) return;
+    if (cols.some(c => c.name === 'uid') && !cols.some(c => c.name === 'id')) return;
+
+    const hasNovelty = cols.some(c => c.name === 'novelty_preference');
+    const hasSkipRate = cols.some(c => c.name === 'skip_rate');
+    logger.info('migrateTasteProfile: rebuilding taste_profile with uid PK...');
+
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS taste_profile_new (
+        uid                 TEXT PRIMARY KEY,
+        genre_distribution  TEXT,
+        top_artists         TEXT,
+        hourly_preference   TEXT,
+        mood_clusters       TEXT,
+        total_songs         INTEGER,
+        skip_rate           REAL DEFAULT 0,
+        novelty_preference  REAL DEFAULT 0.5,
+        updated_at          INTEGER NOT NULL
+      )
+    `);
+    db.exec(`
+      INSERT OR REPLACE INTO taste_profile_new
+        (uid, genre_distribution, top_artists, hourly_preference, mood_clusters, total_songs, skip_rate, novelty_preference, updated_at)
+      SELECT '', genre_distribution, top_artists, hourly_preference, mood_clusters, total_songs,
+             ${hasSkipRate ? 'COALESCE(skip_rate,0)' : '0'},
+             ${hasNovelty ? 'COALESCE(novelty_preference,0.5)' : '0.5'},
+             updated_at
+      FROM taste_profile
+    `);
+    db.exec('DROP TABLE taste_profile');
+    db.exec('ALTER TABLE taste_profile_new RENAME TO taste_profile');
+    logger.info('migrateTasteProfile: done');
+  } catch (e) {
+    logger.error('migrateTasteProfile: failed', { error: e.message });
+  }
+}
+
+/**
  * 认领遗留数据 — 首次登录时将 uid 为 NULL 的数据归属给当前用户。
  * @param {string} uid
  */
@@ -424,7 +508,10 @@ export function claimLegacyData(uid) {
     const r1 = db.prepare("UPDATE ncm_songs SET uid = ? WHERE uid IS NULL").run(uid);
     const r2 = db.prepare("UPDATE plays SET uid = ? WHERE uid IS NULL").run(uid);
     const r3 = db.prepare("UPDATE messages SET uid = ? WHERE uid IS NULL").run(uid);
-    const total = (r1.changes || 0) + (r2.changes || 0) + (r3.changes || 0);
+    const r4 = db.prepare("UPDATE OR IGNORE taste_profile SET uid = ? WHERE uid = ''").run(uid);
+    const r5 = db.prepare("UPDATE OR IGNORE daily_songs SET uid = ? WHERE uid = ''").run(uid);
+    const r6 = db.prepare("UPDATE OR IGNORE daily_playlists SET uid = ? WHERE uid = ''").run(uid);
+    const total = (r1.changes || 0) + (r2.changes || 0) + (r3.changes || 0) + (r4.changes || 0) + (r5.changes || 0) + (r6.changes || 0);
     if (total > 0) {
       logger.info(`claimLegacyData: claimed ${total} legacy rows for uid=${uid}`);
       saveToDisk();

@@ -20,11 +20,13 @@ const SongSchema = z.object({
   artist: z.string().optional().default(''),
   reason: z.string().optional().default(''),
   intro: z.string().optional().default(''),
+  source: z.string().optional().default(''),
 }).passthrough();
 
 const DecisionSchema = z.object({
   say: z.string().default(''),
-  play: z.array(SongSchema).min(3).default([]),
+  // ★ v3.7.0: 数量由 count 参数控制（3/6/9...），不再硬编码 min(3)
+  play: z.array(SongSchema).default([]),
   reason: z.string().default(''),
   segue: z.enum(['cut', 'fade', 'cross']).optional().default('cross'),
 }).passthrough();
@@ -41,18 +43,23 @@ const DecisionSchema = z.object({
  * @param {string} [traceId]
  * @returns {Decision}
  */
-export function parseDecision(raw, traceId) {
+export function parseDecision(raw, traceId, count = 3) {
+  const desired = Number.isFinite(Number(count))
+    ? Math.max(1, Math.min(10, Math.round(Number(count))))
+    : 3;
+  const minSongs = Math.min(3, desired);
+
   // ── Step 1: 解析 JSON ──
   let json;
   try {
     json = typeof raw === 'string' ? JSON.parse(raw) : raw;
   } catch (jsonErr) {
     logger.error('parseDecision: JSON parse error', { error: jsonErr.message, raw: String(raw).slice(0, 200) });
-    return fallbackEmpty('JSON 解析失败', traceId);
+    return fallbackEmpty('JSON 解析失败', traceId, desired);
   }
 
   if (!json || typeof json !== 'object') {
-    return fallbackEmpty('响应格式异常', traceId);
+    return fallbackEmpty('响应格式异常', traceId, desired);
   }
 
   // ── Step 2: Zod 校验 ──
@@ -86,11 +93,11 @@ export function parseDecision(raw, traceId) {
     segue = json.segue || 'cross';
   }
 
-  // ── Step 3: 强制补齐 3 首（★ 关键修复） ──
-  play = ensureMinSongs(play);
+  // ── Step 3: 按数量策略补齐（count=3 时保证至少 3 首；count>3 时至少 3 首、不强行凑满） ──
+  play = ensureMinSongs(play, minSongs);
 
   if (play.length < (Array.isArray(json.play) ? json.play.length : 0)) {
-    logger.info(`parseDecision: padded play from ${json.play?.length || 0} → ${play.length} songs`);
+    logger.info(`parseDecision: padded play from ${json.play?.length || 0} → ${play.length} songs (desired=${desired})`);
   }
 
   return {
@@ -117,37 +124,42 @@ function normalizeSongItem(s) {
     artist: s.artist || (s.ar ? (Array.isArray(s.ar) ? s.ar.map(a => a.name).join('/') : '') : ''),
     reason: s.reason || '',
     intro: s.intro || '',
+    source: s.source || s.from || '',
   };
 }
 
 /**
- * 确保 play 数组至少 3 首，不足则补齐
+ * 确保 play 数组至少 minSongs 首，不足则补齐
  */
-function ensureMinSongs(play) {
+function ensureMinSongs(play, minSongs = 3) {
   play = play || [];
-  if (play.length >= 3) return play;
+  if (minSongs <= 0) return play;
+  if (play.length >= minSongs) return play;
 
   const defaults = [
     {
       song_id: '', title: '为你推荐', artist: 'DeepAudio',
       reason: '更多精彩推荐即将到来',
       intro: '基于你的音乐画像，DeepAudio 正在为你准备更多个性化推荐。请稍后再试或换个话题试试。',
+      source: '探索',
     },
     {
       song_id: '', title: '发现好音乐', artist: 'AI 精选',
       reason: '探索更多风格',
       intro: '每个人的音乐品味都是独特的。DeepAudio 通过分析你的收藏和偏好，持续为你发现可能喜欢的新音乐。',
+      source: '探索',
     },
     {
       song_id: '', title: '你的专属电台', artist: 'DeepAudio',
       reason: '全天候陪伴',
       intro: 'DeepAudio 是你随身的 AI 电台 DJ。无论是清晨的活力、午后的专注，还是深夜的安静，都有适合当下的音乐相伴。',
+      source: '探索',
     },
   ];
 
   const padded = [...play];
-  for (let i = play.length; i < 3; i++) {
-    padded.push(defaults[i]);
+  for (let i = play.length; i < minSongs; i++) {
+    padded.push(defaults[i] || defaults[defaults.length - 1]);
   }
   return padded;
 }
@@ -155,10 +167,10 @@ function ensureMinSongs(play) {
 /**
  * 完全无法解析时返回纯兜底
  */
-function fallbackEmpty(reason, traceId) {
+function fallbackEmpty(reason, traceId, count = 3) {
   return {
     say: '信号有点不稳定，给你来点你常听的～',
-    play: ensureMinSongs([]),
+    play: ensureMinSongs([], Math.min(3, count)),
     reason,
     segue: 'cross',
     trace_id: traceId,

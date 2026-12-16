@@ -306,9 +306,35 @@ async function stopCurrent() {
 export async function skip(reason = 'manual') {
   if (!_current) return;
   logger.info(`skip: ⏭ ${_current.title} (${reason})`);
+  if (reason !== 'dislike') recordFeedback('skip', reason);
   await stopCurrent();
   _state = 'idle';
   advanceQueue();
+}
+
+/**
+ * ★ v3.7.0: 记录反馈事件（替代废弃的 plays 表，用于 mood_check 与后续推荐调权）
+ */
+function recordFeedback(action, reason = null) {
+  if (!_current) return;
+  try {
+    const db = getDB();
+    db.prepare(
+      `INSERT INTO feedback_events (uid, song_id, title, artist, action, reason, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      _currentUID || null,
+      _current.song_id || '',
+      _current.title || '',
+      _current.artist || '',
+      action,
+      reason,
+      Date.now()
+    );
+    saveToDisk();
+  } catch (e) {
+    logger.warn('recordFeedback: failed', { error: e.message });
+  }
 }
 
 /**
@@ -358,9 +384,11 @@ export async function feedback(value) {
         `INSERT OR REPLACE INTO local_likes (song_id, title, artist, album, liked_at, uid)
          VALUES (?, ?, ?, ?, ?, ?)`
       ).run(_current.song_id, _current.title, _current.artist, _current.album || '', Date.now(), _currentUID);
+      recordFeedback('like', 'feedback');
       logger.info(`feedback: ❤ added to local_likes — ${_current.title}`);
     } else if (value === -1) {
       db.prepare(`DELETE FROM local_likes WHERE song_id = ? AND uid = ?`).run(_current.song_id, _currentUID);
+      recordFeedback('dislike', 'dislike');
     }
 
     saveToDisk();
@@ -412,6 +440,7 @@ export function toggleLike() {
          VALUES (?, ?, ?, ?, ?, ?)`
       ).run(_current.song_id, _current.title, _current.artist, _current.album || '', Date.now(), _currentUID);
       saveToDisk();
+      recordFeedback('like', 'toggle_like');
       logger.info(`toggleLike: ❤ added to local_likes — ${_current.title}`);
       return { liked: true };
     }

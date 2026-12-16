@@ -21,12 +21,17 @@ npm start
 
 ---
 
-## 两种使用模式
+## 使用方式
 
-| 模式 | 命令 | 说明 |
-|------|------|------|
-| **桌面 GUI** | `npm start` | 浏览器独立窗口，深色主题，SSE 实时推送 |
-| **CLI 终端** | `npm run start:cli` | 纯键盘操作，SSH 远程可用 |
+```bash
+npm start
+```
+
+浏览器会自动打开 `http://localhost:21370`，登录网易云后即可使用。当前仅提供桌面 GUI 模式（CLI 版本已按规划移除）。
+
+- **文字对话**：底部输入框输入自然语言；右下角可选择本次推荐数量（3 / 6 / 9 首）
+- **语音对话**：点击 🎤 开始说话，再次点击结束 → DeepSeek ASR 识别并自动发送 → AI 回答自动通过 DeepSeek TTS 朗读（🔊 可开关）
+- **推荐卡片**：每首带推荐理由、赏析与来源标签（画像 / 每日推荐 / 探索）；支持单曲 ▶ 与「▶ 播放全部」，优先用真实 `song_id` 直连播放，失败才回退搜索
 
 ### GUI 对话示例
 
@@ -52,30 +57,30 @@ DeepAudio：深夜的雨天来点情绪流淌的音乐吧～ 为你挑选了三�
         │
         ▼
 ┌──────────────────────────────────────────────┐
-│ layer4-cli / electron         用户界面        │
-│   GUI: Express + SSE + HTML5 Audio            │
-│   CLI: readline + chalk + ANSI                │
+│ electron                      桌面 GUI 界面   │
+│   Node http + SSE + HTML5 Audio               │
+│   语音输入(DeepSeek ASR) / 语音播报(TTS)       │
 └──────────────────┬───────────────────────────┘
                    │
                    ▼
 ┌──────────────────────────────────────────────┐
 │ layer3-context               Context Window  │
-│   6 槽拼装 → DeepSeek API → Zod 解析          │
-│   ★ 强制 3 首补齐                              │
+│   6 槽 + 每日推荐候选 → DeepSeek API → Zod    │
+│   ★ 数量 3/6/9 可变，不编造 song_id            │
 └──────────────────┬───────────────────────────┘
                    │
                    ▼
 ┌──────────────────────────────────────────────┐
 │ layer2-local-brain           本地大脑         │
-│   Router · NL Handler · DeepSeek · Player     │
-│   Scheduler · TTS · state.db (SQLite 10 表)    │
+│   NL Handler · DeepSeek · Player · Scheduler  │
+│   TTS · state.db (SQLite，按 UID 隔离)         │
 └──────────────────┬───────────────────────────┘
                    │
                    ▼
 ┌──────────────────────────────────────────────┐
 │ layer1-external              外部上下文       │
-│   网易云登录/同步 · 品味蒸馏 · DeepSeek API    │
-│   音乐搜索 · TTS · 天气                        │
+│   网易云登录/同步/每日推荐 · 品味蒸馏           │
+│   DeepSeek API(对话/ASR/TTS) · 天气 · 音乐搜索  │
 └──────────────────────────────────────────────┘
 ```
 
@@ -84,8 +89,10 @@ DeepAudio：深夜的雨天来点情绪流淌的音乐吧～ 为你挑选了三�
 ## 核心特性
 
 ### 🎵 AI 推荐 + 即时展示
-- 自然语言输入 → DeepSeek 实时返回 3 首推荐（DJ 播报 + 推荐理由 + 歌曲赏析）
+- 自然语言输入 → DeepSeek 实时返回 3 / 6 / 9 首推荐（DJ 播报 + 推荐理由 + 歌曲赏析 + 来源标签）
 - **展示与播放分离**：推荐结果通过 SSE 1-2 秒即时推送前端，不等待网络解析
+- **网易云每日推荐接入**：同步时缓存当日推荐歌曲/歌单，作为真实候选注入上下文（画像 60~70% + 每日推荐 30~40%）
+- **语音对话**：DeepSeek ASR 语音输入 + DeepSeek TTS 朗读回答（含浏览器语音合成兜底）
 - DeepSeek 不可用时自动降级为静态规则模式（基于本地蒸馏画像）
 
 ### 📊 品味蒸馏引擎
@@ -114,14 +121,13 @@ DeepAudio：深夜的雨天来点情绪流淌的音乐吧～ 为你挑选了三�
 | 层 | 技术 |
 | --- | --- |
 | 运行时 | Node.js ≥ 20（ESM 模块） |
-| LLM | DeepSeek V4 Pro（OpenAI SDK，3 次退避重试，30s 超时） |
-| 数据库 | SQLite（sql.js WASM，零原生编译依赖，10 张表） |
-| 音乐源 | NeteaseCloudMusicApi v4.32 |
-| 播放 | Windows: PowerShell MediaPlayer / macOS: afplay / Linux: ffplay |
-| TTS | edge-tts（中文优先）+ Google TTS + Windows SAPI |
-| 桌面 GUI | Node.js http + SSE（端口 21370）+ HTML5 Audio + 浏览器窗口 |
-| CLI | readline + chalk（256 色）+ ANSI Banner |
-| 调度 | node-cron（4 个定时任务） |
+| LLM / 语音 | DeepSeek（对话 V4 Pro，ASR `/v1/tools/asr`，TTS `/v1/tools/tts`） |
+| 数据库 | SQLite（sql.js WASM，零原生编译依赖，按 UID 隔离） |
+| 音乐源 | NeteaseCloudMusicApi v4.32（登录/喜欢/每日推荐/搜索/直链） |
+| 播放 | 浏览器 HTML5 Audio + Web Audio 淡入淡出，后端队列 + SSE |
+| TTS | DeepSeek TTS 首选 + edge-tts / Google / Windows SAPI 兜底 |
+| 桌面 GUI | Node.js http + SSE（端口 21370）+ 浏览器窗口 |
+| 调度 | node-cron（morning_plan / morning_brief / mood_check） |
 | 校验 | zod（JSON 解析 + 容错） |
 | 日志 | pino + pino-pretty（敏感字段 redact） |
 | 网页登录 | puppeteer-core（使用系统 Chrome/Edge，不下载浏览器） |
@@ -141,34 +147,31 @@ deepaudio/
 │   ├── secrets.json           # DeepSeek API Key
 │   └── secrets.example.json
 ├── electron/                  # 桌面 GUI
-│   ├── main.js                # HTTP 服务 + REST API + SSE
+│   ├── main.js                # Node HTTP 服务 + REST API + SSE
 │   └── renderer/
-│       ├── index.html         # 主界面
-│       ├── renderer.js        # 前端逻辑（fetch + SSE + HTML5 Audio）
+│       ├── index.html         # 主界面（含语音输入/播报、推荐数量选择）
+│       ├── renderer.js        # 前端逻辑（fetch + SSE + HTML5 Audio + 语音对话）
 │       └── style.css          # 深色主题样式
+├── tests/                     # vitest 单元测试
 ├── layer1-external/           # 第一层：外部上下文
-│   ├── ncm/                   # 网易云账号对接（登录/同步/cookie管理）
+│   ├── ncm/                   # 网易云账号对接（登录/同步/每日推荐/cookie管理）
 │   ├── distiller/             # 品味蒸馏引擎（8步统计聚合）
-│   ├── brain/                 # DeepSeek API 封装（重试/超时）
+│   ├── brain/                 # DeepSeek API 封装（对话 / ASR / TTS）
 │   ├── music/                 # 网易云音乐 API（搜索/直链/5级音质降级）
 │   └── voice/                 # TTS / 天气
 ├── layer2-local-brain/        # 第二层：本地大脑
-│   ├── nl-handler.js          # 自然语言处理（★ v3.4: 80行，展示优先）
-│   ├── deepseek.js            # LLM 调用中枢（★ v3.5: 静态fallback）
-│   ├── player.js              # 播放控制 + 队列
-│   ├── scheduler.js           # Cron 4 任务
-│   ├── state.js               # SQLite 10 表 + Schema 迁移
-│   ├── context.js             # 6 槽拼装引擎
+│   ├── nl-handler.js          # 自然语言处理（展示优先 + 对话落库）
+│   ├── deepseek.js            # LLM 调用中枢（可变数量 + 静态 fallback）
+│   ├── player.js              # 播放控制 + 队列 + 反馈事件
+│   ├── scheduler.js           # Cron 调度
+│   ├── state.js               # SQLite 建表 + Schema 迁移
+│   ├── context.js             # 6 槽拼装引擎（含每日推荐/最近对话）
 │   └── logger.js              # pino 日志
 ├── layer3-context/            # 第三层：Context Window
-│   ├── window.js              # buildContextWindow() 自动注入
-│   ├── parser.js              # ★ v3.5: song_id兼容 + 强制3首补齐
+│   ├── window.js              # buildContextWindow() 按 UID 注入
+│   ├── parser.js              # 可变数量 Zod 校验 + 兜底
 │   └── prompts/persona.md     # DJ 角色（可热更新）
-├── layer4-cli/                # 第四层：CLI 终端
-│   ├── repl.js                # readline REPL + 自然语言
-│   ├── commands.js            # 快捷命令
-│   └── banner.js              # ANSI 进度条 + 状态栏
-└── bin/deepaudio.js           # CLI 入口
+└── docs/                      # 需求与开发文档
 ```
 
 ---
@@ -179,10 +182,13 @@ deepaudio/
 | --- | --- |
 | `ncm_songs` | 网易云歌曲本地镜像（PK: `song_id + source + uid`） |
 | `local_likes` | *平台内喜欢列表（PK: `song_id + uid`，与网易云物理隔离） |
-| `taste_profile` | 蒸馏画像（单行，JSON 字段） |
+| `taste_profile` | 蒸馏画像（按 uid 主键隔离） |
 | `genre_cache` | 艺人→流派映射缓存 |
-| `messages` | 对话记录（按 uid 隔离） |
+| `messages` | 对话记录（按 uid 隔离，v3.7.0 起真实落库） |
 | `plays` | 播放历史（v3.3 起废弃写入） |
+| `feedback_events` | 反馈事件（skip/dislike/like，用于 mood_check） |
+| `daily_songs` | 网易云每日推荐歌曲缓存（按 uid + 日刷新） |
+| `daily_playlists` | 网易云每日推荐歌单缓存（按 uid） |
 | `ncm_sync_state` | 同步状态（时间戳 + 计数） |
 | `tts_cache` | TTS 音频缓存索引 |
 | `plan` | 调度计划 |
@@ -192,7 +198,7 @@ deepaudio/
 
 ## 版本
 
-当前版本：**v3.5.1**（2026-07-13）
+当前版本：**v3.7.0**（2026-12-16）
 
 详见 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) 完整版本演进史。
 

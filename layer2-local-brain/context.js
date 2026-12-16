@@ -149,7 +149,27 @@ function buildUserSlot(slots) {
       lines.push(`## 用户最近喜爱的歌曲\n${recentTrackNames}`);
     }
     if (slots.state.recent_messages?.length > 0) {
-      lines.push(`对话历史: ${slots.state.recent_messages.length} 条`);
+      // ★ v3.7.0: 注入最近的对话内容（时间正序），真正形成多轮上下文
+      const history = slots.state.recent_messages
+        .slice()
+        .reverse()
+        .slice(-10)
+        .map(m => `${m.role === 'user' ? '用户' : 'DJ'}：${String(m.content || '').replace(/\s+/g, ' ').slice(0, 180)}`)
+        .join('\n');
+      lines.push(`## 最近对话\n${history}`);
+    }
+    // ★ v3.7.0: 注入网易云每日推荐候选（真实 song_id，减少模型编造推荐）
+    if (slots.state.daily_recommend?.songs?.length > 0) {
+      const daily = slots.state.daily_recommend;
+      const songLines = daily.songs
+        .slice(0, 25)
+        .map((s, i) => `${i + 1}. [id:${s.song_id}] ${s.artist} - ${s.title}`)
+        .join('\n');
+      let block = `## 网易云每日推荐（今日真实候选歌曲，可用于推荐并直接引用其中的 song_id）\n${songLines}`;
+      if (daily.playlists?.length > 0) {
+        block += `\n今日网易云推荐歌单：${daily.playlists.slice(0, 8).map(p => p.name).join('、')}`;
+      }
+      lines.push(block);
     }
     // ★ v3.3: 会话上下文（从 local_likes 推导，不依赖废弃的 plays 表）
     if (slots.state.session_context) {

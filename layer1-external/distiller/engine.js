@@ -16,6 +16,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getArtistsGenresBatch } from './genre-map.js';
+import { getDB } from '../../layer2-local-brain/state.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OUTPUT_PATH = join(__dirname, 'taste-profile.json');
@@ -161,7 +162,7 @@ export async function distill(db, uid) {
 
     if (profile.total_songs === 0) {
       logger.warn('distill: no liked songs in ncm_songs — returning empty profile');
-      saveProfile(profile, db);
+      saveProfile(profile, db, uid);
       return profile;
     }
 
@@ -327,8 +328,8 @@ export async function distill(db, uid) {
       profile.novelty_preference = 0.5;
     }
 
-    // 持久化
-    saveProfile(profile, db);
+    // 持久化（★ v3.7.0: 按 UID 隔离写入）
+    saveProfile(profile, db, uid);
 
     const elapsed = Date.now() - startTime;
     logger.info(`distill: completed in ${elapsed}ms`);
@@ -394,33 +395,41 @@ function buildMoodClusters(artistRows, genreMap, hourlyPreference) {
 // ---------------------------------------------------------------------------
 
 /**
- * 保存蒸馏画像到文件 + DB
+ * 保存蒸馏画像到 DB（按 UID 隔离）；仅无 UID（匿名/兼容模式）时额外写 taste-profile.json
+ * ★ v3.7.0: 修复多账号互相覆盖（原固定写 id=1 单行）
  */
-function saveProfile(profile, db) {
-  // 写 JSON 文件
-  try {
-    writeFileSync(OUTPUT_PATH, JSON.stringify(profile, null, 2), 'utf-8');
-    logger.debug('saveProfile: written to taste-profile.json');
-  } catch (e) {
-    logger.error('saveProfile: file write failed', { error: e.message });
+function saveProfile(profile, db, uid) {
+  const effectiveUid = uid || '';
+
+  // 仅在无 UID 场景写兼容文件，避免把 A 的画像留在文件里被 B 读到
+  if (!effectiveUid) {
+    try {
+      writeFileSync(OUTPUT_PATH, JSON.stringify(profile, null, 2), 'utf-8');
+      logger.debug('saveProfile: written to taste-profile.json');
+    } catch (e) {
+      logger.error('saveProfile: file write failed', { error: e.message });
+    }
   }
 
-  // 写 taste_profile 表
+  // 写 taste_profile 表（uid 为主键）
   if (db) {
     try {
       db.prepare(
         `INSERT OR REPLACE INTO taste_profile
-         (id, genre_distribution, top_artists, hourly_preference, mood_clusters, total_songs, updated_at)
-         VALUES (1, ?, ?, ?, ?, ?, ?)`
+         (uid, genre_distribution, top_artists, hourly_preference, mood_clusters, total_songs, skip_rate, novelty_preference, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
-        JSON.stringify(profile.genre_distribution),
-        JSON.stringify(profile.top_artists),
-        JSON.stringify(profile.hourly_preference),
-        JSON.stringify(profile.mood_clusters),
-        profile.total_songs,
+        effectiveUid,
+        JSON.stringify(profile.genre_distribution || {}),
+        JSON.stringify(profile.top_artists || []),
+        JSON.stringify(profile.hourly_preference || {}),
+        JSON.stringify(profile.mood_clusters || []),
+        profile.total_songs || 0,
+        profile.skip_rate || 0,
+        typeof profile.novelty_preference === 'number' ? profile.novelty_preference : 0.5,
         Date.now()
       );
-      logger.debug('saveProfile: written to taste_profile table');
+      logger.debug(`saveProfile: written to taste_profile table (uid=${effectiveUid || '(guest)'})`);
     } catch (e) {
       logger.error('saveProfile: DB write failed', { error: e.message });
     }
@@ -432,11 +441,35 @@ function saveProfile(profile, db) {
 // ---------------------------------------------------------------------------
 
 /**
- * 获取当前蒸馏画像（优先从文件读取）
+ * 获取蒸馏画像
+ * ★ v3.7.0: 优先读取 DB 中该 UID 的画像（多账号隔离）；仅匿名/兼容模式回退到 JSON 文件
+ * @param {string} [uid] - 用户 UID；不传等同于 ''（兼容 guest/文件模式）
  * @returns {TasteProfile}
  */
-export function getTasteProfile() {
-  if (existsSync(OUTPUT_PATH)) {
+export function getTasteProfile(uid) {
+  const effectiveUid = uid || '';
+
+  try {
+    const db = getDB();
+    const row = db.prepare(
+      `SELECT genre_distribution, top_artists, hourly_preference, mood_clusters, total_songs, skip_rate, novelty_preference
+       FROM taste_profile WHERE uid = ?`
+    ).get(effectiveUid);
+    if (row) {
+      return {
+        total_songs: row.total_songs || 0,
+        genre_distribution: safeParse(row.genre_distribution, {}),
+        top_artists: safeParse(row.top_artists, []),
+        hourly_preference: safeParse(row.hourly_preference, {}),
+        mood_clusters: safeParse(row.mood_clusters, []),
+        skip_rate: row.skip_rate || 0,
+        novelty_preference: typeof row.novelty_preference === 'number' ? row.novelty_preference : 0.5,
+      };
+    }
+  } catch (e) { /* DB not initialized */ }
+
+  // 仅匿名/兼容模式回退到历史 JSON 文件
+  if (!effectiveUid && existsSync(OUTPUT_PATH)) {
     try {
       const raw = readFileSync(OUTPUT_PATH, 'utf-8');
       return JSON.parse(raw);
@@ -445,6 +478,11 @@ export function getTasteProfile() {
     }
   }
   return emptyProfile();
+}
+
+function safeParse(raw, fallback) {
+  if (!raw) return fallback;
+  try { return JSON.parse(raw); } catch { return fallback; }
 }
 
 /**

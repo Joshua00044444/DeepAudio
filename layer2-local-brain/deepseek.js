@@ -36,49 +36,63 @@ import { getTasteProfile } from '../layer1-external/distiller/engine.js';
  * @param {Object} [params.contextSlots] - 额外注入的 6 槽数据
  * @returns {Promise<LLMCallResult>}
  */
-export async function callLLM({ userInput, contextSlots = {} }) {
+export async function callLLM({ userInput, contextSlots = {}, count = 3 }) {
   const start = Date.now();
+  let uid = null;
+  try {
+    const { getCurrentUID } = await import('./player.js');
+    uid = getCurrentUID();
+  } catch { /* ignore */ }
 
   try {
-    // 1) 构建完整 Context Window（自动注入 taste + env + state）
+    // 1) 构建完整 Context Window（自动注入 taste + env + state + daily）
     const messages = await buildContextWindow(contextSlots);
 
-    // 2) 追加用户本轮输入
-    messages.push({ role: 'user', content: userInput });
+    // 2) 追加用户本轮输入 + 推荐数量要求
+    const desired = normalizeCount(count);
+    const countHint = `\n\n[本次要求：play 数组请返回 ${desired} 首歌曲${desired > 3 ? '；为控制长度，每首 intro 请精简到 60~100 字' : ''}]`;
+    messages.push({ role: 'user', content: userInput + countHint });
 
     // 3) 调用 DeepSeek（chat 内部已有 3 次重试 + 指数退避）
     logger.debug('callLLM: sending to DeepSeek...');
     const response = await brainChat(messages, {
       jsonMode: true,
       temperature: 0.7,
-      maxTokens: 4096,
+      maxTokens: desired > 3 ? 8192 : 4096,
     });
 
     // 4) 解析响应
     const rawContent = response.choices?.[0]?.message?.content || '{}';
     const traceId = contextSlots.trace?.trace_id || generateTraceId();
-    const decision = parseDecision(rawContent, traceId);
+    const decision = parseDecision(rawContent, traceId, desired);
 
     const latency = Date.now() - start;
     logger.info(`callLLM: ✓ LLM (${latency}ms)`, {
       sayLen: decision.say?.length,
       playCount: decision.play?.length,
+      desiredCount: desired,
       reason: decision.reason?.slice(0, 40),
     });
 
-    return { decision, mode: 'llm', latency_ms: latency };
+    return { decision, mode: 'llm', latency_ms: latency, uid };
   } catch (err) {
     logger.warn('callLLM: DeepSeek unavailable → static rules mode', { error: err.message });
-    return fallbackRules(userInput, start);
+    return fallbackRules(userInput, start, uid, count);
   }
+}
+
+export function normalizeCount(count) {
+  const n = Number(count);
+  if (!Number.isFinite(n)) return 3;
+  return Math.max(1, Math.min(10, Math.round(n)));
 }
 
 // ---------------------------------------------------------------------------
 // Static rules fallback（DeepSeek 不可用时，不依赖任何外部 API）
 // ---------------------------------------------------------------------------
 
-function fallbackRules(userInput, start) {
-  const profile = getTasteProfile();
+function fallbackRules(userInput, start, uid = null, count = 3) {
+  const profile = getTasteProfile(uid);
   const hour = new Date().getHours();
   const timeDesc = hour < 6 ? '深夜' : hour < 9 ? '清晨' : hour < 12 ? '上午'
     : hour < 14 ? '午后' : hour < 18 ? '下午' : hour < 22 ? '晚间' : '深夜';

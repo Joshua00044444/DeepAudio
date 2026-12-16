@@ -79,11 +79,7 @@ function broadcastSchedulerEvent(type, data) {
 async function handleMorningPlan(_payload) {
   logger.info('morning_plan: generating daily plan...');
   try {
-    const { pushSchedulerEvent } = await import('../layer4-cli/notifications.js');
-    pushSchedulerEvent('morning_plan', {
-      say: `早上好！今天是 ${new Date().toLocaleDateString('zh-CN')}，开始新的一天吧～`,
-    });
-    // ★ v3.1: SSE 广播
+    // ★ v3.6.2: CLI 已移除，仅通过 SSE 推送给 GUI
     broadcastSchedulerEvent('morning_plan', {
       say: `早上好！今天是 ${new Date().toLocaleDateString('zh-CN')}，开始新的一天吧～`,
     });
@@ -125,10 +121,7 @@ async function handleMorningBrief(_payload) {
       }
     } catch (e) { logger.warn('morning_brief: search failed', { error: e.message }); }
 
-    // 推送 CLI 通知
-    const { pushSchedulerEvent } = await import('../layer4-cli/notifications.js');
-    pushSchedulerEvent('morning_brief', { say: speakText, weather: weatherText });
-    // ★ v3.1: SSE 广播
+    // ★ v3.6.2: CLI 已移除，仅通过 SSE 推送给 GUI
     broadcastSchedulerEvent('morning_brief', { say: speakText, weather: weatherText });
   } catch (e) { logger.error('morning_brief failed', { error: e.message }); }
 }
@@ -136,11 +129,18 @@ async function handleMorningBrief(_payload) {
 async function handleMoodCheck(_payload) {
   try {
     const db = getDB();
-    const recent = db.prepare(
-      `SELECT skip_reason FROM plays ORDER BY started_at DESC LIMIT 5`
-    ).all();
+    const { getCurrentUID } = await import('./player.js');
+    const uid = getCurrentUID();
+    if (!uid) return;
 
-    const skips = recent.filter(r => r.skip_reason === 'manual').length;
+    // ★ v3.7.0: 改读 feedback_events（plays 表自 v3.3 起已废弃不再写入）
+    const recent = db.prepare(
+      `SELECT action, reason FROM feedback_events
+       WHERE uid = ? AND action IN ('skip', 'dislike') AND COALESCE(reason, '') != 'track_end'
+       ORDER BY created_at DESC LIMIT 5`
+    ).all(uid);
+
+    const skips = recent.filter(r => r.action === 'skip' || r.action === 'dislike').length;
     if (skips >= 3) {
       logger.info('mood_check: detected 3+ skips — adjusting...');
       const { skip } = await import('./player.js');
@@ -156,8 +156,7 @@ async function handleMoodCheck(_payload) {
         })));
       }
 
-      const { pushSchedulerEvent } = await import('../layer4-cli/notifications.js');
-      pushSchedulerEvent('mood_check', {
+      broadcastSchedulerEvent('mood_check', {
         say: '检测到你连续跳过了几首，切换舒缓风格试试～',
       });
     }
@@ -173,7 +172,6 @@ async function handleAlarm(payload) {
     const path = await speak(message);
     if (path) await playTTS(path);
 
-    const { pushSchedulerEvent } = await import('../layer4-cli/notifications.js');
-    pushSchedulerEvent('alarm', { message });
+    broadcastSchedulerEvent('alarm', { message });
   } catch (e) { logger.error('alarm failed', { error: e.message }); }
 }
