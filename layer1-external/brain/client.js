@@ -64,6 +64,13 @@ function loadSecrets() {
   return _secretsCache;
 }
 
+/**
+ * 读取 secrets.json 配置（供 ASR/TTS 等模块复用）
+ */
+export function getSecrets() {
+  return loadSecrets();
+}
+
 /** @type {OpenAI|null} */
 let _client = null;
 

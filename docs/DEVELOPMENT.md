@@ -1,8 +1,8 @@
 # DeepAudio 个人 AI 电台 — 开发文档
 
-> 版本: v3.6.1  
+> 版本: v3.6.2  
 > 日期: 2026-12-16  
-> 文档状态: **已更新（v3.6.0 流派补齐链路修复 + v3.6.1 音质降级链/二维码登录修复）**  
+> 文档状态: **已更新（v3.6.0 流派补齐链路修复 + v3.6.1 音质降级链/二维码登录修复 + v3.6.2 GUI 语音对话）**  
 > 对应需求文档: `REQUIREMENTS.md`
 
 ---
@@ -24,12 +24,37 @@
 | v3.5.1 | 2026-07-13 | 功能增强 | 推荐卡片加播放按钮：每首 LLM 推荐歌曲支持一键搜索播放 |
 | **v3.6.0** | **2026-12-16** | **Bug修复** | **流派补齐链路修复：genre-map 动态 import 顺序（TDZ）+ loader 补导出 artist_detail + genre-map 最小单测（6 用例）** |
 | **v3.6.1** | **2026-12-16** | **Bug修复** | **音质降级链与二维码登录修复：loader 补导出 song_url + netease 补导入 song_url + account fullCookie 改 let + 降级链单测** |
+| **v3.6.2** | **2026-12-16** | **功能新增** | **GUI 语音对话：DeepSeek ASR 语音输入 + DeepSeek TTS 回答播报（含浏览器兜底）+ 修复本地 TTS 链** |
 
 ---
 
 ## 1. 版本演进详述
 
-### 1.1 v3.6.1 — 音质降级链与二维码登录修复（2026-12-16）
+### 1.1 v3.6.2 — GUI 语音对话：DeepSeek ASR + TTS（2026-12-16）
+
+**版本类型**：功能新增
+
+**核心目标**：实现“语音输入 → 大模型对话 → 语音朗读回答”的完整语音对话链路。语音识别走 DeepSeek ASR（`POST /v1/tools/asr`），回答播报走 DeepSeek TTS（`POST /v1/tools/tts`），API Key 复用本地 `config/secrets.json`，不暴露到前端。
+
+| 改动项 | 说明 |
+|--------|------|
+| ★ 新增 `layer1-external/brain/speech.js` | `recognizeSpeech()`（multipart `file`，16-bit PCM WAV / Ogg Opus，≤8MiB / ≤120s）与 `synthesizeSpeech()`（JSON `text/voice_id/format=wav`，返回 WAV Buffer）；`brain/client.js` 导出 `getSecrets()` |
+| ★ 后端 API | `electron/main.js` 新增 `POST /api/asr`（原始 WAV 二进制 body）与 `POST /api/tts`（返回 `audio/wav`）；请求体收集改为 Buffer，支持 `audio/*` 原始体，请求体上限 12 MiB |
+| ★ 前端语音输入 | `index.html` 输入栏新增 🎤 按钮；`renderer.js` 用 `getUserMedia` + `ScriptProcessor` 采集 PCM → 编码 16-bit 单声道 WAV → `POST /api/asr` → 自动填入并发送；再次点击结束，最长 60s 自动结束，识别中禁用按钮 |
+| ★ 前端语音播报 | 输入栏新增 🔊 开关（localStorage 持久化，默认开）；SSE `nl-say` 自动调用 `speakReply()` → `POST /api/tts` 播放 WAV；播报时暂停背景音乐、结束恢复；DeepSeek TTS 失败自动降级浏览器 `speechSynthesis` |
+| ★ 本地 TTS 链修复 | `layer1-external/voice/tts.js` 改为 DeepSeek TTS 首选，修复 edge-tts v1.0.1 导入错误（`edge-tts/out/index.js` 导出 `tts()` 而非 `EdgeTTS`）；`layer2-local-brain/tts.js` 缓存扩展名改 `.wav`，CLI 朗读同步可用 |
+| ★ 可测试性 | `electron/main.js` 支持 `DEEPSEEK_NO_OPEN=1` 跳过自动打开浏览器 |
+| 修改文件 | 新增 `layer1-external/brain/speech.js`；修改 `brain/client.js`、`electron/main.js`、`electron/renderer/{index.html,renderer.js,style.css}`、`layer1-external/voice/tts.js`、`layer2-local-brain/tts.js`、`.gitignore` |
+
+**验证**：
+
+- `node --check` 检查 `main.js` / `renderer.js` / `speech.js` / `client.js` 全部通过
+- 启动本地服务实测：`POST /api/tts` 返回 `200 audio/wav`（RIFF 头）；把该音频 `POST /api/asr` 返回 `{"success":true,"text":"你好，这是Depodio语音对话测试。","duration_ms":3120}`
+- `config/secrets.json` 已写入 `DEEPSEEK_API_KEY`（已被 `.gitignore` 忽略，未入库）
+
+---
+
+### 1.2 v3.6.1 — 音质降级链与二维码登录修复（2026-12-16）
 
 **版本类型**：Bug 修复（UPDATE-LOOP #2）
 
@@ -47,7 +72,7 @@
 
 ---
 
-### 1.2 v3.6.0 — 流派补齐链路修复（2026-12-16）
+### 1.3 v3.6.0 — 流派补齐链路修复（2026-12-16）
 
 **版本类型**：Bug 修复 + 测试补齐（UPDATE-LOOP #1）
 
@@ -68,7 +93,7 @@
 
 ---
 
-### 1.3 v3.3 — 数据源隔离与同步重构（2026-07-03 晚）
+### 1.4 v3.3 — 数据源隔离与同步重构（2026-07-03 晚）
 
 **版本类型**：重构
 
@@ -120,7 +145,7 @@
 
 ---
 
-### 1.4 v3.4 — 展示与播放分离（2026-07-12）
+### 1.5 v3.4 — 展示与播放分离（2026-07-12）
 
 **版本类型**：重构
 
@@ -150,7 +175,7 @@
 
 ---
 
-### 1.5 v3.5 — LLM 推荐链路全面修复（2026-07-12）
+### 1.6 v3.5 — LLM 推荐链路全面修复（2026-07-12）
 
 **版本类型**：Bug 修复 + 功能增强
 
@@ -178,7 +203,7 @@
 
 ---
 
-### 1.6 v3.5.1 — 推荐卡片播放按钮（2026-07-13）
+### 1.7 v3.5.1 — 推荐卡片播放按钮（2026-07-13）
 
 **版本类型**：功能增强
 
@@ -212,7 +237,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.7 v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
+### 1.8 v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
 
 **版本类型**：Bug修复 + 架构增强
 
@@ -244,7 +269,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.8 v3.1 — 功能增强（2026-07-03 白天）
+### 1.9 v3.1 — 功能增强（2026-07-03 白天）
 
 **版本类型**：功能增强
 
@@ -269,7 +294,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.9 v3.0 — Mineradio 方案迁移（2026-06-30）
+### 1.10 v3.0 — Mineradio 方案迁移（2026-06-30）
 
 **版本类型**：功能增强
 
@@ -291,7 +316,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.10 v2.2 — GA 正式版（2026-06-30）
+### 1.11 v2.2 — GA 正式版（2026-06-30）
 
 **版本类型**：GA（General Availability，正式发布版）
 
@@ -317,7 +342,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.11 v2.0 — 架构升级（2026-06-29）
+### 1.12 v2.0 — 架构升级（2026-06-29）
 
 **版本类型**：架构升级（Alpha）
 
@@ -340,7 +365,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.12 v1.0 — MVP 初始版本（2026-06-28）
+### 1.13 v1.0 — MVP 初始版本（2026-06-28）
 
 **版本类型**：MVP（最小可行产品）
 

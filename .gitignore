@@ -11,6 +11,7 @@ node_modules/
 
 # TTS cache
 cache/tts/*.mp3
+cache/tts/*.wav
 
 # Logs
 logs/*.log

@@ -152,6 +152,55 @@ async function handleAPI(req, res, body) {
     }
 
     // ═══════════════════════════════════════════════════════════
+    //  TTS — 语音对话：DeepSeek 语音合成，返回 WAV 音频
+    // ═══════════════════════════════════════════════════════════
+    if (path === '/api/tts' && req.method === 'POST') {
+      try {
+        const text = String(body?.text || '').trim();
+        if (!text) return json(res, { success: false, error: '缺少文本' }, 400);
+
+        const voiceId = body?.voiceId === 'tide' ? 'tide' : 'stella';
+        const { synthesizeSpeech } = await import('../layer1-external/brain/speech.js');
+        const { buffer, contentType } = await synthesizeSpeech(text.slice(0, 2000), voiceId);
+
+        res.writeHead(200, {
+          'Content-Type': contentType,
+          'Content-Length': buffer.length,
+          'Cache-Control': 'no-store',
+          'Access-Control-Allow-Origin': '*',
+        });
+        res.end(buffer);
+      } catch (err) {
+        logger.error(`API: TTS failed: ${err.message}`);
+        if (!res.headersSent) json(res, { success: false, error: err.message }, 500);
+      }
+      return;
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    //  ASR — 语音对话：DeepSeek 语音识别（原始 WAV 音频二进制 body）
+    // ═══════════════════════════════════════════════════════════
+    if (path === '/api/asr' && req.method === 'POST') {
+      try {
+        const raw = body?._raw;
+        if (!raw || !raw.length) return json(res, { success: false, error: '缺少音频数据' }, 400);
+        if (raw.length > 8 * 1024 * 1024) return json(res, { success: false, error: '音频超过 8 MiB 限制' }, 413);
+
+        const { recognizeSpeech } = await import('../layer1-external/brain/speech.js');
+        const result = await recognizeSpeech(raw, 'speech.wav', 'audio/wav');
+        return json(res, {
+          success: true,
+          text: result.text,
+          duration_ms: result.durationMs,
+          request_id: result.requestId,
+        });
+      } catch (err) {
+        logger.error(`API: ASR failed: ${err.message}`);
+        return json(res, { success: false, error: err.message }, 500);
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════
     //  WEB LOGIN (Puppeteer 自动登录 — 核心方案)
     //  使用系统浏览器打开网易云官方登录页，自动读取Cookie
     //  对应 Mineradio: desktop/main.js → openNeteaseMusicLoginWindow()
@@ -998,10 +1047,28 @@ const server = http.createServer((req, res) => {
 
   // API
   if (url.pathname.startsWith('/api/')) {
-    let body = '';
-    req.on('data', c => body += c);
+    const chunks = [];
+    let size = 0;
+    let tooLarge = false;
+    req.on('data', c => {
+      size += c.length;
+      if (size > 12 * 1024 * 1024) { tooLarge = true; return; }
+      chunks.push(c);
+    });
     req.on('end', () => {
-      try { body = body ? JSON.parse(body) : {}; } catch { body = {}; }
+      if (tooLarge) {
+        res.writeHead(413, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        res.end(JSON.stringify({ success: false, error: '请求体过大' }));
+        return;
+      }
+      const raw = Buffer.concat(chunks);
+      let body = {};
+      const ct = String(req.headers['content-type'] || '').toLowerCase();
+      if (ct.includes('audio/') || ct.includes('application/octet-stream')) {
+        body = { _raw: raw };
+      } else if (raw.length) {
+        try { body = JSON.parse(raw.toString('utf8')); } catch { body = {}; }
+      }
       handleAPI(req, res, body).catch(err => {
         logger.error('HTTP: unhandled API error', { error: err.message, stack: err.stack });
         if (!res.headersSent) {
@@ -1075,7 +1142,7 @@ async function boot() {
     const url = `http://localhost:${PORT}`;
     const cmd = platform() === 'win32' ? `start "" "${url}"` :
                 platform() === 'darwin' ? `open "${url}"` : `xdg-open "${url}"`;
-    exec(cmd);
+    if (process.env.DEEPSEEK_NO_OPEN !== '1') exec(cmd);
 
     console.log(`\n  🎵 DeepAudio Desktop 已启动\n  🌐 ${url}\n`);
 

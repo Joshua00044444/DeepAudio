@@ -28,30 +28,15 @@ import logger from '../../layer2-local-brain/logger.js';
  */
 async function synthesizeEdge(text, voice = 'zh-CN-XiaoxiaoNeural') {
   try {
-    const { EdgeTTS } = await import('edge-tts');
-    const tts = new EdgeTTS();
-    
-    // edge-tts 返回的是可读流或 buffer
-    const chunks = [];
-    const stream = await tts.synthesize(text, voice);
-    
-    if (Buffer.isBuffer(stream)) {
-      return stream;
-    }
-    
-    // 如果是流，收集所有 chunks
-    for await (const chunk of stream) {
-      if (chunk.type === 'audio' || Buffer.isBuffer(chunk)) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : chunk.data || chunk);
-      }
-    }
-    
-    const buf = Buffer.concat(chunks);
-    if (buf.length > 500) {
+    // ★ v3.6.2 修复：edge-tts v1.0.1 的 main 指向 index.ts（Node 无法加载 TS），
+    // 且导出为 { tts } 而非 { EdgeTTS }，改为直接加载编译后的 out/index.js
+    const { tts } = await import('edge-tts/out/index.js');
+    const buf = await tts(text, { voice });
+    if (Buffer.isBuffer(buf) && buf.length > 500) {
       logger.debug(`TTS: edge-tts OK (${buf.length} bytes)`);
       return buf;
     }
-    throw new Error(`edge-tts returned small buffer: ${buf.length}b`);
+    throw new Error(`edge-tts returned small buffer: ${buf?.length || 0}b`);
   } catch (e) {
     logger.warn('TTS: edge-tts failed', { error: e.message });
     throw e;
@@ -154,7 +139,20 @@ $s.Dispose()
 export async function synthesize(text, voice = 'default') {
   if (!text?.trim()) throw new Error('Empty TTS text');
 
-  // ★ 1) edge-tts (首选，中文质量高，国内可用)
+  // ★ 0) DeepSeek TTS（首选，与 GUI 语音对话共用同一引擎，返回 WAV）
+  try {
+    logger.debug('TTS: trying DeepSeek TTS...');
+    const { synthesizeSpeech } = await import('../brain/speech.js');
+    const { buffer, contentType } = await synthesizeSpeech(text);
+    if (buffer && buffer.length > 500) {
+      logger.debug(`TTS: DeepSeek OK (${buffer.length} bytes, ${contentType})`);
+      return buffer;
+    }
+  } catch (e) {
+    logger.warn('TTS: DeepSeek failed, falling back to edge-tts', { error: e.message });
+  }
+
+  // ★ 1) edge-tts (中文质量高，国内可用)
   try {
     logger.debug('TTS: trying edge-tts...');
     const buf = await synthesizeEdge(text);

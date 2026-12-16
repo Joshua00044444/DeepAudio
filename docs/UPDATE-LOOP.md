@@ -79,7 +79,7 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 |---|------|------|------|
 | P1-1 | 推荐播放优先用 song_id | 卡片 ▶ 按钮目前一律走"搜索艺人+歌名取第一条"，LLM 返回的 song_id 直接被弃用。改为：song_id 为纯数字 → 先 `getBestUrl(song_id)` 直连；失败再走搜索兜底 | 有合法 song_id 的推荐 1 次请求即播放；编造 ID 自动回退搜索 |
 | P1-2 | "三首连播"按钮 | nl-decision 卡片区新增 "▶ 全部播放"，把 3 首推荐依次入队（复用 P1-1 的解析逻辑） | 点击后队列长度=3，第一首自动播放 |
-| P1-3 | DJ 播报 TTS（GUI） | `nl-say` 事件目前只显示文字；接入已有 tts.js（edge-tts 优先）朗读 say 字段，带开关（默认关，避免打扰） | 开关开启后推荐时先播报后出卡片 |
+| ✅ P1-3 | DJ 播报 TTS（GUI） | v3.6.2 已实现：SSE `nl-say` 自动调用 DeepSeek TTS 播报，另新增 DeepSeek ASR 语音输入（见 DEVELOPMENT §1.1） | 已通过 `/api/tts` + `/api/asr` 实测 |
 | P1-4 | 推荐→喜欢闭环 | 播放推荐歌后 Now Playing 的红心照常写 local_likes；在卡片上直接加 ♡ 按钮（不播放也可喜欢） | 卡片 ♡ → local_likes 出现记录 → "我喜爱的"列表可见 |
 
 ### P2 — CLI-DEVELOPMENT-PLAN 全量落地（v3.7）
@@ -144,5 +144,6 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 |------|------|------|--------|------|
 | #1 | v3.6.0 | 流派补齐链路修复 | P0-1、P0-2、P0-9（genre-map 单测） | `npx vitest run` 6 passed；`test-distill.mjs` 通过 |
 | #2 | v3.6.1 | 音质降级链与二维码登录修复 | P0-3、P0-4、P0-9（netease 单测 + vitest 串行配置） | `npx vitest run` 8 passed |
+| #3 | v3.6.2 | GUI 语音对话（DeepSeek ASR + TTS） | 语音输入 🎤 + 回答语音播报 🔊 + 本地 TTS 链修复 | `/api/tts` 返回 `audio/wav`；`/api/asr` 识别文本；`node --check` 通过 |
 
-**下一迭代建议**：Loop #3 — v3.6.2 P0-5 `taste_profile` 按 UID 隔离（涉及表结构与读写路径，需独立验证）。
+**下一迭代建议**：Loop #4 — v3.6.3 P0-5 `taste_profile` 按 UID 隔离（涉及表结构与读写路径，需独立验证）。

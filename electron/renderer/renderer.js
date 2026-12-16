@@ -13,6 +13,21 @@ let currentStatus = { state: 'idle', current: null, queue_length: 0, position_ms
 let _recommendationTracks = [];  // ★ v3.5: 缓存 LLM 推荐歌曲，供播放按钮使用
 
 // ---------------------------------------------------------------------------
+// ★ v3.6.2: 语音对话 — 麦克风录音 → DeepSeek ASR；DJ 回答 → DeepSeek TTS 播报
+// ---------------------------------------------------------------------------
+let _ttsEnabled = localStorage.getItem('da_tts_enabled') !== '0';
+let _ttsAudio = null;
+let _ttsResumeMusic = false;
+let _ttsFallbackUtter = null;
+let _voiceState = 'idle'; // idle | recording | recognizing
+let _mediaStream = null;
+let _voiceCtx = null;
+let _voiceProcessor = null;
+let _voiceChunks = [];
+let _voiceSampleRate = 48000;
+let _voiceTimer = null;
+
+// ---------------------------------------------------------------------------
 // ★ v3.1: HTML5 Audio + Web Audio API
 // ---------------------------------------------------------------------------
 const audioPlayer = new Audio();
@@ -148,7 +163,10 @@ sse.addEventListener('scheduler-event', (e) => {
 
 sse.addEventListener('nl-say', (e) => {
   const { say } = JSON.parse(e.data);
-  if (say) addChat('dj', say);
+  if (say) {
+    addChat('dj', say);
+    speakReply(say);
+  }
 });
 
 sse.addEventListener('nl-decision', (e) => {
@@ -739,6 +757,280 @@ document.addEventListener('click', function (e) {
     closeSearchResults();
   }
 });
+
+// ---------------------------------------------------------------------------
+// ★ v3.6.2: Voice conversation — STT input + TTS reply
+// ---------------------------------------------------------------------------
+function setTtsButtonState() {
+  const btn = $('#btn-tts-toggle');
+  if (!btn) return;
+  btn.textContent = _ttsEnabled ? '🔊' : '🔇';
+  btn.title = _ttsEnabled ? '语音播报：开（点击关闭）' : '语音播报：关（点击开启）';
+  btn.classList.toggle('off', !_ttsEnabled);
+}
+
+function finishTts() {
+  if (_ttsResumeMusic) {
+    _ttsResumeMusic = false;
+    audioPlayer.play().catch(() => {});
+  }
+}
+
+function stopTts(resumeMusic = false) {
+  if (_ttsAudio) {
+    try { _ttsAudio.pause(); } catch {}
+    _ttsAudio = null;
+  }
+  if (_ttsFallbackUtter) {
+    try { window.speechSynthesis.cancel(); } catch {}
+    _ttsFallbackUtter = null;
+  }
+  if (resumeMusic) finishTts();
+}
+
+// 浏览器内置语音合成兜底（DeepSeek TTS 不可用时）
+function speakWithBrowser(text) {
+  if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) {
+    finishTts();
+    return;
+  }
+  try {
+    window.speechSynthesis.cancel();
+    if (!audioPlayer.paused) {
+      _ttsResumeMusic = true;
+      audioPlayer.pause();
+    }
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'zh-CN';
+    utter.rate = 1.05;
+    const done = () => {
+      if (_ttsFallbackUtter === utter) _ttsFallbackUtter = null;
+      finishTts();
+    };
+    utter.onend = done;
+    utter.onerror = done;
+    _ttsFallbackUtter = utter;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    finishTts();
+  }
+}
+
+async function speakReply(text) {
+  if (!_ttsEnabled || !text || !text.trim()) return;
+  stopTts();
+  try {
+    const resp = await fetch(`${API}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    if (!_ttsEnabled) return;
+    if (!resp.ok) { speakWithBrowser(text); return; }
+    const blob = await resp.blob();
+    if (!blob.size) { speakWithBrowser(text); return; }
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    _ttsAudio = audio;
+
+    // 播报时暂停背景音乐，播报结束后恢复
+    if (!audioPlayer.paused) {
+      _ttsResumeMusic = true;
+      audioPlayer.pause();
+    }
+
+    const cleanup = () => {
+      URL.revokeObjectURL(url);
+      if (_ttsAudio === audio) _ttsAudio = null;
+      finishTts();
+    };
+    audio.onended = cleanup;
+    audio.onerror = cleanup;
+    await audio.play().catch(() => { cleanup(); speakWithBrowser(text); });
+  } catch (e) {
+    console.warn('TTS reply failed, fallback to browser speech:', e);
+    speakWithBrowser(text);
+  }
+}
+
+function setVoiceUI(state) {
+  const btn = $('#btn-voice');
+  const input = $('#user-input');
+  const recording = state === 'recording';
+  const recognizing = state === 'recognizing';
+  if (btn) {
+    btn.classList.toggle('listening', recording);
+    btn.disabled = recognizing;
+    btn.title = recording ? '正在聆听…点击结束并识别' : recognizing ? '正在识别…' : '语音输入（点击说话）';
+  }
+  if (input) {
+    input.placeholder = recording
+      ? '正在聆听，请说话…（再次点击结束）'
+      : recognizing
+        ? '正在识别语音…'
+        : '输入歌名、艺人或直接说「来点 Lo-Fi」...';
+  }
+}
+
+function stopVoiceInput() {
+  if (_voiceProcessor) {
+    try { _voiceProcessor.disconnect(); } catch {}
+    _voiceProcessor = null;
+  }
+  if (_mediaStream) {
+    try { _mediaStream.getTracks().forEach(t => t.stop()); } catch {}
+    _mediaStream = null;
+  }
+  if (_voiceTimer) { clearTimeout(_voiceTimer); _voiceTimer = null; }
+}
+
+// Float32 PCM → 16-bit 单声道 WAV（DeepSeek ASR 要求 16-bit PCM WAV）
+function encodeWav(chunks, sampleRate) {
+  let total = 0;
+  for (const c of chunks) total += c.length;
+  const buffer = new ArrayBuffer(44 + total * 2);
+  const view = new DataView(buffer);
+  const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + total * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);            // PCM
+  view.setUint16(22, 1, true);            // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, total * 2, true);
+
+  let offset = 44;
+  for (const c of chunks) {
+    for (let i = 0; i < c.length; i++) {
+      const s = Math.max(-1, Math.min(1, c[i]));
+      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      offset += 2;
+    }
+  }
+  return buffer;
+}
+
+async function startVoiceInput() {
+  if (_voiceState === 'recognizing') return;
+
+  if (_voiceState === 'recording') {
+    // 再次点击 → 停止录音 → 编码 WAV → DeepSeek ASR
+    const ctx = _voiceCtx;
+    _voiceCtx = null;
+    stopVoiceInput();
+    if (ctx) { try { await ctx.close(); } catch {} }
+    await transcribeRecordedAudio();
+    return;
+  }
+
+  if (!navigator.mediaDevices?.getUserMedia || (!window.AudioContext && !window.webkitAudioContext)) {
+    addChat('info', '⚠ 当前浏览器不支持麦克风录音，请使用 Chrome / Edge 或直接输入文字');
+    return;
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    _mediaStream = stream;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    let ctx;
+    try { ctx = new AudioCtx({ sampleRate: 16000 }); } catch { ctx = new AudioCtx(); }
+    _voiceCtx = ctx;
+    _voiceSampleRate = ctx.sampleRate;
+    _voiceChunks = [];
+
+    const source = ctx.createMediaStreamSource(stream);
+    const processor = ctx.createScriptProcessor(4096, 1, 1);
+    _voiceProcessor = processor;
+    processor.onaudioprocess = (ev) => {
+      if (_voiceState !== 'recording') return;
+      _voiceChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+    };
+    source.connect(processor);
+    processor.connect(ctx.destination);
+
+    _voiceState = 'recording';
+    setVoiceUI('recording');
+    addChat('info', '🎤 正在聆听…说完后再次点击麦克风结束');
+
+    // 最长 60 秒自动结束
+    _voiceTimer = setTimeout(() => { if (_voiceState === 'recording') startVoiceInput(); }, 60_000);
+  } catch (e) {
+    _voiceState = 'idle';
+    setVoiceUI('idle');
+    stopVoiceInput();
+    const msg = e?.name === 'NotAllowedError' ? '麦克风权限被拒绝' : e?.message || '无法访问麦克风';
+    addChat('info', `⚠ 语音输入失败：${msg}`);
+  }
+}
+
+async function transcribeRecordedAudio() {
+  const chunks = _voiceChunks;
+  _voiceChunks = [];
+  if (!chunks.length) {
+    _voiceState = 'idle';
+    setVoiceUI('idle');
+    addChat('info', '⚠ 没有录到音频，请再试一次');
+    return;
+  }
+
+  _voiceState = 'recognizing';
+  setVoiceUI('recognizing');
+  try {
+    const wav = encodeWav(chunks, _voiceSampleRate);
+    if (wav.byteLength > 8 * 1024 * 1024) {
+      addChat('info', '⚠ 录音过长（超过 8 MiB），请说短一些');
+      return;
+    }
+    const resp = await fetch(`${API}/api/asr`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'audio/wav' },
+      body: wav,
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.success) {
+      addChat('info', `⚠ 语音识别失败：${data.error || resp.status}`);
+      return;
+    }
+    const text = String(data.text || '').trim();
+    if (!text) {
+      addChat('info', '⚠ 没有识别到内容，请再试一次');
+      return;
+    }
+    $('#user-input').value = text;
+    addChat('info', `🎤 识别结果：${text}`);
+    await handleSend();
+  } catch (e) {
+    addChat('info', `⚠ 语音识别失败：${e.message}`);
+  } finally {
+    _voiceState = 'idle';
+    setVoiceUI('idle');
+  }
+}
+
+const ttsToggleBtn = $('#btn-tts-toggle');
+if (ttsToggleBtn) {
+  setTtsButtonState();
+  ttsToggleBtn.addEventListener('click', () => {
+    _ttsEnabled = !_ttsEnabled;
+    localStorage.setItem('da_tts_enabled', _ttsEnabled ? '1' : '0');
+    setTtsButtonState();
+    if (!_ttsEnabled) stopTts(true);
+  });
+}
+
+const voiceBtn = $('#btn-voice');
+if (voiceBtn) {
+  voiceBtn.addEventListener('click', () => {
+    startVoiceInput();
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Send message

@@ -94,7 +94,8 @@ function computeHash(text, voice) {
 }
 
 function getCachePath(hash) {
-  return join(CACHE_DIR, `${hash}.mp3`);
+  // ★ v3.6.2: DeepSeek TTS 返回 WAV，缓存扩展名改为 .wav（旧 .mp3 缓存自然失效）
+  return join(CACHE_DIR, `${hash}.wav`);
 }
 
 function ensureCacheDir() {
