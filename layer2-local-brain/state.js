@@ -24,7 +24,7 @@ const DB_PATH = join(__dirname, 'state.db');
 // Database wrapper — provides better-sqlite3-compatible API on top of sql.js
 // ---------------------------------------------------------------------------
 
-class DBWrapper {
+export class DBWrapper {
   /** @param {import('sql.js').Database} sqlDb */
   constructor(sqlDb) {
     this._db = sqlDb;
@@ -116,7 +116,7 @@ let _db = null;
 // Schema
 // ---------------------------------------------------------------------------
 
-const SCHEMA = `
+export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS messages (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   trace_id    TEXT    NOT NULL,
@@ -165,24 +165,7 @@ CREATE TABLE IF NOT EXISTS local_likes (
   PRIMARY KEY (song_id, uid)
 );
 
-CREATE TABLE IF NOT EXISTS ncm_playlist_sync (
-  playlist_id    TEXT    PRIMARY KEY,
-  name           TEXT    NOT NULL,
-  song_count     INTEGER,
-  last_synced_at INTEGER NOT NULL
-);
 
-CREATE TABLE IF NOT EXISTS taste_profile (
-  uid                 TEXT PRIMARY KEY,
-  genre_distribution  TEXT,
-  top_artists         TEXT,
-  hourly_preference   TEXT,
-  mood_clusters       TEXT,
-  total_songs         INTEGER,
-  skip_rate           REAL DEFAULT 0,
-  novelty_preference  REAL DEFAULT 0.5,
-  updated_at          INTEGER NOT NULL
-);
 
 -- ★ v3.7.0: 网易云每日推荐缓存（与 liked 数据隔离）
 CREATE TABLE IF NOT EXISTS daily_songs (
@@ -244,12 +227,6 @@ CREATE TABLE IF NOT EXISTS tts_cache (
   created_at INTEGER NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS genre_cache (
-  artist     TEXT PRIMARY KEY,
-  genres     TEXT NOT NULL,
-  confidence REAL DEFAULT 0.7,
-  updated_at INTEGER NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS ncm_sync_state (
   uid           TEXT PRIMARY KEY,
@@ -332,8 +309,8 @@ export async function initDB() {
   // ★ v3.2: 迁移 — 为 plays/messages/ncm_songs 添加 uid 列 + 重建 ncm_songs 三字段主键
   // ★ 必须在 INDEXES 之前执行，否则索引引用 uid 列会报 "no such column: uid"
   migrateUidColumns(_db);
-  // ★ v3.7.0: taste_profile 迁移为按 uid 存储（PRIMARY KEY uid）
-  migrateTasteProfile(_db);
+  // ★ v3.10.3: 清理已废弃的蒸馏相关表（taste_profile / genre_cache / ncm_playlist_sync）
+  dropRetiredTables(_db);
   // ★ v3.8.0: ncm_sync_state 迁移为按 uid 存储（PRIMARY KEY uid）
   migrateSyncState(_db);
   // ★ v3.8.0: 清理历史遗留的非 liked 来源歌曲（歌单/历史旧数据），统一统计口径
@@ -476,46 +453,15 @@ function migrateUidColumns(db) {
 }
 
 /**
- * ★ v3.7.0: taste_profile 按 UID 隔离迁移。
- * 旧表为单行 (id=1) 结构，迁移为 uid 主键表，旧数据归属 uid=''（首次登录由 claimLegacyData 认领）。
+ * ★ v3.10.3: 删除已退役的蒸馏/旧歌单同步表，避免历史数据残留。
  */
-function migrateTasteProfile(db) {
+function dropRetiredTables(db) {
   try {
-    const cols = db.prepare("PRAGMA table_info('taste_profile')").all();
-    if (cols.length === 0) return;
-    if (cols.some(c => c.name === 'uid') && !cols.some(c => c.name === 'id')) return;
-
-    const hasNovelty = cols.some(c => c.name === 'novelty_preference');
-    const hasSkipRate = cols.some(c => c.name === 'skip_rate');
-    logger.info('migrateTasteProfile: rebuilding taste_profile with uid PK...');
-
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS taste_profile_new (
-        uid                 TEXT PRIMARY KEY,
-        genre_distribution  TEXT,
-        top_artists         TEXT,
-        hourly_preference   TEXT,
-        mood_clusters       TEXT,
-        total_songs         INTEGER,
-        skip_rate           REAL DEFAULT 0,
-        novelty_preference  REAL DEFAULT 0.5,
-        updated_at          INTEGER NOT NULL
-      )
-    `);
-    db.exec(`
-      INSERT OR REPLACE INTO taste_profile_new
-        (uid, genre_distribution, top_artists, hourly_preference, mood_clusters, total_songs, skip_rate, novelty_preference, updated_at)
-      SELECT '', genre_distribution, top_artists, hourly_preference, mood_clusters, total_songs,
-             ${hasSkipRate ? 'COALESCE(skip_rate,0)' : '0'},
-             ${hasNovelty ? 'COALESCE(novelty_preference,0.5)' : '0.5'},
-             updated_at
-      FROM taste_profile
-    `);
-    db.exec('DROP TABLE taste_profile');
-    db.exec('ALTER TABLE taste_profile_new RENAME TO taste_profile');
-    logger.info('migrateTasteProfile: done');
+    for (const table of ['taste_profile', 'genre_cache', 'ncm_playlist_sync']) {
+      db.exec(`DROP TABLE IF EXISTS ${table}`);
+    }
   } catch (e) {
-    logger.error('migrateTasteProfile: failed', { error: e.message });
+    logger.warn('dropRetiredTables: failed', { error: e.message });
   }
 }
 
@@ -580,11 +526,10 @@ export function claimLegacyData(uid) {
     const r1 = db.prepare("UPDATE ncm_songs SET uid = ? WHERE uid IS NULL").run(uid);
     const r2 = db.prepare("UPDATE plays SET uid = ? WHERE uid IS NULL").run(uid);
     const r3 = db.prepare("UPDATE messages SET uid = ? WHERE uid IS NULL").run(uid);
-    const r4 = db.prepare("UPDATE OR IGNORE taste_profile SET uid = ? WHERE uid = ''").run(uid);
     const r5 = db.prepare("UPDATE OR IGNORE daily_songs SET uid = ? WHERE uid = ''").run(uid);
     const r6 = db.prepare("UPDATE OR IGNORE daily_playlists SET uid = ? WHERE uid = ''").run(uid);
     const r7 = db.prepare("UPDATE OR IGNORE ncm_sync_state SET uid = ? WHERE uid = ''").run(uid);
-    const total = (r1.changes || 0) + (r2.changes || 0) + (r3.changes || 0) + (r4.changes || 0) + (r5.changes || 0) + (r6.changes || 0) + (r7.changes || 0);
+    const total = (r1.changes || 0) + (r2.changes || 0) + (r3.changes || 0) + (r5.changes || 0) + (r6.changes || 0) + (r7.changes || 0);
     if (total > 0) {
       logger.info(`claimLegacyData: claimed ${total} legacy rows for uid=${uid}`);
       saveToDisk();

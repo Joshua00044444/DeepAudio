@@ -685,6 +685,7 @@ async function handleAPI(req, res, body) {
           avatarUrl: userInfo?.avatarUrl || '',
           cachedCount,
           lastSyncAt: syncStatus.lastSyncAt || 0,
+          syncStatus: syncStatus.status || 'never',
           isSyncing: isSyncing(uid),
         });
       } catch (e) {
@@ -734,9 +735,6 @@ async function handleAPI(req, res, body) {
         // 彻底删除所有缓存数据
         db.prepare('DELETE FROM ncm_songs').run();
         db.prepare('DELETE FROM ncm_sync_state').run();
-        db.prepare('DELETE FROM ncm_playlist_sync').run();
-        db.prepare('DELETE FROM taste_profile').run();
-        db.prepare('DELETE FROM genre_cache').run();
         db.prepare('DELETE FROM plays').run();
         db.prepare("DELETE FROM messages").run();
         db.prepare('DELETE FROM local_likes').run();
@@ -1076,37 +1074,26 @@ async function handleAPI(req, res, body) {
       }
     }
 
-    // ★ v3.8.4: 电台自动续播 — 延续当前电台氛围生成下一批推荐
+    // ★ v3.8.4/v3.10.3: 电台自动续播 — 延续当前电台氛围生成下一批推荐
     if (path === '/api/radio/next' && req.method === 'POST') {
       try {
         const player = await import('../layer2-local-brain/player.js');
         const uid = player.getCurrentUID();
         if (!uid) return json(res, { success: false, error: 'not_logged_in' }, 401);
-        const count = Math.max(1, Math.min(10, parseInt(body.count) || 3));
-        const prompt = body.prompt || '请延续当前电台氛围，继续推荐下一批歌曲，避免与上一批重复';
+        const { requestRadioNext } = await import('../layer2-local-brain/radio-continue.js');
         const { handleNaturalLanguage } = await import('../layer2-local-brain/nl-handler.js');
-        const result = await handleNaturalLanguage(prompt, {
-          count,
-          source: 'radio',
+        const result = await requestRadioNext({
+          body,
+          handleNaturalLanguage,
           onSay: (say) => broadcastSSE('nl-say', { say, auto: true, timestamp: Date.now() }),
           onTracks: (tracks, decision, mode) => broadcastSSE('nl-decision', {
             reason: decision?.reason || '',
-            tracks: tracks.map(mapTrackDto),
+            tracks,
             mode: mode || 'llm',
             auto: true,
           }),
         });
-        return json(res, {
-          success: result.success,
-          decision: {
-            say: result.decision?.say || '',
-            reason: result.decision?.reason || '',
-            play: (result.decision?.play || []).map(mapTrackDto),
-          },
-          mode: result.mode,
-          latency_ms: result.latency_ms,
-          error: result.error,
-        });
+        return json(res, result);
       } catch (e) {
         logger.error('API: radio next failed', { error: e.message });
         return json(res, { success: false, error: e.message }, 500);
@@ -1142,45 +1129,29 @@ async function handleAPI(req, res, body) {
       return json(res, await search(q || '', limit));
     }
 
-    // ★ v3.10.0: 相似歌曲（种子电台）
+    // ★ v3.10.0/v3.10.3: 相似歌曲（种子电台）
     if (path === '/api/similar') {
       const songId = url.searchParams.get('song_id');
       const limit = Math.min(parseInt(url.searchParams.get('limit') || '5'), 10);
       if (!songId) return json(res, { success: false, error: 'missing song_id' }, 400);
       try {
-        const { getSimilarSongs } = await import('../layer1-external/music/netease.js');
-        const songs = await getSimilarSongs(songId);
-        return json(res, (songs || []).slice(0, limit));
+        const { getSimilarTracks } = await import('../layer1-external/music/similar.js');
+        const songs = await getSimilarTracks(songId, { limit });
+        return json(res, songs);
       } catch (e) {
         return json(res, { success: false, error: e.message }, 500);
       }
     }
 
-    // ★ v3.10.0: 跨设备备份导出 / 导入（仅当前登录用户的数据，不含 Cookie）
+    // ★ v3.10.0/v3.10.3: 跨设备备份导出 / 导入（仅当前登录用户的数据，不含 Cookie）
     if (path === '/api/backup/export') {
       try {
         const player = await import('../layer2-local-brain/player.js');
         const uid = player.getCurrentUID();
         if (!uid) return json(res, { success: false, error: 'not_logged_in' }, 401);
         const { getDB } = await import('../layer2-local-brain/state.js');
-        const db = getDB();
-        const tables = {
-          ncm_songs: db.prepare("SELECT song_id,title,artist,album,source,added_at FROM ncm_songs WHERE source='liked' AND uid=?").all(uid),
-          local_likes: db.prepare('SELECT song_id,title,artist,album,liked_at FROM local_likes WHERE uid=?').all(uid),
-          radio_sessions: db.prepare('SELECT style,queue_json,played_json,last_batch_json,batch_size,updated_at FROM radio_sessions WHERE uid=?').all(uid),
-          messages: db.prepare('SELECT trace_id,role,content,source,created_at FROM messages WHERE uid=?').all(uid),
-          feedback_events: db.prepare('SELECT song_id,title,artist,action,reason,created_at FROM feedback_events WHERE uid=?').all(uid),
-          daily_songs: db.prepare('SELECT song_id,title,artist,album,reason,fetched_at FROM daily_songs WHERE uid=?').all(uid),
-          daily_playlists: db.prepare('SELECT playlist_id,name,cover,track_count,fetched_at FROM daily_playlists WHERE uid=?').all(uid),
-          ncm_sync_state: db.prepare('SELECT last_sync_at,sync_type,liked_count,status,error_message,updated_at FROM ncm_sync_state WHERE uid=?').all(uid),
-        };
-        return json(res, {
-          success: true,
-          version: '3.10.0',
-          exportedAt: Date.now(),
-          uid,
-          tables,
-        });
+        const { exportBackup } = await import('../layer2-local-brain/backup.js');
+        return json(res, exportBackup(getDB(), uid));
       } catch (e) {
         return json(res, { success: false, error: e.message }, 500);
       }
@@ -1191,62 +1162,16 @@ async function handleAPI(req, res, body) {
         const player = await import('../layer2-local-brain/player.js');
         const uid = player.getCurrentUID();
         if (!uid) return json(res, { success: false, error: 'not_logged_in' }, 401);
-        const tables = body?.tables;
-        if (!tables || typeof tables !== 'object') return json(res, { success: false, error: 'invalid backup' }, 400);
         const { getDB, saveToDisk } = await import('../layer2-local-brain/state.js');
-        const db = getDB();
-        const counts = {};
-        const safe = (arr) => (Array.isArray(arr) ? arr : []);
-        const tx = (name, deleteSql, insertSql, fieldFn, rows) => {
-          db.prepare(deleteSql).run(uid);
-          const stmt = db.prepare(insertSql);
-          let n = 0;
-          for (const raw of safe(rows)) {
-            try { const f = fieldFn(raw || {}); if (f) { stmt.run(...f); n++; } } catch { /* skip bad row */ }
-          }
-          counts[name] = n;
-        };
-
-        tx('ncm_songs', 'DELETE FROM ncm_songs WHERE uid = ?',
-          `INSERT OR REPLACE INTO ncm_songs (song_id,title,artist,album,source,added_at,uid) VALUES (?,?,?,?,?,?,?)`,
-          r => r.song_id ? [String(r.song_id), String(r.title || ''), String(r.artist || ''), String(r.album || ''), 'liked', Number(r.added_at) || Date.now(), uid] : null,
-          tables.ncm_songs);
-        tx('local_likes', 'DELETE FROM local_likes WHERE uid = ?',
-          `INSERT OR REPLACE INTO local_likes (song_id,title,artist,album,liked_at,uid) VALUES (?,?,?,?,?,?)`,
-          r => r.song_id ? [String(r.song_id), String(r.title || ''), String(r.artist || ''), String(r.album || ''), Number(r.liked_at) || Date.now(), uid] : null,
-          tables.local_likes);
-        tx('radio_sessions', 'DELETE FROM radio_sessions WHERE uid = ?',
-          `INSERT OR REPLACE INTO radio_sessions (uid,style,queue_json,played_json,last_batch_json,batch_size,updated_at) VALUES (?,?,?,?,?,?,?)`,
-          r => [uid, String(r.style || ''), String(r.queue_json || '[]'), String(r.played_json || '[]'), String(r.last_batch_json || '[]'), Number(r.batch_size) || 3, Number(r.updated_at) || Date.now()],
-          tables.radio_sessions);
-        tx('messages', 'DELETE FROM messages WHERE uid = ?',
-          `INSERT INTO messages (trace_id,role,content,source,created_at,uid) VALUES (?,?,?,?,?,?)`,
-          r => r.content ? [String(r.trace_id || ''), String(r.role || 'user'), String(r.content), String(r.source || 'import'), Number(r.created_at) || Date.now(), uid] : null,
-          tables.messages);
-        tx('feedback_events', 'DELETE FROM feedback_events WHERE uid = ?',
-          `INSERT INTO feedback_events (uid,song_id,title,artist,action,reason,created_at) VALUES (?,?,?,?,?,?,?)`,
-          r => r.action ? [uid, String(r.song_id || ''), String(r.title || ''), String(r.artist || ''), String(r.action), r.reason ?? null, Number(r.created_at) || Date.now()] : null,
-          tables.feedback_events);
-        tx('daily_songs', 'DELETE FROM daily_songs WHERE uid = ?',
-          `INSERT OR REPLACE INTO daily_songs (song_id,title,artist,album,reason,fetched_at,uid) VALUES (?,?,?,?,?,?,?)`,
-          r => r.song_id ? [String(r.song_id), String(r.title || ''), String(r.artist || ''), String(r.album || ''), String(r.reason || ''), Number(r.fetched_at) || Date.now(), uid] : null,
-          tables.daily_songs);
-        tx('daily_playlists', 'DELETE FROM daily_playlists WHERE uid = ?',
-          `INSERT OR REPLACE INTO daily_playlists (playlist_id,name,cover,track_count,fetched_at,uid) VALUES (?,?,?,?,?,?)`,
-          r => r.playlist_id ? [String(r.playlist_id), String(r.name || ''), String(r.cover || ''), Number(r.track_count) || 0, Number(r.fetched_at) || Date.now(), uid] : null,
-          tables.daily_playlists);
-        tx('ncm_sync_state', 'DELETE FROM ncm_sync_state WHERE uid = ?',
-          `INSERT OR REPLACE INTO ncm_sync_state (uid,last_sync_at,sync_type,liked_count,status,error_message,updated_at) VALUES (?,?,?,?,?,?,?)`,
-          r => [uid, Number(r.last_sync_at) || Date.now(), String(r.sync_type || 'import'), Number(r.liked_count) || 0, String(r.status || 'done'), r.error_message ?? null, Number(r.updated_at) || Date.now()],
-          tables.ncm_sync_state);
+        const { importBackup } = await import('../layer2-local-brain/backup.js');
+        const r = importBackup(getDB(), uid, body?.tables);
         saveToDisk();
-        logger.info('API: backup imported', counts);
-        // 导入后推送一次收藏数（不改动前端结构）
-        const total = counts.ncm_songs || 0;
-        return json(res, { success: true, imported: counts, totalSongs: total });
+        logger.info('API: backup imported', r.imported);
+        return json(res, { success: true, imported: r.imported, totalSongs: r.totalSongs });
       } catch (e) {
         logger.error('API: backup import failed', { error: e.message });
-        return json(res, { success: false, error: e.message }, 500);
+        const code = e.message === 'invalid backup' ? 400 : 500;
+        return json(res, { success: false, error: e.message }, code);
       }
     }
 
@@ -1388,6 +1313,8 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/' || url.pathname === '/index.html') return serveFile(res, 'index.html', 'text/html');
   if (url.pathname === '/style.css') return serveFile(res, 'style.css', 'text/css');
   if (url.pathname === '/renderer.js') return serveFile(res, 'renderer.js', 'application/javascript');
+  if (url.pathname === '/playback-intent.js') return serveFile(res, 'playback-intent.js', 'application/javascript');
+  if (url.pathname === '/favicon.ico') { res.writeHead(204); res.end(); return; }
 
   res.writeHead(404); res.end('Not found');
 });

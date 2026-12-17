@@ -1,0 +1,50 @@
+/**
+ * 电台自动续播请求编排（★ v3.10.3 从 main.js 抽离便于单测）
+ */
+
+export const DEFAULT_CONTINUE_PROMPT = '请延续当前电台氛围，继续推荐下一批歌曲，避免与上一批重复';
+
+export function mapTrackDto(t) {
+  return {
+    song_id: t?.song_id || '',
+    title: t?.title || '',
+    artist: t?.artist || '',
+    reason: t?.reason || '',
+    intro: t?.intro || '',
+    source: t?.source || '',
+  };
+}
+
+/**
+ * 调用 NL 管道生成下一批推荐，并通过回调推送 SSE
+ * @param {Object} params
+ * @param {Object} [params.body]
+ * @param {Function} params.handleNaturalLanguage
+ * @param {Function} [params.onSay]
+ * @param {Function} [params.onTracks]
+ */
+export async function requestRadioNext({ body = {}, handleNaturalLanguage, onSay, onTracks }) {
+  const count = Math.max(1, Math.min(10, parseInt(body?.count) || 3));
+  const prompt = body?.prompt || DEFAULT_CONTINUE_PROMPT;
+
+  const result = await handleNaturalLanguage(prompt, {
+    count,
+    source: 'radio',
+    onSay: (say) => { if (onSay) onSay(say); },
+    onTracks: (tracks, decision, mode) => {
+      if (onTracks) onTracks((tracks || []).map(mapTrackDto), decision, mode);
+    },
+  });
+
+  return {
+    success: result.success,
+    decision: {
+      say: result.decision?.say || '',
+      reason: result.decision?.reason || '',
+      play: (result.decision?.play || []).map(mapTrackDto),
+    },
+    mode: result.mode,
+    latency_ms: result.latency_ms,
+    error: result.error,
+  };
+}

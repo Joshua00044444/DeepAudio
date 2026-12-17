@@ -44,7 +44,6 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /**
  * @typedef {Object} ContextSlots
- * @property {Object} [taste_profile]
  * @property {string} [routines]
  * @property {Array} [playlists]
  * @property {Array} [mood_rules]

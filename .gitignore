@@ -13,8 +13,6 @@ node_modules/
 cache/tts/*.mp3
 cache/tts/*.wav
 
-# Legacy distillation artifact (deprecated in v3.8.0)
-layer1-external/distiller/taste-profile.json
 
 # Logs
 logs/*.log
@@ -29,3 +27,6 @@ Thumbs.db
 
 # Embedded reference projects (not part of DeepAudio)
 Mineradio-main/
+
+# E2E artifacts
+tests/e2e/artifacts/

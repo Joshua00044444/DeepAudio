@@ -147,8 +147,8 @@ DeepAudio：深夜的雨天来点情绪流淌的音乐吧～ 为你挑选了三�
 ```
 deepaudio/
 ├── docs/                      # 需求与开发文档
-│   ├── REQUIREMENTS.md        # 需求文档（v3.8）
-│   ├── DEVELOPMENT.md         # 开发文档（v3.8，含完整版本演进史）
+│   ├── REQUIREMENTS.md        # 需求文档（v3.10.3）
+│   ├── DEVELOPMENT.md         # 开发文档（v3.10.3，含完整版本演进史）
 │   └── ...
 ├── config/
 │   ├── secrets.json           # DeepSeek API Key
@@ -157,18 +157,20 @@ deepaudio/
 │   ├── main.js                # Node HTTP 服务 + REST API + SSE
 │   └── renderer/
 │       ├── index.html         # 主界面（含语音输入/播报、推荐数量选择）
+│       ├── playback-intent.js # ★ 播放意图解析（纯逻辑，可单测）
 │       ├── renderer.js        # 前端逻辑（fetch + SSE + HTML5 Audio + 语音对话）
 │       └── style.css          # 深色主题样式
-├── tests/                     # vitest 单元测试
+├── tests/                     # vitest 单元测试 + tests/e2e 可重复浏览器回归脚本
 ├── layer1-external/           # 第一层：外部上下文
 │   ├── ncm/                   # 网易云账号对接（登录/同步/单飞同步服务/每日推荐/cookie）
-│   ├── distiller/             # 旧品味蒸馏模块（v3.8.0 起已退役，仅离线参考）
 │   ├── brain/                 # DeepSeek API 封装（对话 / ASR / TTS）
-│   ├── music/                 # 网易云音乐 API（搜索/直链/5级音质降级）
+│   ├── music/                 # 网易云音乐 API（搜索/直链/5级音质降级/相似歌曲）
 │   └── voice/                 # TTS / 天气
 ├── layer2-local-brain/        # 第二层：本地大脑
 │   ├── nl-handler.js          # 自然语言处理（展示优先 + 对话落库 + 电台记录）
 │   ├── radio-session.js       # ★ 电台会话状态 + 候选池构建（v3.8.0）
+│   ├── radio-continue.js      # ★ 自动续播请求编排（v3.10.3）
+│   ├── backup.js              # ★ 跨设备备份导出/导入（v3.10.3）
 │   ├── deepseek.js            # LLM 调用中枢（可变数量 + 候选池规则 fallback）
 │   ├── player.js              # 播放控制 + 队列 + 反馈事件
 │   ├── scheduler.js           # Cron 调度
@@ -195,8 +197,6 @@ deepaudio/
 | `daily_songs` | 网易云每日推荐歌曲缓存（按 uid + 日刷新） |
 | `daily_playlists` | 网易云每日推荐歌单缓存（按 uid） |
 | `ncm_sync_state` | 同步状态（**按 uid 主键**：时间戳 + 计数 + 状态） |
-| `taste_profile` | 旧蒸馏画像表（v3.8.0 起不再参与推荐，仅保留历史数据） |
-| `genre_cache` | 旧艺人→流派映射缓存（随蒸馏退役） |
 | `plays` | 播放历史（v3.3 起废弃写入） |
 | `tts_cache` | TTS 音频缓存索引 |
 | `plan` | 调度计划 |
@@ -204,9 +204,20 @@ deepaudio/
 
 ---
 
+## 测试
+
+```bash
+npm run test:run      # 单元测试（vitest，7 文件 / 29 用例）
+npm run test:e2e      # 可重复浏览器 E2E（自动启停服务/备份恢复 state.db/真实点击/截图）
+```
+
+E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifacts/`（已 gitignore）。
+
+---
+
 ## 版本
 
-当前版本：**v3.10.0**（2026-12-16）
+当前版本：**v3.10.3**（2026-12-17）
 
 详见 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) 完整版本演进史。
 

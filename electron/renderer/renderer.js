@@ -14,6 +14,7 @@ let _recommendationTracks = [];  // ★ v3.5: 缓存 LLM 推荐歌曲，供播�
 // ★ v3.8.4: 电台自动续播（默认开）与并发保护
 let _radioContinue = localStorage.getItem('da_radio_continue') !== '0';
 let _autoContinueLoading = false;
+let _syncStartAnnounced = false;
 
 // ---------------------------------------------------------------------------
 // ★ v3.6.2: 语音对话 — 麦克风录音 → DeepSeek ASR；DJ 回答 → DeepSeek TTS 播报
@@ -22,6 +23,7 @@ let _ttsEnabled = localStorage.getItem('da_tts_enabled') !== '0';
 let _ttsAudio = null;
 let _ttsResumeMusic = false;
 let _ttsPrevVolume = null;
+let _ttsPending = false;
 let _ttsFallbackUtter = null;
 let _voiceState = 'idle'; // idle | recording | recognizing
 let _mediaStream = null;
@@ -65,6 +67,22 @@ function fadeOut(d = 420) {
 }
 function proxyUrl(u) { return u && !u.includes('/api/audio') ? `/api/audio?url=${encodeURIComponent(u)}` : u || ''; }
 
+// ★ v3.10.4: 暂停/切歌的 400ms 延迟定时器统一管理，避免旧定时器覆盖新的播放/恢复指令
+let _pauseTimer = null;
+function clearPauseTimer() {
+  if (_pauseTimer) { clearTimeout(_pauseTimer); _pauseTimer = null; }
+}
+function schedulePauseAfterFade() {
+  clearPauseTimer();
+  fadeOut();
+  _pauseTimer = setTimeout(() => {
+    _pauseTimer = null;
+    audioPlayer.pause();
+    currentStatus.state = 'paused';
+    updateNowPlaying(currentStatus);
+  }, 400);
+}
+
 audioPlayer.addEventListener('timeupdate', () => {
   if (audioPlayer.duration && currentStatus.current) {
     currentStatus.position_ms = audioPlayer.currentTime * 1000;
@@ -73,10 +91,11 @@ audioPlayer.addEventListener('timeupdate', () => {
 });
 audioPlayer.addEventListener('ended', () => {
   const hadNext = (currentStatus.queue_length || 0) > 0;
+  const autoContinue = window.PlaybackIntent?.shouldAutoContinueAfterEnd({ enabled: _radioContinue, hadNext, loggedIn: isLoggedIn });
   currentStatus.state = 'idle';
   api('/api/player', { action: 'skip', payload: { reason: 'track_end' } })
     .catch(() => {})
-    .finally(() => { if (!hadNext) maybeAutoContinueRadio(); });
+    .finally(() => { if (autoContinue) maybeAutoContinueRadio(); });
 });
 audioPlayer.addEventListener('error', () => {
   addChat('info', '⚠ 音频播放失败，跳过...');
@@ -152,6 +171,7 @@ sse.addEventListener('player-state', (e) => {
 sse.addEventListener('play-command', (e) => {
   const { action, url, track } = JSON.parse(e.data);
   if (action === 'play' && url && track) {
+    clearPauseTimer();
     initAudioCtx();
     currentStatus.current = { song_id: track.song_id, title: track.title, artist: track.artist, album: track.album, duration_ms: track.duration_ms || 240000 };
     currentStatus.state = 'playing'; currentStatus.position_ms = 0;
@@ -165,8 +185,12 @@ sse.addEventListener('play-command', (e) => {
     };
     if (audioPlayer.readyState >= 4) { doPlay(); }
     else { audioPlayer.addEventListener('canplaythrough', doPlay, { once: true }); }
-  } else if (action === 'pause') { fadeOut(); setTimeout(() => { audioPlayer.pause(); currentStatus.state = 'paused'; updateNowPlaying(currentStatus); }, 400); }
-  else if (action === 'resume') { initAudioCtx(); audioPlayer.play().then(() => fadeIn()).catch(() => {}); currentStatus.state = 'playing'; updateNowPlaying(currentStatus); }
+  } else if (action === 'pause') { schedulePauseAfterFade(); }
+  else if (action === 'resume') {
+    clearPauseTimer();
+    initAudioCtx();
+    audioPlayer.play().then(() => { fadeIn(); currentStatus.state = 'playing'; updateNowPlaying(currentStatus); }).catch(() => {});
+  }
 });
 
 sse.addEventListener('login-done', (e) => {
@@ -183,18 +207,16 @@ sse.addEventListener('login-done', (e) => {
   }
 });
 
-sse.addEventListener('taste-profile', (e) => {
-  // ★ v3.8.0: 蒸馏画像已废弃（推荐改为电台模式），忽略旧事件
-});
-
 // ★ v3.8.0: 同步服务事件（单飞同步，前端只从 SSE 展示一次，避免重复提示）
 sse.addEventListener('sync-start', (e) => {
-  const d = JSON.parse(e.data);
+  // ★ v3.10.3: 若初始化阶段已展示“正在同步”，跳过重复入口提示
+  if (_syncStartAnnounced) { _syncStartAnnounced = false; return; }
   addChat('info', '正在同步网易云最新数据...');
 });
 
 sse.addEventListener('sync-done', (e) => {
   const d = JSON.parse(e.data);
+  _syncStartAnnounced = false;
   addChat('dj', `✅ 同步完成: 新增 ${d.added || 0} 首 / 移除 ${d.removed || 0} 首 / 共 ${(d.total || 0).toLocaleString()} 首`);
   if (d.dailySongs) addChat('info', `📻 今日网易云推荐已更新: ${d.dailySongs} 首`);
   setTimeout(() => { loadSongs(); }, 300);
@@ -202,6 +224,7 @@ sse.addEventListener('sync-done', (e) => {
 
 sse.addEventListener('sync-error', (e) => {
   const d = JSON.parse(e.data);
+  _syncStartAnnounced = false;
   addChat('info', `⚠ 同步失败: ${d.error || '未知错误'}`);
 });
 
@@ -451,7 +474,8 @@ async function toggleCardLike(track, btn) {
 
 // ★ v3.8.4: 电台自动续播 — 当前队列播完后自动生成下一批并追加播放
 async function maybeAutoContinueRadio() {
-  if (!_radioContinue || _autoContinueLoading || !isLoggedIn) return;
+  const allowed = window.PlaybackIntent?.shouldAutoContinue({ enabled: _radioContinue, loading: _autoContinueLoading, loggedIn: isLoggedIn });
+  if (allowed === false) return;
   _autoContinueLoading = true;
   try {
     addChat('info', '📻 电台自动续播下一批...');
@@ -898,16 +922,17 @@ $('#btn-login').addEventListener('click', () => {
 // ---------------------------------------------------------------------------
 $('#btn-play').addEventListener('click', async () => {
   if (currentStatus.state === 'playing') {
-    fadeOut();
-    setTimeout(async () => { audioPlayer.pause(); currentStatus.state = 'paused'; updateNowPlaying(currentStatus); await api('/api/player', { action: 'pause' }); }, 420);
+    schedulePauseAfterFade();
+    await api('/api/player', { action: 'pause' });
   } else if (currentStatus.state === 'paused') {
-    initAudioCtx(); audioPlayer.play().then(() => fadeIn()).catch(() => {});
-    currentStatus.state = 'playing'; updateNowPlaying(currentStatus);
+    clearPauseTimer();
+    initAudioCtx(); audioPlayer.play().then(() => { fadeIn(); currentStatus.state = 'playing'; updateNowPlaying(currentStatus); }).catch(() => {});
     await api('/api/player', { action: 'resume' });
   }
 });
 $('#btn-next').addEventListener('click', async () => {
-  fadeOut(); setTimeout(async () => { audioPlayer.pause(); currentStatus.state = 'idle'; await api('/api/player', { action: 'skip' }); }, 400);
+  clearPauseTimer(); fadeOut();
+  setTimeout(async () => { audioPlayer.pause(); currentStatus.state = 'idle'; await api('/api/player', { action: 'skip' }); }, 400);
 });
 $('#btn-like').addEventListener('click', async () => {
   const r = await api('/api/player', { action: 'toggle_like' });
@@ -1127,6 +1152,7 @@ function speakWithBrowser(text) {
 async function speakReply(text) {
   if (!_ttsEnabled || !text || !text.trim()) return;
   stopTts();
+  _ttsPending = true;
   try {
     const resp = await fetch(`${API}/api/tts`, {
       method: 'POST',
@@ -1155,6 +1181,8 @@ async function speakReply(text) {
   } catch (e) {
     console.warn('TTS reply failed, fallback to browser speech:', e);
     speakWithBrowser(text);
+  } finally {
+    _ttsPending = false;
   }
 }
 
@@ -1356,27 +1384,8 @@ if (voiceBtn) {
 }
 
 // ---------------------------------------------------------------------------
-// ★ v3.8.2: 语音/文字点播指令 — 对已推荐歌曲直接执行播放控制（不经过 LLM）
+// ★ v3.8.2 / v3.10.3: 语音/文字点播指令 — 解析逻辑抽离至 playback-intent.js
 // ---------------------------------------------------------------------------
-const CN_DIGITS = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
-
-function parseSpokenNumber(token) {
-  if (/^\d+$/.test(token)) return parseInt(token, 10);
-  if (!token) return NaN;
-  if (token.length === 1) return CN_DIGITS[token] ?? NaN;
-  if (token.startsWith('十')) {
-    const rest = token.slice(1);
-    return 10 + (rest ? (CN_DIGITS[rest] ?? NaN) : 0);
-  }
-  if (token.includes('十')) {
-    const [a, b] = token.split('十');
-    const tens = (CN_DIGITS[a] ?? 1) * 10;
-    const ones = b ? (CN_DIGITS[b] ?? 0) : 0;
-    return tens + ones;
-  }
-  return CN_DIGITS[token] ?? NaN;
-}
-
 async function searchAndPlaySong(query) {
   const q = String(query || '').trim();
   if (!q) return;
@@ -1392,47 +1401,29 @@ async function searchAndPlaySong(query) {
   }
 }
 
-/**
- * 识别并执行语音点播/播放控制指令
- * @returns {Promise<boolean>} 是否已被识别处理
- */
 async function handlePlaybackIntent(rawText) {
-  const text = String(rawText || '').trim();
-  if (!text) return false;
-  const compact = text
-    .replace(/\s+/g, '')
-    .replace(/[，。！？!?~～…、]/g, '')
-    .replace(/[吧呗呀啊哈嘛]+$/g, '');
+  const intent = window.PlaybackIntent?.parsePlaybackIntent(rawText);
+  if (!intent) return false;
 
-  // 播放控制
-  if (/^(下一首|切歌|换一首|跳过|换歌|下一曲)$/.test(compact)) {
-    await api('/api/player', { action: 'skip' });
+  if (intent.type === 'control') {
+    await api('/api/player', { action: intent.action });
     return true;
   }
-  if (/^(暂停|暂停播放|停止|停止播放|别放了|停一下)$/.test(compact)) {
-    await api('/api/player', { action: 'pause' });
-    return true;
-  }
-  if (/^(继续|继续播放|恢复|恢复播放|接着放|接着播放)$/.test(compact)) {
-    await api('/api/player', { action: 'resume' });
-    return true;
-  }
-  if (/^(播放常听的|播放我喜欢的|放我喜欢的|播放收藏|放点收藏|随机播放|随便放点)$/.test(compact)) {
+  if (intent.type === 'play_liked') {
     try {
       addChat('info', '🎵 正在播放你的收藏...');
       await api('/api/player/load-ncm', { limit: 50, shuffle: true });
     } catch { addChat('info', '⚠ 加载收藏失败'); }
     return true;
   }
-  if (/^(换一批|换一批歌|换一组|再来一批|重新推荐|来点别的|换点别的|来点新的)$/.test(compact)) {
-    await requestBatchFromIntent(compact);
+  if (intent.type === 'new_batch') {
+    await requestBatchFromIntent(intent.prompt);
     return true;
   }
-  // ★ v3.10.0: 种子电台 — 以当前播放/最近推荐为种子找相似歌曲
-  if (/^(播放类似的|来点类似的|播放相似的|来点相似的)$/.test(compact)) {
+  if (intent.type === 'similar') {
     const seedId = String(currentStatus.current?.song_id || _recommendationTracks?.[0]?.song_id || '');
     if (!/^\d+$/.test(seedId)) {
-      await requestBatchFromIntent('播放类似的');
+      await requestBatchFromIntent('播放与上一批/当前风格类似的歌曲，避免重复');
       return true;
     }
     addChat('info', '🎙 正在根据当前歌曲寻找相似音乐...');
@@ -1442,20 +1433,14 @@ async function handlePlaybackIntent(rawText) {
         const res = await playTracksQueue(songs.map(s => ({ ...s, source: '探索' })));
         if (!res.resolved) addChat('info', '⚠ 相似歌曲暂时无法解析播放地址');
       } else {
-        await requestBatchFromIntent('播放类似的');
+        await requestBatchFromIntent('播放与上一批/当前风格类似的歌曲，避免重复');
       }
     } catch {
-      await requestBatchFromIntent('播放类似的');
+      await requestBatchFromIntent('播放与上一批/当前风格类似的歌曲，避免重复');
     }
     return true;
   }
-
-  const playVerb = /(播放|放|来|听|播|要)/.test(compact);
-  const numToken = '[0-9零一二两三四五六七八九十]+';
-
-  // 播放全部 / 都放一遍
-  const allTok = /(全部|都|所有|全放|整批|这些)/.test(compact);
-  if (allTok && playVerb && compact.length <= 14 && !new RegExp(`第${numToken}(?:首|个)`).test(compact)) {
+  if (intent.type === 'play_all') {
     const tracks = _recommendationTracks || [];
     if (!tracks.length) {
       addChat('info', '还没有推荐歌曲，先让我推荐几首再让我播放吧～');
@@ -1466,60 +1451,41 @@ async function handlePlaybackIntent(rawText) {
     }).catch(() => addChat('info', '⚠ 播放失败'));
     return true;
   }
-
-  // 播放第 N 首 / 第 N 首和 M 首 / 第一首
-  const idxRe = new RegExp(`第(${numToken})(?:首|个)?`, 'g');
-  const idxMatches = [...compact.matchAll(idxRe)];
-  if (idxMatches.length) {
-    const exactOnly = new RegExp(`^第${numToken}(?:首|个)?$`).test(compact);
-    if (exactOnly || playVerb) {
-      const nums = [];
-      for (const m of idxMatches) {
-        const n = parseSpokenNumber(m[1]);
-        if (Number.isFinite(n) && n > 0 && !nums.includes(n)) nums.push(n);
-      }
-      if (!nums.length) return false;
-      const tracks = _recommendationTracks || [];
-      if (!tracks.length) {
-        addChat('info', '还没有推荐歌曲，先让我推荐几首再让我播放吧～');
-        return true;
-      }
-      const invalid = nums.filter(n => n > tracks.length);
-      if (invalid.length) {
-        addChat('info', `⚠ 当前推荐只有 ${tracks.length} 首，没有第 ${invalid.join('、')} 首`);
-        return true;
-      }
-      const selected = nums.map(n => tracks[n - 1]).filter(Boolean);
-      try {
-        const r = await playTracksQueue(selected);
-        if (!r.resolved) addChat('info', '⚠ 推荐歌曲暂时无法解析播放地址');
-      } catch {
-        addChat('info', '⚠ 播放失败');
-      }
+  if (intent.type === 'play_indices') {
+    const tracks = _recommendationTracks || [];
+    if (!tracks.length) {
+      addChat('info', '还没有推荐歌曲，先让我推荐几首再让我播放吧～');
       return true;
     }
-  }
-
-  // 播放 <歌名/艺人>（支持无空格中文点播，如「播放周杰伦」）
-  const m = compact.match(/^(?:play|播放)(.+)$/i);
-  if (m && m[1]) {
-    await searchAndPlaySong(m[1]);
+    const invalid = intent.indices.filter(n => n > tracks.length);
+    if (invalid.length) {
+      addChat('info', `⚠ 当前推荐只有 ${tracks.length} 首，没有第 ${invalid.join('、')} 首`);
+      return true;
+    }
+    const selected = intent.indices.map(n => tracks[n - 1]).filter(Boolean);
+    try {
+      const r = await playTracksQueue(selected);
+      if (!r.resolved) addChat('info', '⚠ 推荐歌曲暂时无法解析播放地址');
+    } catch {
+      addChat('info', '⚠ 播放失败');
+    }
     return true;
   }
-
+  if (intent.type === 'search_play') {
+    await searchAndPlaySong(intent.query);
+    return true;
+  }
   return false;
 }
 
 // ★ v3.8.4: 语音“换一批 / 播放类似的 / 来点别的” → 生成新一批并自动播放
-async function requestBatchFromIntent(compact) {
-  let prompt = '换一批新的推荐歌曲，避免与上一批重复';
-  if (/类似|相似/.test(compact)) prompt = '播放与上一批/当前风格类似的歌曲，避免重复';
-  else if (/别的|新的/.test(compact)) prompt = '换一批不同风格的新歌，避免与上一批重复';
+async function requestBatchFromIntent(prompt) {
+  const text = prompt || '换一批新的推荐歌曲，避免与上一批重复';
   addChat('info', '🎙 正在为你准备新一批歌单...');
   const countSel = $('#rec-count-select');
   const count = countSel ? parseInt(countSel.value) || 3 : 3;
   try {
-    const r = await api('/api/nl', { text: prompt, count });
+    const r = await api('/api/nl', { text, count });
     if (r.success && r.decision?.play?.length) {
       const res = await playTracksQueue(r.decision.play);
       if (!res.resolved) addChat('info', '⚠ 新一批推荐暂时无法解析播放地址');
@@ -1592,7 +1558,13 @@ $('#user-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') han
       $('#app').classList.remove('hidden');
       const cached = info.cachedCount ? `，本地缓存 ${info.cachedCount.toLocaleString()} 首` : '';
       addChat('dj', `欢迎回来，${info.nickname || '用户'}${cached}！`);
-      // 启动自动增量同步由后端 boot() 单飞任务触发，结果通过 SSE sync-start/sync-done 推送
+      // ★ v3.10.3: 同步状态兜底展示 — 即使页面连接晚于启动同步 SSE，也能看到同步状态
+      if (info.isSyncing) {
+        _syncStartAnnounced = true;
+        addChat('info', '⏳ 正在同步网易云最新数据...');
+      } else if (info.lastSyncAt && Date.now() - info.lastSyncAt < 60_000) {
+        addChat('info', `✅ 网易云数据已同步：共 ${(info.cachedCount || 0).toLocaleString()} 首`);
+      }
       await restorePlayerFromQueue();
     } else {
       $('#app').classList.add('hidden');

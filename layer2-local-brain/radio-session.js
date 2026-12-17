@@ -197,7 +197,7 @@ export function buildRadioContext(uid, { batchSize = DEFAULT_BATCH_SIZE } = {}) 
   return {
     session: {
       style: session.style || '',
-      batchSize: session.batchSize || batchSize,
+      batchSize: session.updatedAt ? (session.batchSize || batchSize) : batchSize,
       playedCount: session.played.length,
       lastBatch: session.lastBatch || [],
     },

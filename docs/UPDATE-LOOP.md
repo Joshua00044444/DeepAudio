@@ -104,7 +104,7 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | ⏳ P3-2 | REACT-BITS 动效（Aurora 登录背景 v3.9.0 已实现；其余原生动效后续按需移植） | 其余模块可后续增量添加 |
 | ❌ P3-3 | 增量蒸馏 | v3.8.0 已弃用蒸馏链路（RAD-001），本项作废 |
 | ⏳ P3-4 | 灰歌解锁（v3.10.0 已实现网易云同名版本替代兜底；QQ 音乐外部音源仍为远期） | 外部备选音源需额外服务 |
-| ⏳ P3-5 | 死代码清理（旧 distiller 保留离线参考，user-data 旧 fetchPlaylists/fetchHistory 待清理） | 低优先级 |
+| ✅ P3-5 | 死代码清理（v3.10.3 已删除 distiller 目录、user-data fetchPlaylists/fetchHistory、taste_profile/genre_cache/ncm_playlist_sync 表与历史数据） | 已完成 |
 | ✅ P3-6 | 反馈驱动推荐调权（v3.8.4 已实现：like/收藏加权、skip/dislike 降权与排除 + 卡片 ♡） | 已验证候选按反馈信号排序 |
 | ✅ P3-7 | 推荐自动连播（v3.8.4 已实现：队列播完自动 /api/radio/next + enqueue_list；📻 开关） | 电台模式可连续播放 |
 
@@ -114,9 +114,8 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 
 | 类别 | 命令/操作 | 预期 |
 |------|-----------|------|
-| 蒸馏 | `node layer1-external/distiller/test-distill.mjs` | 全步骤通过，genre_cache 有 API 写入（验 P0-1/2） |
-| NL 管道 | `node layer4-cli/test-nl.mjs` | 3/3 LLM 调用通过，mode='llm'（验 P0-6） |
-| 单测 | `npx vitest run` | 全绿（P0-9 起） |
+| 单测 | `npx vitest run` | 7 文件 / 29 用例全绿（radio-session / similar / backup / radio-continue / playback-intent / sync-service / parser / netease-url） |
+| E2E | `npm run test:e2e` | 20 个用例全绿（自动启停服务、真实点击、截图、ASR fake mic） |
 | GUI 冒烟 | `npm start` → `curl localhost:21370/api/status` | HTTP 200 + JSON |
 | 登录/同步 | GUI 登录 → 同步 → `/api/songs?limit=5` | 返回歌曲且 uid 隔离 |
 | 推荐链路 | GUI 输入"来点 Lo-Fi" | 1-3s 出 DJ 播报 + 3 张卡片；▶ 可播放 |
@@ -160,5 +159,11 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | #8 | v3.9.0 | GUI 增强 | 音量滑块、进度条 seek、播放队列面板、Aurora 登录背景 | 语法检查 + 测试通过 |
 | #9 | v3.10.0 | 种子电台/灰歌兜底/备份 | `/api/similar` 相似歌曲、play 替代版本兜底、`/api/backup/export·import` + 顶栏按钮 | 冒烟测试 `/api/similar` 3 首、`/api/backup/export` 全表统计通过；vitest 15 passed |
 | #10 | v3.10.1–v3.10.2 | 自动化浏览器回归测试 | 3 轮网页点击回归；修复 TTS 播报后音乐暂停（改 ducking）、刷新页面音频源丢失（restorePlayerFromQueue） | 修复后 Round 3 全回归通过；控制台 0 error/warn；截图证据见测试报告 |
+| #11 | v3.10.3 | 测试体系 + 死代码清理 + 文档校正 | 单测补齐（29 用例）；可重复 E2E（20 用例，含静音/语音 ASR 点击、备份文件选择器、同步状态兜底）；删除 distiller/死代码/历史表；修正 REQUIREMENTS 旧描述并排期 | `npm run test:run` 29 passed；`npm run test:e2e` 20/20 通过；E2E 发现并修复语音“下一首”action 映射与暂停定时器竞态 |
 
-**下一迭代建议**：Loop #11 — v3.11.0 推荐深化（相似艺人/场景模板/探索度、流式输出先展示 DJ 播报）或继续按需增强电台体验。
+**下一迭代排期**（对应 REQUIREMENTS §0.3）：
+
+- **v3.11.0（2026-12-20）**：流式输出 — DeepSeek stream:true，先推 DJ 播报再补卡片
+- **v3.11.1（2026-12-23）**：场景/心情模板 + 探索度控制（0/30/60/100）
+- **v3.11.2（2026-12-25）**：电台历史统计可视化（/api/radio/stats + 面板，不恢复蒸馏）
+- **v4.0.0（2027-01-15）**：QQ 音乐等外部备选音源 Provider + 跨设备云同步
