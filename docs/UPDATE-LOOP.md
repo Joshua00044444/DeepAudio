@@ -114,7 +114,7 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 
 | 类别 | 命令/操作 | 预期 |
 |------|-----------|------|
-| 单测 | `npx vitest run` | 7 文件 / 29 用例全绿（radio-session / similar / backup / radio-continue / playback-intent / sync-service / parser / netease-url） |
+| 单测 | `npx vitest run` | 8 文件 / 33 用例全绿（radio-session / similar / backup / radio-continue / playback-intent / sync-service / parser / netease-url） |
 | E2E | `npm run test:e2e` | 20 个用例全绿（自动启停服务、真实点击、截图、ASR fake mic） |
 | GUI 冒烟 | `npm start` → `curl localhost:21370/api/status` | HTTP 200 + JSON |
 | 登录/同步 | GUI 登录 → 同步 → `/api/songs?limit=5` | 返回歌曲且 uid 隔离 |
@@ -159,7 +159,7 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | #8 | v3.9.0 | GUI 增强 | 音量滑块、进度条 seek、播放队列面板、Aurora 登录背景 | 语法检查 + 测试通过 |
 | #9 | v3.10.0 | 种子电台/灰歌兜底/备份 | `/api/similar` 相似歌曲、play 替代版本兜底、`/api/backup/export·import` + 顶栏按钮 | 冒烟测试 `/api/similar` 3 首、`/api/backup/export` 全表统计通过；vitest 15 passed |
 | #10 | v3.10.1–v3.10.2 | 自动化浏览器回归测试 | 3 轮网页点击回归；修复 TTS 播报后音乐暂停（改 ducking）、刷新页面音频源丢失（restorePlayerFromQueue） | 修复后 Round 3 全回归通过；控制台 0 error/warn；截图证据见测试报告 |
-| #11 | v3.10.3 | 测试体系 + 死代码清理 + 文档校正 | 单测补齐（29 用例）；可重复 E2E（20 用例，含静音/语音 ASR 点击、备份文件选择器、同步状态兜底）；删除 distiller/死代码/历史表；修正 REQUIREMENTS 旧描述并排期 | `npm run test:run` 29 passed；`npm run test:e2e` 20/20 通过；E2E 发现并修复语音“下一首”action 映射与暂停定时器竞态 |
+| #11 | v3.10.3 | 测试体系 + 死代码清理 + 文档校正 | 单测补齐（29 用例）；可重复 E2E（20 用例，含静音/语音 ASR 点击、备份文件选择器、同步状态兜底）；删除 distiller/死代码/历史表；修正 REQUIREMENTS 旧描述并排期 | `npm run test:run` 33 passed；`npm run test:e2e` 20/20 通过；E2E 发现并修复语音“下一首”action 映射与暂停定时器竞态 |
 
 **下一迭代排期**（对应 REQUIREMENTS §0.3）：
 

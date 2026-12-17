@@ -207,7 +207,7 @@ deepaudio/
 ## 测试
 
 ```bash
-npm run test:run      # 单元测试（vitest，7 文件 / 29 用例）
+npm run test:run      # 单元测试（vitest，8 文件 / 33 用例）
 npm run test:e2e      # 可重复浏览器 E2E（自动启停服务/备份恢复 state.db/真实点击/截图）
 ```
 

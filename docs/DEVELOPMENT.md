@@ -59,7 +59,7 @@
 
 **验证**：
 
-- `npx vitest run` → 7 文件 / **29 用例全部通过**
+- `npx vitest run` → 8 文件 / **33 用例全部通过**
 - `npm run test:e2e` → **20/20 通过**（约 70~110s，服务自动停止、`state.db` 自动恢复；截图见 `tests/e2e/artifacts/<timestamp>/`）
 - 覆盖：启动恢复 + 同步状态兜底、手动同步单条无蒸馏、开关持久化、AI 推荐卡片、卡片♡、单曲播放去重、文字点播/暂停/继续/下一首/越界、播放全部+队列面板、TTS ducking、换一批、今日推荐、搜索、音量/seek、备份导出下载+文件选择器导入、自动续播、刷新恢复、数据一致性、控制台 0 error、静音 ASR、真实语音 ASR 点击识别“播放收藏”并执行
 - 清理后无残留 `distiller/taste_profile/genre_cache/ncm_playlist_sync` 运行引用；旧 `state.db` 启动自动 DROP 历史表
