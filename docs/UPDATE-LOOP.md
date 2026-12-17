@@ -167,3 +167,5 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 - **v3.11.1（2026-12-23）**：场景/心情模板 + 探索度控制（0/30/60/100）
 - **v3.11.2（2026-12-25）**：电台历史统计可视化（/api/radio/stats + 面板，不恢复蒸馏）
 - **v4.0.0（2027-01-15）**：QQ 音乐等外部备选音源 Provider + 跨设备云同步
+
+> 工程保障：已新增 `.github/workflows/ci.yml`（push/PR 自动跑单测；`workflow_dispatch` 可选 E2E，需配置 `DEEPSEEK_SECRETS_JSON` 与 `E2E_STATE_DB_B64` secrets，并上传 E2E 截图）。

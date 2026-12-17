@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_e2e:
+        description: '运行浏览器 E2E 回归（需配置 secrets: DEEPSEEK_SECRETS_JSON、E2E_STATE_DB_B64）'
+        type: boolean
+        default: false
+
+jobs:
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:run
+
+  e2e:
+    name: E2E browser regression (optional)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_e2e }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: browser-actions/setup-chrome@v1
+        id: setup-chrome
+      - name: Prepare secrets and logged-in test state
+        env:
+          DEEPSEEK_SECRETS_JSON: ${{ secrets.DEEPSEEK_SECRETS_JSON }}
+          E2E_STATE_DB_B64: ${{ secrets.E2E_STATE_DB_B64 }}
+        run: |
+          if [ -z "$DEEPSEEK_SECRETS_JSON" ] || [ -z "$E2E_STATE_DB_B64" ]; then
+            echo "::error::缺少 secrets：请配置 DEEPSEEK_SECRETS_JSON（config/secrets.json 内容）与 E2E_STATE_DB_B64（已登录 state.db 的 base64）"
+            exit 1
+          fi
+          printf '%s' "$DEEPSEEK_SECRETS_JSON" > config/secrets.json
+          printf '%s' "$E2E_STATE_DB_B64" | base64 -d > layer2-local-brain/state.db
+      - name: Run E2E browser tests
+        run: npm run test:e2e
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+      - name: Upload E2E screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-artifacts
+          path: tests/e2e/artifacts/**/*.png
+          if-no-files-found: warn
+          retention-days: 7

@@ -213,6 +213,17 @@ npm run test:e2e      # 可重复浏览器 E2E（自动启停服务/备份恢复
 
 E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifacts/`（已 gitignore）。
 
+### CI（GitHub Actions）
+
+工作流：`.github/workflows/ci.yml`
+
+- **push / pull_request**：自动运行 `npm ci` + `npm run test:run`（29 个单测用例）。
+- **可选 E2E**：手动触发 `workflow_dispatch` 并勾选 `run_e2e=true`，需在仓库 Secrets 配置：
+  - `DEEPSEEK_SECRETS_JSON`：`config/secrets.json` 的完整 JSON 内容（DeepSeek API Key / Base URL / Model）
+  - `E2E_STATE_DB_B64`：本机已登录 `layer2-local-brain/state.db` 的 base64（含网易云 Cookie 与缓存，用于自动登录与同步；请仅在私有仓库配置）
+  - 工作流会自动安装 Chrome、运行 `npm run test:e2e`，并上传 `tests/e2e/artifacts/**/*.png` 截图（不上传备份 JSON/state.db）。
+- **真实麦克风人工冒烟**（无头 CI 无法覆盖物理麦克风/系统权限弹窗）：在桌面浏览器打开应用，允许麦克风权限，点击 🎤 说“播放收藏/播放第一首”，确认出现 `🎤 识别结果：…` 并执行对应播放操作。
+
 ---
 
 ## 版本
