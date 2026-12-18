@@ -19,12 +19,14 @@ describe('清理与文档校正守卫（v3.10.3）', () => {
     expect(src).not.toMatch(/function\s+recordPlaylistSync/);
   });
 
-  it('SCHEMA 不再创建 taste_profile / genre_cache / ncm_playlist_sync', () => {
-    expect(SCHEMA).not.toMatch(/CREATE TABLE IF NOT EXISTS\s+(taste_profile|genre_cache|ncm_playlist_sync)\b/);
+  it('SCHEMA 不再创建 taste_profile / genre_cache / ncm_playlist_sync / plays', () => {
+    expect(SCHEMA).not.toMatch(/CREATE TABLE IF NOT EXISTS\s+(taste_profile|genre_cache|ncm_playlist_sync|plays)\b/);
+    expect(SCHEMA).not.toMatch(/idx_plays_/);
     expect(SCHEMA).toMatch(/CREATE TABLE IF NOT EXISTS\s+radio_sessions\b/);
-    // 仍需保留启动清理逻辑
+    // 仍需保留启动清理逻辑（★ v3.10.5: plays 表退役，旧库启动时 DROP）
     const stateSrc = read('layer2-local-brain/state.js');
     expect(stateSrc).toMatch(/dropRetiredTables/);
+    expect(stateSrc).toMatch(/'plays'/);
   });
 
   it('REQUIREMENTS 不再包含旧的蒸馏摘要/双界面/隐私只传统计摘要描述，且包含排期', () => {

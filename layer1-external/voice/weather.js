@@ -37,10 +37,6 @@ let _weatherCache = null;
 let _weatherFetchedAt = 0;
 let _weatherInflight = null;
 
-export function getWeatherSnapshot() {
-  return _weatherCache || getFallbackWeather();
-}
-
 export function refreshWeatherInBackground(city = 'auto', timeoutMs = 5000) {
   if (_weatherInflight) return _weatherInflight;
   _weatherInflight = fetchWeather(city, timeoutMs)

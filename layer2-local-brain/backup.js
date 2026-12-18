@@ -83,6 +83,11 @@ export function exportBackup(db, uid) {
 
 /**
  * 导入备份数据（仅覆盖当前用户的数据）
+ *
+ * ★ v3.10.5:
+ * - 事务包裹：任一表写入失败整体回滚，避免半删状态被周期落盘持久化
+ * - 只处理备份中真实出现的表：部分备份（缺少某表）不再清空本地对应表
+ * - 空/无法识别的备份对象直接 no-op（不清库）
  * @param {*} db
  * @param {string} uid
  * @param {Object} tables
@@ -91,19 +96,33 @@ export function exportBackup(db, uid) {
 export function importBackup(db, uid, tables) {
   if (!uid) throw new Error('not_logged_in');
   if (!tables || typeof tables !== 'object') throw new Error('invalid backup');
+
   const imported = {};
-  for (const t of TABLES) {
-    const rows = Array.isArray(tables[t.name]) ? tables[t.name] : [];
-    db.prepare(t.deleteSql).run(uid);
-    const stmt = db.prepare(t.insertSql);
-    let n = 0;
-    for (const raw of rows) {
-      try {
-        const fields = t.map(raw || {}, uid);
-        if (fields) { stmt.run(...fields); n++; }
-      } catch { /* skip malformed row */ }
+  for (const t of TABLES) imported[t.name] = 0;
+
+  // 仅导入备份中存在的表（值为数组的键）
+  const present = TABLES.filter(t => Array.isArray(tables[t.name]));
+  if (present.length === 0) return { imported, totalSongs: 0 };
+
+  db.exec('BEGIN');
+  try {
+    for (const t of present) {
+      db.prepare(t.deleteSql).run(uid);
+      const stmt = db.prepare(t.insertSql);
+      let n = 0;
+      for (const raw of tables[t.name]) {
+        try {
+          const fields = t.map(raw || {}, uid);
+          if (fields) { stmt.run(...fields); n++; }
+        } catch { /* skip malformed row */ }
+      }
+      imported[t.name] = n;
     }
-    imported[t.name] = n;
+    db.exec('COMMIT');
+  } catch (e) {
+    // 回滚内存库，避免残缺状态被后续 saveToDisk 持久化
+    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    throw e;
   }
   return { imported, totalSongs: imported.ncm_songs || 0 };
 }

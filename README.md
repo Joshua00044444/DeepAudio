@@ -197,7 +197,6 @@ deepaudio/
 | `daily_songs` | 网易云每日推荐歌曲缓存（按 uid + 日刷新） |
 | `daily_playlists` | 网易云每日推荐歌单缓存（按 uid） |
 | `ncm_sync_state` | 同步状态（**按 uid 主键**：时间戳 + 计数 + 状态） |
-| `plays` | 播放历史（v3.3 起废弃写入） |
 | `tts_cache` | TTS 音频缓存索引 |
 | `plan` | 调度计划 |
 | `prefs` | 用户偏好（含 Cookie / 音量等） |

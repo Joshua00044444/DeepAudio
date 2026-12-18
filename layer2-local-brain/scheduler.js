@@ -26,11 +26,6 @@ export function startScheduler() {
   logger.info(`startScheduler: ${plans.length} jobs`);
 }
 
-export function stopScheduler() {
-  for (const [, t] of _jobs) t.stop();
-  _jobs.clear(); _started = false;
-}
-
 export function addJob(id, cronExpr, action, payload = {}) {
   if (!cron.validate(cronExpr)) return;
   if (_jobs.has(id)) removeJob(id);
@@ -41,10 +36,7 @@ export function removeJob(id) {
   const t = _jobs.get(id); if (t) { t.stop(); _jobs.delete(id); }
 }
 
-export function getActiveJobs() {
-  return getDB().prepare('SELECT id, cron, action FROM plan WHERE enabled = 1 ORDER BY id').all();
-}
-
+// （★ v3.10.5: 已移除无调用方的 stopScheduler / getActiveJobs）
 // ---------------------------------------------------------------------------
 
 async function fireJob(planId, action, payload) {
@@ -134,9 +126,11 @@ async function handleMoodCheck(_payload) {
     if (!uid) return;
 
     // ★ v3.7.0: 改读 feedback_events（plays 表自 v3.3 起已废弃不再写入）
+    // ★ v3.10.5: 同时排除 mood_adjust（系统自动切歌不算用户反馈，防止触发条件自我喂养）
     const recent = db.prepare(
       `SELECT action, reason FROM feedback_events
-       WHERE uid = ? AND action IN ('skip', 'dislike') AND COALESCE(reason, '') != 'track_end'
+       WHERE uid = ? AND action IN ('skip', 'dislike')
+         AND COALESCE(reason, '') NOT IN ('track_end', 'mood_adjust')
        ORDER BY created_at DESC LIMIT 5`
     ).all(uid);
 

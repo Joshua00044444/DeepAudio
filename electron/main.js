@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { exec } from 'node:child_process';
 import { platform } from 'node:os';
 import logger from '../layer2-local-brain/logger.js';
+import { isAllowedAudioUrl, audioProxyHeadersFor, audioContentTypeForUrl } from './audio-proxy.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = 21370;
@@ -107,6 +108,81 @@ function mapTrackDto(t) {
 }
 
 /**
+ * ★ v3.10.5: 统一应用登录会话（player UID + 认领遗留数据 + sync UID）
+ * @param {string|null} userId - null 表示退出/清除（游客）
+ */
+async function applyLoginSession(userId) {
+  const uid = userId || null;
+  const player = await import('../layer2-local-brain/player.js');
+  player.setCurrentUID(uid);
+  if (uid) {
+    const { claimLegacyData } = await import('../layer2-local-brain/state.js');
+    claimLegacyData(uid);
+  }
+  const { setSyncUID } = await import('../layer1-external/ncm/sync-manager.js');
+  setSyncUID(uid);
+}
+
+/**
+ * ★ v3.10.5: Cookie 登录共享逻辑（/api/login-web-cookie 与 /api/login-cookie 合并去重）
+ * @param {string} rawCookie
+ * @param {{ label: string, missingHint: string, method: string }} opts
+ * @returns {Promise<{status: number, error?: string, userInfo?: Object}>}
+ */
+async function loginWithCookie(rawCookie, { label, missingHint, method }) {
+  let cookie = (rawCookie || '').trim();
+  if (!cookie) return { status: 400, error: 'Cookie不能为空' };
+
+  // 清理Cookie格式（去除换行、多余空格）
+  cookie = cookie.replace(/\s+/g, ' ').replace(/\r?\n/g, '').trim();
+
+  if (!cookie.includes('MUSIC_U')) {
+    return { status: 400, error: `Cookie中缺少MUSIC_U字段，${missingHint}` };
+  }
+
+  logger.info(`API: ${label} login - validating cookie with NCM server...`);
+  const { user_account } = await import('../layer1-external/ncm/loader.js');
+  const accountRes = await user_account({ cookie });
+  const code = accountRes?.body?.code;
+  if (code !== 200) {
+    return { status: 401, error: `Cookie无效或已过期 (code=${code})，请重新登录` };
+  }
+
+  const { saveCookie, saveUserInfo } = await import('../layer1-external/ncm/cookie-store.js');
+  await saveCookie(cookie);
+
+  const account = accountRes.body.account || {};
+  const profile = accountRes.body.profile || {};
+  const userInfo = {
+    userId: String(account.id || profile.userId || ''),
+    nickname: profile.nickname || '网易云用户',
+    avatarUrl: profile.avatarUrl || '',
+  };
+  // ★ 持久化用户信息
+  await saveUserInfo(userInfo);
+  await applyLoginSession(userInfo.userId);
+
+  logger.info(`API: ✓ ${label} login success — ${userInfo.nickname} (UID:${userInfo.userId})`);
+  broadcastSSE('login-done', {
+    success: true,
+    nickname: userInfo.nickname,
+    userId: userInfo.userId,
+    avatarUrl: userInfo.avatarUrl,
+    method,
+  });
+  return { status: 200, userInfo };
+}
+
+/**
+ * ★ v3.10.5: 解析整型查询参数（NaN 时回退默认值，并夹在 [min, max] 内）
+ */
+function intParam(url, name, def, min, max) {
+  const n = parseInt(url.searchParams.get(name) || '', 10);
+  if (!Number.isFinite(n)) return def;
+  return Math.max(min, Math.min(max, n));
+}
+
+/**
  * ★ v3.8.4: 解析一批推荐歌曲的可播放地址（优先真实 song_id 直连，失败回退搜索）
  */
 async function resolvePlayableTracks(inputTracks, maxTracks = 12) {
@@ -154,6 +230,13 @@ async function handleAPI(req, res, body) {
         const audioUrl = url.searchParams.get('url');
         if (!audioUrl) { res.writeHead(400); res.end('Missing url'); return; }
 
+        // ★ v3.10.5: 域名白名单 — 仅转发网易云音频 CDN，防止开放代理（SSRF）
+        if (!isAllowedAudioUrl(audioUrl)) {
+          logger.warn(`Audio proxy: blocked non-allowlist host for ${audioUrl.slice(0, 80)}`);
+          res.writeHead(403); res.end('Forbidden host');
+          return;
+        }
+
         const range = req.headers.range || '';
         const proxyHeaders = audioProxyHeadersFor(audioUrl, range);
 
@@ -175,17 +258,23 @@ async function handleAPI(req, res, body) {
 
         res.writeHead(up.status, outHeaders);
 
-        // 流式转发
+        // 流式转发（★ v3.10.5: 客户端中断时取消上游读取，避免空耗带宽）
         if (up.body && up.body.getReader) {
           const reader = up.body.getReader();
+          let clientClosed = false;
+          const onClose = () => { clientClosed = true; };
+          res.on('close', onClose);
           try {
             while (true) {
               const chunk = await reader.read();
               if (chunk.done) break;
+              if (clientClosed) { try { await reader.cancel(); } catch { /* ignore */ } break; }
               res.write(chunk.value);
             }
           } catch (streamErr) {
             logger.debug(`Audio proxy: stream interrupted: ${streamErr.message}`);
+          } finally {
+            res.off('close', onClose);
           }
         }
         res.end();
@@ -315,13 +404,8 @@ async function handleAPI(req, res, body) {
             logger.warn('API: Cookie verification failed (non-critical)', { error: verifyErr.message });
           }
 
-          // ★ v3.2: 设置 player UID + 认领遗留数据
-          const player = await import('../layer2-local-brain/player.js');
-          const { claimLegacyData } = await import('../layer2-local-brain/state.js');
-          player.setCurrentUID(userInfo.userId);
-          if (userInfo.userId) claimLegacyData(userInfo.userId);
-          const { setSyncUID } = await import('../layer1-external/ncm/sync-manager.js');
-          setSyncUID(userInfo.userId);
+          // ★ v3.2/v3.10.5: 设置 player UID + 认领遗留数据 + sync UID
+          await applyLoginSession(userInfo.userId);
           
           // 推送登录成功事件
           broadcastSSE('login-done', {
@@ -503,82 +587,18 @@ async function handleAPI(req, res, body) {
     // 这个端点接收Cookie并验证保存
     if (path === '/api/login-web-cookie' && req.method === 'POST') {
       try {
-        const { saveCookie } = await import('../layer1-external/ncm/cookie-store.js');
-        const { user_account } = await import('../layer1-external/ncm/loader.js');
-        
-        let cookie = (body.cookie || '').trim();
-        
-        if (!cookie) {
-          return json(res, { success: false, error: 'Cookie不能为空' }, 400);
-        }
-        
-        // 清理Cookie格式
-        cookie = cookie.replace(/\s+/g, ' ').replace(/\r?\n/g, '').trim();
-        
-        // 检查必要字段
-        if (!cookie.includes('MUSIC_U')) {
-          return json(res, { 
-            success: false, 
-            error: 'Cookie中缺少MUSIC_U字段，请确保已在官方页面完成登录' 
-          }, 400);
-        }
-        
-        logger.info('API: Web login - validating cookie with NCM server...');
-        
-        // 验证Cookie是否有效
-        const accountRes = await user_account({ cookie });
-        const code = accountRes?.body?.code;
-        
-        if (code !== 200) {
-          return json(res, { 
-            success: false, 
-            error: `Cookie无效或已过期 (code=${code})，请重新登录` 
-          }, 401);
-        }
-        
-        // Cookie有效，保存到本地
-        const cookieStore = await import('../layer1-external/ncm/cookie-store.js');
-        await cookieStore.saveCookie(cookie);
-
-        const account = accountRes.body.account || {};
-        const profile = accountRes.body.profile || {};
-
-        const userInfo = {
-          userId: String(account.id || profile.userId || ''),
-          nickname: profile.nickname || '网易云用户',
-          avatarUrl: profile.avatarUrl || '',
-        };
-        // ★ 持久化用户信息
-        await cookieStore.saveUserInfo(userInfo);
-
-        // ★ v3.2: 设置 player UID + 认领遗留数据
-        const player = await import('../layer2-local-brain/player.js');
-        const { claimLegacyData } = await import('../layer2-local-brain/state.js');
-        player.setCurrentUID(userInfo.userId);
-        if (userInfo.userId) claimLegacyData(userInfo.userId);
-        const { setSyncUID } = await import('../layer1-external/ncm/sync-manager.js');
-        setSyncUID(userInfo.userId);
-
-        logger.info(`API: ✓ Web login success — ${userInfo.nickname} (UID:${userInfo.userId})`);
-
-        broadcastSSE('login-done', {
-          success: true,
-          nickname: userInfo.nickname,
-          userId: userInfo.userId,
-          avatarUrl: userInfo.avatarUrl,
-          method: 'web'
+        const r = await loginWithCookie(body.cookie, {
+          label: 'Web',
+          missingHint: '请确保已在官方页面完成登录',
+          method: 'web',
         });
-        
-        return json(res, { 
-          success: true, 
-          ...userInfo,
-        });
-        
+        if (r.error) return json(res, { success: false, error: r.error }, r.status);
+        return json(res, { success: true, ...r.userInfo });
       } catch (webError) {
         logger.error(`API: Web login failed: ${webError.message}`);
-        return json(res, { 
-          success: false, 
-          error: `Cookie验证失败: ${webError.message}` 
+        return json(res, {
+          success: false,
+          error: `Cookie验证失败: ${webError.message}`
         }, 500);
       }
     }
@@ -659,14 +679,7 @@ async function handleAPI(req, res, body) {
           } catch { /* ignore */ }
         }
         const uid = userInfo?.userId || '';
-        if (uid) {
-          const player = await import('../layer2-local-brain/player.js');
-          const { claimLegacyData } = await import('../layer2-local-brain/state.js');
-          player.setCurrentUID(uid);
-          claimLegacyData(uid);
-          const { setSyncUID } = await import('../layer1-external/ncm/sync-manager.js');
-          setSyncUID(uid);
-        }
+        if (uid) await applyLoginSession(uid);
 
         const checked = await verifyCookie(cookie);
         const valid = checked.valid;
@@ -710,11 +723,8 @@ async function handleAPI(req, res, body) {
         // 清除登录凭证 + 用户信息
         await clearCookie();
         await (await import('../layer1-external/ncm/cookie-store.js')).clearUserInfo();
-        // ★ v3.2: 清除 player UID + sync UID（数据隔离）
-        const player = await import('../layer2-local-brain/player.js');
-        player.setCurrentUID(null);
-        const { setSyncUID } = await import('../layer1-external/ncm/sync-manager.js');
-        setSyncUID(null);
+        // ★ v3.2/v3.10.5: 清除 player UID + sync UID（数据隔离）
+        await applyLoginSession(null);
         logger.info(`API: logout — uid=${uid}, cache preserved`);
         broadcastSSE('login-done', { success: false, error: 'logout' });
         return json(res, { success: true, message: '已退出登录，本地缓存已保留' });
@@ -735,7 +745,6 @@ async function handleAPI(req, res, body) {
         // 彻底删除所有缓存数据
         db.prepare('DELETE FROM ncm_songs').run();
         db.prepare('DELETE FROM ncm_sync_state').run();
-        db.prepare('DELETE FROM plays').run();
         db.prepare("DELETE FROM messages").run();
         db.prepare('DELETE FROM local_likes').run();
         db.prepare('DELETE FROM daily_songs').run();
@@ -745,11 +754,8 @@ async function handleAPI(req, res, body) {
         // 清除登录凭证和用户信息
         await clearCookie();
         await clearUserInfo();
-        // ★ v3.2: 清除 player UID + sync UID
-        const player = await import('../layer2-local-brain/player.js');
-        player.setCurrentUID(null);
-        const { setSyncUID } = await import('../layer1-external/ncm/sync-manager.js');
-        setSyncUID(null);
+        // ★ v3.2/v3.10.5: 清除 player UID + sync UID
+        await applyLoginSession(null);
         const { saveToDisk } = await import('../layer2-local-brain/state.js');
         saveToDisk();
 
@@ -764,79 +770,18 @@ async function handleAPI(req, res, body) {
     // ★ 新增：Cookie导入登录（最可靠的方式）
     if (path === '/api/login-cookie' && req.method === 'POST') {
       try {
-        const { saveCookie } = await import('../layer1-external/ncm/cookie-store.js');
-        const { user_account } = await import('../layer1-external/ncm/loader.js');
-        
-        let cookie = (body.cookie || '').trim();
-        
-        if (!cookie) {
-          return json(res, { success: false, error: 'Cookie不能为空' }, 400);
-        }
-        
-        // 清理Cookie格式（去除换行、多余空格）
-        cookie = cookie.replace(/\s+/g, ' ').replace(/\r?\n/g, '').trim();
-        
-        // 检查是否包含必要字段
-        if (!cookie.includes('MUSIC_U')) {
-          return json(res, { 
-            success: false, 
-            error: 'Cookie中缺少MUSIC_U字段，请确保你已登录网易云后再复制Cookie' 
-          }, 400);
-        }
-        
-        logger.info('API: Cookie login - validating with NCM server...');
-        
-        // 验证Cookie是否有效
-        const accountRes = await user_account({ cookie });
-        const code = accountRes?.body?.code;
-        
-        if (code !== 200) {
-          return json(res, { 
-            success: false, 
-            error: `Cookie无效或已过期 (code=${code})，请重新登录网易云后复制新的Cookie` 
-          }, 401);
-        }
-        
-        // Cookie有效，保存到本地
-        await saveCookie(cookie);
-
-        const account = accountRes.body.account || {};
-        const profile = accountRes.body.profile || {};
-
-        const userInfo = {
-          userId: String(account.id || profile.userId || ''),
-          nickname: profile.nickname || '网易云用户',
-          avatarUrl: profile.avatarUrl || '',
-        };
-
-        // ★ v3.2: 设置 player UID + 认领遗留数据
-        const player = await import('../layer2-local-brain/player.js');
-        const { claimLegacyData } = await import('../layer2-local-brain/state.js');
-        player.setCurrentUID(userInfo.userId);
-        if (userInfo.userId) claimLegacyData(userInfo.userId);
-        const { setSyncUID } = await import('../layer1-external/ncm/sync-manager.js');
-        setSyncUID(userInfo.userId);
-
-        logger.info(`API: ✓ Cookie login success — ${userInfo.nickname} (UID:${userInfo.userId})`);
-
-        broadcastSSE('login-done', {
-          success: true,
-          nickname: userInfo.nickname,
-          userId: userInfo.userId,
-          avatarUrl: userInfo.avatarUrl,
-          method: 'cookie'
+        const r = await loginWithCookie(body.cookie, {
+          label: 'Cookie',
+          missingHint: '请确保你已登录网易云后再复制Cookie',
+          method: 'cookie',
         });
-        
-        return json(res, { 
-          success: true, 
-          ...userInfo,
-        });
-        
+        if (r.error) return json(res, { success: false, error: r.error }, r.status);
+        return json(res, { success: true, ...r.userInfo });
       } catch (cookieError) {
         logger.error(`API: Cookie login failed: ${cookieError.message}`);
-        return json(res, { 
-          success: false, 
-          error: `Cookie验证失败: ${cookieError.message}` 
+        return json(res, {
+          success: false,
+          error: `Cookie验证失败: ${cookieError.message}`
         }, 500);
       }
     }
@@ -882,8 +827,9 @@ async function handleAPI(req, res, body) {
       }
 
       const source = url.searchParams.get('source') || '';
-      const page = Math.max(1, parseInt(url.searchParams.get('page') || '1'));
-      const limit = Math.min(parseInt(url.searchParams.get('limit') || '100'), 500);
+      // ★ v3.10.5: NaN 参数防护（page/limit 非法时回退默认值）
+      const page = intParam(url, 'page', 1, 1, 1_000_000);
+      const limit = intParam(url, 'limit', 100, 1, 500);
       const offset = (page - 1) * limit;
 
       // ★ v3.3: source='local_likes' → 平台内喜欢列表；其他 → 网易云全部歌曲
@@ -972,7 +918,8 @@ async function handleAPI(req, res, body) {
         });
       } catch (e) {
         logger.error('API: NL failed', { error: e.message, stack: e.stack });
-        return json(res, { success: false, error: e.message, stack: e.stack }, 500);
+        // ★ v3.10.5: 堆栈只留在日志，不回传客户端
+        return json(res, { success: false, error: e.message }, 500);
       }
     }
 
@@ -1107,7 +1054,7 @@ async function handleAPI(req, res, body) {
       if (!uid) {
         return json(res, { success: false, songs: [], count: 0, error: 'not_logged_in' });
       }
-      const limit = Math.min(parseInt(url.searchParams.get('limit') || '500'), 1000);
+      const limit = intParam(url, 'limit', 500, 1, 1000);
       try {
         const songs = player.getLocalLikes(limit);
         const count = player.getLocalLikesCount();
@@ -1124,7 +1071,7 @@ async function handleAPI(req, res, body) {
 
     if (path === '/api/search') {
       const q = url.searchParams.get('q');
-      const limit = Math.min(parseInt(url.searchParams.get('limit') || '15'), 30);
+      const limit = intParam(url, 'limit', 15, 1, 30);
       const { search } = await import('../layer1-external/music/netease.js');
       return json(res, await search(q || '', limit));
     }
@@ -1132,7 +1079,7 @@ async function handleAPI(req, res, body) {
     // ★ v3.10.0/v3.10.3: 相似歌曲（种子电台）
     if (path === '/api/similar') {
       const songId = url.searchParams.get('song_id');
-      const limit = Math.min(parseInt(url.searchParams.get('limit') || '5'), 10);
+      const limit = intParam(url, 'limit', 5, 1, 10);
       if (!songId) return json(res, { success: false, error: 'missing song_id' }, 400);
       try {
         const { getSimilarTracks } = await import('../layer1-external/music/similar.js');
@@ -1241,8 +1188,9 @@ function broadcastSSE(event, data) {
   for (const c of sseClients) c.write(msg);
 }
 
-// Push player state every second
+// Push player state every second（★ v3.10.5: 无客户端时跳过，避免空转）
 setInterval(() => {
+  if (sseClients.size === 0) return;
   import('../layer2-local-brain/player.js').then(p => {
     broadcastSSE('player-state', p.getStatus());
   }).catch(() => {});
@@ -1320,36 +1268,8 @@ const server = http.createServer((req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// ★ v3.1: 音频代理辅助函数 (来自 Mineradio 迁移)
+// ★ v3.1: 音频代理辅助函数 — ★ v3.10.5 已抽离至 electron/audio-proxy.js（可单测）
 // ---------------------------------------------------------------------------
-
-const PROXY_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
-
-function audioProxyHeadersFor(audioUrl, range) {
-  const headers = {
-    'User-Agent': PROXY_UA,
-    'Referer': 'https://music.163.com/',
-  };
-  try {
-    const host = new URL(audioUrl).hostname.toLowerCase();
-    if (host.includes('qq.com') || host.includes('qpic.cn')) {
-      headers.Referer = 'https://y.qq.com/';
-    }
-  } catch (e) { /* ignore invalid URL */ }
-  if (range) headers.Range = range;
-  return headers;
-}
-
-function audioContentTypeForUrl(audioUrl, upstreamType) {
-  let pathname = '';
-  try { pathname = new URL(audioUrl).pathname.toLowerCase(); } catch (e) {}
-  if (/\.flac$/.test(pathname)) return 'audio/flac';
-  if (/\.mp3$/.test(pathname))  return 'audio/mpeg';
-  if (/\.(m4a|mp4)$/.test(pathname)) return 'audio/mp4';
-  if (/\.ogg$/.test(pathname)) return 'audio/ogg';
-  if (/\.wav$/.test(pathname)) return 'audio/wav';
-  return upstreamType || 'audio/mpeg';
-}
 
 // ---------------------------------------------------------------------------
 // ★ v3.8.0: 启动恢复会话（无需重新登录即可识别缓存账号）
@@ -1369,12 +1289,7 @@ async function restoreSession() {
       logger.info('Desktop: cached cookie found but user info missing — will resolve on /api/user/info');
       return null;
     }
-    const { setCurrentUID } = await import('../layer2-local-brain/player.js');
-    setCurrentUID(uid);
-    const { claimLegacyData } = await import('../layer2-local-brain/state.js');
-    claimLegacyData(uid);
-    const { setSyncUID } = await import('../layer1-external/ncm/sync-manager.js');
-    setSyncUID(uid);
+    await applyLoginSession(uid);
     logger.info(`Desktop: restored cached session — uid=${uid} (${info.nickname || 'user'})`);
     return { uid, nickname: info.nickname || '', avatarUrl: info.avatarUrl || '' };
   } catch (e) {
@@ -1415,7 +1330,8 @@ async function boot() {
     .then(w => w.refreshWeatherInBackground())
     .catch(() => {});
 
-  server.listen(PORT, () => {
+  // ★ v3.10.5: 仅绑定本机回环地址 — API 无鉴权且含破坏性端点，不应暴露到局域网
+  server.listen(PORT, '127.0.0.1', () => {
     logger.info(`Desktop: http://localhost:${PORT}`);
 
     // Open browser

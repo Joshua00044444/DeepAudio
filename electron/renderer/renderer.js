@@ -306,7 +306,8 @@ function addChat(type, text) {
   if (type === 'dj') html = `<div class="${cls}"><div class="msg-sender">DeepAudio</div><div class="msg-text">${esc(text)}</div></div>`;
   else if (type === 'user') html = `<div class="${cls}"><div class="msg-text">${esc(text)}</div></div>`;
   else if (type === 'song') html = `<div class="${cls}"><div class="msg-text">${esc(text)}</div></div>`;
-  else html = `<div class="${cls}"><div class="msg-text">${text}</div></div>`;
+  // ★ v3.10.5: info 分支同样转义 — 内容可能拼接 LLM/网易云返回的曲名/艺人名
+  else html = `<div class="${cls}"><div class="msg-text">${esc(text)}</div></div>`;
   el.innerHTML = html;
   c.appendChild(el);
   c.scrollTop = c.scrollHeight;
@@ -384,9 +385,11 @@ function showAppreciationCards(tracks) {
 }
 
 function esc(s) {
+  // ★ v3.10.5: 追加引号转义 — textContent→innerHTML 只转义 <>&，
+  // 不转义引号会导致属性上下文（如 src="${esc(...)}"）被注入新属性/事件处理器
   const d = document.createElement('div');
-  d.textContent = s || '';
-  return d.innerHTML;
+  d.textContent = s == null ? '' : String(s);
+  return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 // ★ v3.7.0: 单曲推荐播放 — 优先使用真实 song_id 直连，失败回退搜索
@@ -1014,7 +1017,7 @@ function renderResults(songs) {
   el.innerHTML = songs.map((s, i) => {
     const dur = s.duration_ms ? fmtDuration(s.duration_ms) : '';
     const cover = s.cover
-      ? `<img class="sr-cover" src="${s.cover}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="sr-cover-placeholder" style="display:none">♪</div>`
+      ? `<img class="sr-cover" src="${esc(s.cover)}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="sr-cover-placeholder" style="display:none">♪</div>`
       : '<div class="sr-cover-placeholder">♪</div>';
     return `<div class="sr-item" data-index="${i}">${cover}
       <div class="sr-info"><div class="sr-title">${esc(s.title)}</div><div class="sr-meta">${esc(s.artist)}${s.album?' · '+esc(s.album):''}</div></div>

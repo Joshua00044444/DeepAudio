@@ -1,7 +1,7 @@
 /**
  * 状态持久化 — SQLite state.db
  *
- * 管理 10 张数据表 + 索引 + Schema 迁移。
+ * 管理 11 张数据表 + 索引 + Schema 迁移。
  * 使用 sql.js (WebAssembly) — 纯 JS 实现，无需原生编译。
  * 提供兼容 better-sqlite3 的同步 API。
  *
@@ -127,21 +127,8 @@ CREATE TABLE IF NOT EXISTS messages (
   uid         TEXT
 );
 
-CREATE TABLE IF NOT EXISTS plays (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  trace_id    TEXT,
-  song_id     TEXT    NOT NULL,
-  title       TEXT    NOT NULL,
-  artist      TEXT    NOT NULL,
-  album       TEXT,
-  duration_ms INTEGER,
-  source      TEXT,
-  started_at  INTEGER NOT NULL,
-  ended_at    INTEGER,
-  skip_reason TEXT,
-  user_liked  INTEGER DEFAULT 0,
-  uid         TEXT
-);
+-- ★ v3.10.5: plays 表已随 v3.10.5 移除（v3.3 起废弃写入，无任何读取方），
+--   旧库由 dropRetiredTables 在启动时 DROP。
 
 CREATE TABLE IF NOT EXISTS ncm_songs (
   song_id   TEXT    NOT NULL,
@@ -254,9 +241,6 @@ const INDEXES = `
 CREATE INDEX IF NOT EXISTS idx_messages_trace   ON messages(trace_id);
 CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_uid     ON messages(uid);
-CREATE INDEX IF NOT EXISTS idx_plays_started    ON plays(started_at DESC);
-CREATE INDEX IF NOT EXISTS idx_plays_song       ON plays(song_id);
-CREATE INDEX IF NOT EXISTS idx_plays_uid        ON plays(uid);
 CREATE INDEX IF NOT EXISTS idx_ncm_songs_artist ON ncm_songs(artist);
 CREATE INDEX IF NOT EXISTS idx_ncm_songs_source ON ncm_songs(source);
 CREATE INDEX IF NOT EXISTS idx_ncm_songs_uid    ON ncm_songs(uid);
@@ -390,13 +374,6 @@ export function closeDB() {
  */
 function migrateUidColumns(db) {
   try {
-    // --- plays 表：添加 uid 列 ---
-    const playsCols = db.prepare("PRAGMA table_info('plays')").all();
-    if (playsCols.length > 0 && !playsCols.some(c => c.name === 'uid')) {
-      db.exec('ALTER TABLE plays ADD COLUMN uid TEXT');
-      logger.info('migrateUidColumns: added uid column to plays');
-    }
-
     // --- messages 表：添加 uid 列 ---
     const msgCols = db.prepare("PRAGMA table_info('messages')").all();
     if (msgCols.length > 0 && !msgCols.some(c => c.name === 'uid')) {
@@ -454,10 +431,11 @@ function migrateUidColumns(db) {
 
 /**
  * ★ v3.10.3: 删除已退役的蒸馏/旧歌单同步表，避免历史数据残留。
+ * ★ v3.10.5: plays 表（v3.3 起废弃写入、无读取方）一并退役。
  */
 function dropRetiredTables(db) {
   try {
-    for (const table of ['taste_profile', 'genre_cache', 'ncm_playlist_sync']) {
+    for (const table of ['taste_profile', 'genre_cache', 'ncm_playlist_sync', 'plays']) {
       db.exec(`DROP TABLE IF EXISTS ${table}`);
     }
   } catch (e) {
@@ -524,12 +502,11 @@ export function claimLegacyData(uid) {
   try {
     const db = getDB();
     const r1 = db.prepare("UPDATE ncm_songs SET uid = ? WHERE uid IS NULL").run(uid);
-    const r2 = db.prepare("UPDATE plays SET uid = ? WHERE uid IS NULL").run(uid);
     const r3 = db.prepare("UPDATE messages SET uid = ? WHERE uid IS NULL").run(uid);
     const r5 = db.prepare("UPDATE OR IGNORE daily_songs SET uid = ? WHERE uid = ''").run(uid);
     const r6 = db.prepare("UPDATE OR IGNORE daily_playlists SET uid = ? WHERE uid = ''").run(uid);
     const r7 = db.prepare("UPDATE OR IGNORE ncm_sync_state SET uid = ? WHERE uid = ''").run(uid);
-    const total = (r1.changes || 0) + (r2.changes || 0) + (r3.changes || 0) + (r5.changes || 0) + (r6.changes || 0) + (r7.changes || 0);
+    const total = (r1.changes || 0) + (r3.changes || 0) + (r5.changes || 0) + (r6.changes || 0) + (r7.changes || 0);
     if (total > 0) {
       logger.info(`claimLegacyData: claimed ${total} legacy rows for uid=${uid}`);
       saveToDisk();

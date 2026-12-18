@@ -87,42 +87,8 @@ export function getClient() {
 }
 
 // ---------------------------------------------------------------------------
-// Health check (lightweight)
-// ---------------------------------------------------------------------------
-
-/**
- * 轻量连通性检查——不消耗 token
- */
-export async function healthCheck() {
-  const { apiKey } = loadSecrets();
-  if (!apiKey || apiKey === 'sk-placeholder' || apiKey.startsWith('sk-your-')) {
-    logger.warn('healthCheck: API key not configured');
-    return false;
-  }
-
-  try {
-    const client = getClient();
-    // 发 ping 探测（max_tokens=1 只计 1 token）
-    await client.chat.completions.create({
-      model: loadSecrets().model,
-      messages: [{ role: 'user', content: 'ping' }],
-      max_tokens: 1,
-      temperature: 0,
-    });
-    return true;
-  } catch (err) {
-    const status = err.status || err.code;
-    if (status === 401 || status === 403) {
-      logger.error('healthCheck: API key invalid or unauthorized');
-    } else {
-      logger.warn(`healthCheck: API unreachable (${status || err.message})`);
-    }
-    return false;
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Chat (with retry)
+// （★ v3.4 移除 healthCheck 预检：每次浪费 1 token + 500ms，chat 内部已有重试）
 // ---------------------------------------------------------------------------
 
 /**

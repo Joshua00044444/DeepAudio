@@ -1,10 +1,9 @@
 /**
  * 网易云账号登录模块
  *
- * 支持三种登录方式：
+ * 支持登录方式：
  *   1. 手机号 + 密码（login_cellphone）
- *   2. 邮箱 + 密码（login）
- *   3. 二维码扫码（login_qr_key → create → 轮询 check）
+ *   2. 二维码扫码（login_qr_key → create → 轮询 check）
  *
  * 对应需求：NCM-001
  */
@@ -12,7 +11,6 @@
 import logger from '../../layer2-local-brain/logger.js';
 import {
   login_cellphone,
-  login,
   login_qr_key,
   login_qr_create,
   login_qr_check,
@@ -99,37 +97,6 @@ export async function loginByPhone(phone, password, countrycode = '86') {
   await saveCookie(result.cookie);
 
   logger.info('loginByPhone: success', { userId: result.userId, nickname: result.nickname });
-  return result;
-}
-
-// ---------------------------------------------------------------------------
-// 登录方式 2：邮箱 + 密码
-// ---------------------------------------------------------------------------
-
-/**
- * 邮箱 + 密码登录
- *
- * @param {string} email - 邮箱地址
- * @param {string} password - 密码
- * @returns {Promise<LoginResult>}
- */
-export async function loginByEmail(email, password) {
-  logger.info('loginByEmail: attempting...');
-
-  const isMd5 = password.length === 32 && /^[a-f0-9]{32}$/i.test(password);
-
-  const res = await login({
-    email,
-    password,
-    md5_password: isMd5 ? password : undefined,
-  });
-
-  const result = parseLoginResponse(res);
-
-  // 持久化 cookie
-  await saveCookie(result.cookie);
-
-  logger.info('loginByEmail: success', { userId: result.userId, nickname: result.nickname });
   return result;
 }
 

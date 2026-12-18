@@ -82,12 +82,26 @@ let _listeners = [];
 // ---------------------------------------------------------------------------
 
 /**
+ * PowerShell 字符串转义（★ v3.10.5: 反引号必须最先转义。
+ * 若先转义 " / $，插入的转义反引号会被随后的反引号翻倍步骤再次翻倍，
+ * 变成「字面反引号 + 未转义引号」，导致字符串被提前闭合，可被注入任意 PowerShell 代码。）
+ * @param {string} str
+ * @returns {string}
+ */
+export function escapePowerShellString(str) {
+  return String(str)
+    .replace(/`/g, '``')
+    .replace(/"/g, '`"')
+    .replace(/\$/g, '`$');
+}
+
+/**
  * 用 PowerShell MediaPlayer 后台播放（Windows — 零 UI）
  * v3.1: URL 转义 + 错误捕获
  */
 function spawnWindows(url) {
-  // 转义 URL 中的特殊字符（防止 PowerShell 解析错误）
-  const escapedUrl = url.replace(/"/g, '`"').replace(/\$/g, '`$').replace(/`/g, '``');
+  // 转义 URL 中的特殊字符（防止 PowerShell 解析错误/注入）
+  const escapedUrl = escapePowerShellString(url);
 
   // PowerShell 脚本：每行用 ; 分隔避免 .replace(/\n/g) 导致语法错误
   const psScript = [
@@ -306,7 +320,9 @@ async function stopCurrent() {
 export async function skip(reason = 'manual') {
   if (!_current) return;
   logger.info(`skip: ⏭ ${_current.title} (${reason})`);
-  if (reason !== 'dislike') recordFeedback('skip', reason);
+  // ★ v3.10.5: mood_adjust 是系统自动切歌而非用户行为，不计入反馈，
+  // 否则会自我喂养 mood_check 的「连续跳过」触发条件（每小时误跳一首）
+  if (reason !== 'dislike' && reason !== 'mood_adjust') recordFeedback('skip', reason);
   await stopCurrent();
   _state = 'idle';
   advanceQueue();
@@ -515,15 +531,6 @@ export function playTTS(filePath) {
     }, 30000);
   });
 }
-
-/**
- * 检查是否正在播放 TTS
- */
-export function isSpeaking() {
-  return !!_ttsSpeaking;
-}
-
-let _ttsSpeaking = false;
 
 // ---------------------------------------------------------------------------
 // Status

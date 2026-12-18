@@ -14,7 +14,6 @@ import {
   song_url_v1,
   song_url,
   song_detail,
-  lyric,
   simi_song,
 } from '../ncm/loader.js';
 
@@ -223,17 +222,8 @@ export async function getBestUrl(songId) {
   return null;
 }
 
-/**
- * 获取歌曲可播放直链 (保留旧接口兼容)
- * @deprecated 使用 getSongUrlEnhanced 或 getBestUrl
- */
-export async function getSongUrl(songId, br = 'standard') {
-  logger.debug(`getSongUrl(deprecated): id=${songId} br=${br}`);
-  return getBestUrl(songId);
-}
-
 // ---------------------------------------------------------------------------
-// Song detail & lyric
+// Song detail
 // ---------------------------------------------------------------------------
 
 /**
@@ -251,26 +241,6 @@ export async function getSongDetail(songIds) {
   } catch (e) {
     logger.error('getSongDetail: failed', { error: e.message });
     return [];
-  }
-}
-
-/**
- * 获取歌词
- * @param {string} songId
- * @returns {Promise<{lyric: string, tlyric?: string}|null>}
- */
-export async function getLyric(songId) {
-  try {
-    const res = await lyric({ id: songId });
-    const body = res?.body;
-    if (!body || body.code !== 200) return null;
-    return {
-      lyric: body.lrc?.lyric || '',
-      tlyric: body.tlyric?.lyric || undefined,
-    };
-  } catch (e) {
-    logger.error('getLyric: failed', { songId, error: e.message });
-    return null;
   }
 }
 
@@ -300,58 +270,6 @@ export async function getSimilarSongs(songId) {
 }
 
 // ---------------------------------------------------------------------------
-// ★ v3.1: 歌曲记录规范化 (借鉴 Mineradio mapSongRecord)
+// ★ v3.10.5: 已移除死代码 — normalizeSongRecord(s)/mapArtists、audioProxyUrl、
+// getSongUrl(deprecated)、getLyric（均无调用方；代理地址由前端 proxyUrl() 生成）
 // ---------------------------------------------------------------------------
-
-/**
- * 将网易云 API 返回的原始歌曲数据规范化为统一格式
- * @param {Object} raw - 原始 song 对象 (来自 cloudsearch / song_detail / playlist_track_all)
- * @returns {{
- *   song_id: string, title: string, artist: string, artists: Array<{id: number, name: string}>,
- *   album: string, cover: string, duration_ms: number, alias: string
- * }}
- */
-export function normalizeSongRecord(raw) {
-  raw = raw || {};
-
-  const artists = mapArtists(raw.ar || raw.artists);
-  const album = raw.al || raw.album || {};
-
-  return {
-    song_id: String(raw.id || ''),
-    title: raw.name || raw.title || '',
-    artist: artists.map(a => a.name).join(' / '),
-    artists,
-    artistId: artists[0]?.id,
-    album: album.name || '',
-    cover: album.picUrl || album.coverUrl || album.pic_url || '',
-    duration_ms: raw.dt || raw.duration || 0,
-    alias: raw.alia?.[0] || raw.alias?.[0] || undefined,
-  };
-}
-
-/**
- * 规范化艺人数组
- */
-function mapArtists(raw) {
-  return (raw || [])
-    .map(a => ({ id: a?.id, name: (a?.name) || '' }))
-    .filter(a => a.name);
-}
-
-/**
- * 批量规范化歌曲记录
- */
-export function normalizeSongRecords(rawSongs) {
-  return (rawSongs || []).map(normalizeSongRecord).filter(s => s.song_id && s.title);
-}
-
-/**
- * 为歌曲 URL 生成本地音频代理地址
- * @param {string} neteaseUrl - 网易云原始音频 URL
- * @returns {string} 代理 URL
- */
-export function audioProxyUrl(neteaseUrl) {
-  if (!neteaseUrl) return '';
-  return `/api/audio?url=${encodeURIComponent(neteaseUrl)}`;
-}

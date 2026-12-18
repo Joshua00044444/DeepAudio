@@ -63,30 +63,9 @@ export async function speak(text, voice = 'default') {
   }
 }
 
-/**
- * 获取文本的缓存路径（不触发合成）
- * @param {string} text
- * @param {string} [voice='default']
- * @returns {string}
- */
-export function getCachePathByText(text, voice = 'default') {
-  const hash = computeHash(text, voice);
-  return getCachePath(hash);
-}
-
-/**
- * 检查缓存是否存在
- * @param {string} text
- * @param {string} [voice='default']
- * @returns {boolean}
- */
-export function hasCache(text, voice = 'default') {
-  const hash = computeHash(text, voice);
-  return existsSync(getCachePath(hash));
-}
-
 // ---------------------------------------------------------------------------
 // Helpers
+// （★ v3.10.5: 已移除无调用方的 getCachePathByText / hasCache）
 // ---------------------------------------------------------------------------
 
 function computeHash(text, voice) {

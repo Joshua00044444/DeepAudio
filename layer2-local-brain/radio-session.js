@@ -74,7 +74,8 @@ function getPreferenceSignals(uid) {
     }
     for (const row of db.prepare(
       `SELECT artist FROM feedback_events
-       WHERE uid = ? AND action IN ('skip', 'dislike') AND COALESCE(reason, '') != 'track_end'
+       WHERE uid = ? AND action IN ('skip', 'dislike')
+         AND COALESCE(reason, '') NOT IN ('track_end', 'mood_adjust')
        ORDER BY created_at DESC LIMIT 60`
     ).all(uid)) {
       if (row.artist) skippedArtists.set(row.artist, (skippedArtists.get(row.artist) || 0) + 1);
@@ -155,7 +156,8 @@ export function getFeedbackExclusions(uid, limit = 20) {
     const rows = db.prepare(
       `SELECT song_id, title, artist, action, reason, created_at
        FROM feedback_events
-       WHERE uid = ? AND action IN ('dislike', 'skip') AND COALESCE(reason, '') != 'track_end'
+       WHERE uid = ? AND action IN ('dislike', 'skip')
+         AND COALESCE(reason, '') NOT IN ('track_end', 'mood_adjust')
        ORDER BY created_at DESC LIMIT ?`
     ).all(uid, limit);
     const seen = new Set();

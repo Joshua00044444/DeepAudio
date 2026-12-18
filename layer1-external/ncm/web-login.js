@@ -352,19 +352,7 @@ export async function cancelWebLogin(sessionId) {
 
   session.status = 'cancelled';
   session.error = '用户取消登录';
-  
+
   await cleanupSession(sessionId);
   logger.info(`web-login: Session ${sessionId} cancelled by user`);
-}
-
-/**
- * 检查是否有活跃的登录会话
- */
-export function hasActiveSession() {
-  for (const session of loginSessions.values()) {
-    if (session.status === 'waiting' || session.status === 'starting' || session.status === 'loading') {
-      return true;
-    }
-  }
-  return false;
 }

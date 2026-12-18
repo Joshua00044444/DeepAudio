@@ -121,7 +121,10 @@ function buildUserSlot(slots) {
 
   // 环境
   if (slots.env) {
-    const lines = [`- 当前时间: ${new Date(slots.env.now).toISOString()}`];
+    // ★ v3.10.5: 注入本地时间（原 toISOString 输出 UTC，对中国用户时区错位 8 小时，
+    // 会误导 LLM 的时段化推荐；fallbackRules/session_context 均为本地时间，此处保持一致）
+    const nowText = new Date(slots.env.now).toLocaleString('zh-CN', { hour12: false, weekday: 'long' });
+    const lines = [`- 当前时间: ${nowText}`];
     if (slots.env.weather) {
       const w = slots.env.weather;
       lines.push(`- 天气: ${w.city} ${w.weather} ${w.temperature}°C`);

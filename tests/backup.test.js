@@ -51,5 +51,28 @@ describe('备份导出 / 导入', () => {
     const r = importBackup(db, 'u4', {});
     expect(r.totalSongs).toBe(0);
     expect(r.imported.ncm_songs).toBe(0);
+    // ★ v3.10.5: 空备份为 no-op，不清空任何本地表
+    expect(db.prepare('SELECT COUNT(*) as cnt FROM ncm_songs').get().cnt).toBe(3);
+  });
+
+  it('★ v3.10.5: 部分备份只覆盖出现的表，缺失表本地数据保留', () => {
+    // u1 有 1 首 ncm_songs + 1 条 local_likes；备份只含 local_likes
+    const partial = { local_likes: [{ song_id: '9', title: 'T9', artist: 'A9', album: '', liked_at: 999 }] };
+    const r = importBackup(db, 'u1', partial);
+    expect(r.imported.local_likes).toBe(1);
+    expect(r.imported.ncm_songs).toBe(0);
+    // ncm_songs 未被误删
+    expect(db.prepare('SELECT * FROM ncm_songs WHERE uid = ?').all('u1')).toHaveLength(1);
+    // local_likes 被替换为备份内容
+    const likes = db.prepare('SELECT * FROM local_likes WHERE uid = ?').all('u1');
+    expect(likes).toHaveLength(1);
+    expect(likes[0].song_id).toBe('9');
+  });
+
+  it('★ v3.10.5: 无法识别的备份对象为 no-op，不破坏现有数据', () => {
+    const before = db.prepare('SELECT COUNT(*) as cnt FROM ncm_songs').get().cnt;
+    const r = importBackup(db, 'u5', { foo: 'bar', ncm_songs: 'not-an-array' });
+    expect(r.totalSongs).toBe(0);
+    expect(db.prepare('SELECT COUNT(*) as cnt FROM ncm_songs').get().cnt).toBe(before);
   });
 });
