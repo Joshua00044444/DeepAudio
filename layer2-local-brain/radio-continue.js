@@ -30,7 +30,8 @@ export async function requestRadioNext({ body = {}, handleNaturalLanguage, onSay
   const result = await handleNaturalLanguage(prompt, {
     count,
     source: 'radio',
-    onSay: (say) => { if (onSay) onSay(say); },
+    // ★ v3.11.0: 透传 (say, meta) 二参，流式标志由 main.js 塞进 SSE payload
+    onSay: (say, meta) => { if (onSay) onSay(say, meta); },
     onTracks: (tracks, decision, mode) => {
       if (onTracks) onTracks((tracks || []).map(mapTrackDto), decision, mode);
     },

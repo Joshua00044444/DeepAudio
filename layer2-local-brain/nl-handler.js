@@ -37,9 +37,13 @@ export async function handleNaturalLanguage(userInput, options = {}) {
   const count = Number(options.count) || 3;
 
   try {
-    // ═══ 1) LLM 决策 ═══
+    // ═══ 1) LLM 决策（★ v3.11.0: 透传 onSay，流式路径在 callLLM 内增量推送） ═══
     const { callLLM } = await import('./deepseek.js');
-    const { decision, mode, latency_ms: llmLatency, uid } = await callLLM({ userInput, count });
+    const { decision, mode, latency_ms: llmLatency, uid, sayEmitted } = await callLLM({
+      userInput,
+      count,
+      onSay: options.onSay,
+    });
 
     // ═══ 1.5) 持久化对话（★ v3.7.0: messages 按 uid 落库，供多轮上下文使用） ═══
     await persistConversation(userInput, decision, uid || options.uid, options.source || 'gui');
@@ -59,8 +63,8 @@ export async function handleNaturalLanguage(userInput, options = {}) {
 
     const decisionMode = mode === 'llm' ? 'llm' : 'rules';
 
-    // ═══ 2) DJ 播报 ═══
-    if (decision.say && options.onSay) {
+    // ═══ 2) DJ 播报（★ v3.11.0: 流式路径已推过 say，仅非流式/兜底补推整包） ═══
+    if (decision.say && options.onSay && !sayEmitted) {
       options.onSay(decision.say);
     }
 

@@ -43,7 +43,8 @@ describe('电台自动续播请求（radio-continue.js）', () => {
     const r = await requestRadioNext({ body: {}, handleNaturalLanguage: handle, onSay, onTracks });
 
     expect(handle).toHaveBeenCalledWith(DEFAULT_CONTINUE_PROMPT, expect.objectContaining({ count: 3, source: 'radio' }));
-    expect(onSay).toHaveBeenCalledWith('hi');
+    // ★ v3.11.0: onSay 透传 (say, meta) 二参；非流式场景 meta 为 undefined
+    expect(onSay).toHaveBeenCalledWith('hi', undefined);
     expect(onTracks).toHaveBeenCalledWith([{ song_id: 's1', title: 'T', artist: 'A', reason: 'r', intro: 'i', source: '收藏' }], { reason: 'overall' }, 'llm');
     expect(r.success).toBe(true);
     expect(r.decision.play).toEqual([{ song_id: 's1', title: 'T', artist: 'A', reason: 'r', intro: 'i', source: '收藏' }]);

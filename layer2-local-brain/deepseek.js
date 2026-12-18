@@ -6,9 +6,10 @@
  */
 
 import logger from './logger.js';
-import { chat as brainChat } from '../layer1-external/brain/client.js';
+import { chat as brainChat, chatStream as brainChatStream } from '../layer1-external/brain/client.js';
 import { buildContextWindow } from '../layer3-context/window.js';
 import { parseDecision } from '../layer3-context/parser.js';
+import { createSayStreamParser } from '../layer3-context/say-extractor.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -21,6 +22,7 @@ import { parseDecision } from '../layer3-context/parser.js';
  * @property {Decision} decision
  * @property {'llm'|'rules'} mode
  * @property {number} latency_ms
+ * @property {boolean} [sayEmitted] - ★ v3.11.0: 流式路径是否已推送过 say（防止上层重复推送）
  */
 
 // ---------------------------------------------------------------------------
@@ -30,12 +32,18 @@ import { parseDecision } from '../layer3-context/parser.js';
 /**
  * 调用 DeepSeek 获取播放决策
  *
+ * ★ v3.11.0: 流式优先 — onSay 存在时走 stream:true，say 字段增量解码后
+ * 以 (累计文本, { stream:true, final:false }) 推送；完整 JSON 就绪后
+ * parseDecision 出决策，再补发 (完整 say, { stream:true, final:true }) 收尾。
+ * 流式失败自动回退整包模式（chat 内部自带 3 次重试），再失败走 rules 兜底。
+ *
  * @param {Object} params
  * @param {string} params.userInput - 用户自然语言输入
  * @param {Object} [params.contextSlots] - 额外注入的 6 槽数据
+ * @param {Function} [params.onSay] - (say, meta) 流式播报回调；不传则走纯整包模式
  * @returns {Promise<LLMCallResult>}
  */
-export async function callLLM({ userInput, contextSlots = {}, count = 3 }) {
+export async function callLLM({ userInput, contextSlots = {}, count = 3, onSay } = {}) {
   const start = Date.now();
   let uid = null;
   try {
@@ -43,29 +51,68 @@ export async function callLLM({ userInput, contextSlots = {}, count = 3 }) {
     uid = getCurrentUID();
   } catch { /* ignore */ }
 
+  const desired = normalizeCount(count);
+  const maxTokens = desired > 3 ? 6144 : 3072;
+  let partialEmitted = false; // 流式路径是否已推过 partial（跨流式/整包路径共享）
+
   try {
     // 1) 构建完整 Context Window（自动注入 taste + env + state + daily）
     const messages = await buildContextWindow(contextSlots);
 
     // 2) 追加用户本轮输入 + 推荐数量/输出长度要求（控制输出长度以加速响应）
-    const desired = normalizeCount(count);
     const lenHint = desired > 3
       ? '每首 intro 精简到 40~70 字，reason 20~50 字'
       : '每首 intro 控制在 80~120 字，reason 20~50 字';
     const countHint = `\n\n[本次要求：play 数组请返回 ${desired} 首歌曲；${lenHint}；整体 reason 40~100 字]`;
     messages.push({ role: 'user', content: userInput + countHint });
 
-    // 3) 调用 DeepSeek（chat 内部已有 3 次重试 + 指数退避）
+    const traceId = contextSlots.trace?.trace_id || generateTraceId();
+
+    // ═══ ★ v3.11.0: 流式优先 ═══
+    if (typeof onSay === 'function') {
+      try {
+        const extractor = createSayStreamParser();
+        const raw = await brainChatStream(
+          messages,
+          { jsonMode: true, temperature: 0.7, maxTokens },
+          (delta) => {
+            const partial = extractor.push(delta);
+            if (partial) {
+              partialEmitted = true;
+              onSay(partial, { stream: true, final: false });
+            }
+          },
+        );
+        const decision = parseDecision(raw, traceId, desired);
+        const latency = Date.now() - start;
+        logger.info(`callLLM: ✓ LLM stream (${latency}ms)`, {
+          sayLen: decision.say?.length,
+          playCount: decision.play?.length,
+          desiredCount: desired,
+          partialEmitted,
+          reason: decision.reason?.slice(0, 40),
+        });
+        if (partialEmitted) onSay(decision.say, { stream: true, final: true });
+        return { decision, mode: 'llm', latency_ms: latency, uid, sayEmitted: partialEmitted };
+      } catch (streamErr) {
+        logger.warn('callLLM: stream failed → whole-packet fallback', {
+          error: streamErr.message,
+          partialEmitted,
+        });
+        // 落入下方整包路径
+      }
+    }
+
+    // 3) 整包模式（原有路径，chat 内部已有 3 次重试 + 指数退避）
     logger.debug('callLLM: sending to DeepSeek...');
     const response = await brainChat(messages, {
       jsonMode: true,
       temperature: 0.7,
-      maxTokens: desired > 3 ? 6144 : 3072,
+      maxTokens,
     });
 
     // 4) 解析响应
     const rawContent = response.choices?.[0]?.message?.content || '{}';
-    const traceId = contextSlots.trace?.trace_id || generateTraceId();
     const decision = parseDecision(rawContent, traceId, desired);
 
     const latency = Date.now() - start;
@@ -76,7 +123,11 @@ export async function callLLM({ userInput, contextSlots = {}, count = 3 }) {
       reason: decision.reason?.slice(0, 40),
     });
 
-    return { decision, mode: 'llm', latency_ms: latency, uid };
+    // 流式曾推过 partial 又整体失败 → 用最终 say 补发 final 修正
+    if (partialEmitted && typeof onSay === 'function') {
+      onSay(decision.say, { stream: true, final: true });
+    }
+    return { decision, mode: 'llm', latency_ms: latency, uid, sayEmitted: partialEmitted };
   } catch (err) {
     logger.warn('callLLM: DeepSeek unavailable → static rules mode', { error: err.message });
     return await fallbackRules(userInput, start, uid, count);

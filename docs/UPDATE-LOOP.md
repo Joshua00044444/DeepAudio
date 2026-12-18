@@ -160,10 +160,12 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | #9 | v3.10.0 | 种子电台/灰歌兜底/备份 | `/api/similar` 相似歌曲、play 替代版本兜底、`/api/backup/export·import` + 顶栏按钮 | 冒烟测试 `/api/similar` 3 首、`/api/backup/export` 全表统计通过；vitest 15 passed |
 | #10 | v3.10.1–v3.10.2 | 自动化浏览器回归测试 | 3 轮网页点击回归；修复 TTS 播报后音乐暂停（改 ducking）、刷新页面音频源丢失（restorePlayerFromQueue） | 修复后 Round 3 全回归通过；控制台 0 error/warn；截图证据见测试报告 |
 | #11 | v3.10.3 | 测试体系 + 死代码清理 + 文档校正 | 单测补齐（29 用例）；可重复 E2E（20 用例，含静音/语音 ASR 点击、备份文件选择器、同步状态兜底）；删除 distiller/死代码/历史表；修正 REQUIREMENTS 旧描述并排期 | `npm run test:run` 33 passed；`npm run test:e2e` 20/20 通过；E2E 发现并修复语音“下一首”action 映射与暂停定时器竞态 |
+| #12 | v3.10.4 | E2E 回归缺陷修复 | 语音“下一首”intent 映射为 action=skip；`clearPauseTimer()` 统一清理 400ms 延迟定时器，避免旧定时器竞态覆盖新播放/恢复指令 | E2E 全回归通过（随 #11 一并验证） |
+| #13 | v3.10.5 | 安全加固（Code Review 修复） | 回环绑定 127.0.0.1；`/api/audio` 域名白名单（SSRF）+ 客户端中断取消上游读取；PowerShell 转义顺序（`escapePowerShellString`）；HTML/属性统一转义；备份导入事务化 + 部分备份不清库；mood_check 反馈自喂环（写侧不记 + 读侧排除 mood_adjust）；LLM 本地时间；plays 表退役 DROP + 守卫；preload.js 与 13 个死导出清理；`applyLoginSession`/`loginWithCookie` 去重；`intParam` NaN 防护；SSE 按需广播；nl 错误不回堆栈 | `npm run test:run` 41 passed；冒烟：仅 127.0.0.1 监听、内网 IP 403、白名单域名放行、非法 limit 正常 JSON |
+| #14 | v3.11.0 | 流式输出 | `chatStream`（stream:true，请求级超时 120s）；`layer3-context/say-extractor.js` 增量解码器（任意切分一致/转义/代理对/字符串内 say 误触发自愈/闭合后去重）；callLLM 流式优先→整包兜底→rules 三级链，返回 `sayEmitted`；`nl-say` 增 stream/final 标志（向后兼容）；前端流式气泡复用 + TTS 仅 final 触发 | `npm run test:run` 58 passed（新增 say-extractor 11 + 流式契约 6）；node --check 全过；启动冒烟兜底链路正常；真机首句 <1.5s 待有 key 环境确认 |
 
 **下一迭代排期**（对应 REQUIREMENTS §0.3）：
 
-- **v3.11.0（2026-12-20）**：流式输出 — DeepSeek stream:true，先推 DJ 播报再补卡片
 - **v3.11.1（2026-12-23）**：场景/心情模板 + 探索度控制（0/30/60/100）
 - **v3.11.2（2026-12-25）**：电台历史统计可视化（/api/radio/stats + 面板，不恢复蒸馏）
 - **v4.0.0（2027-01-15）**：QQ 音乐等外部备选音源 Provider + 跨设备云同步

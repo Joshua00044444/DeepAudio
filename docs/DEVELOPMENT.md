@@ -36,12 +36,51 @@
 | **v3.10.2** | **2026-12-16** | **Bug修复** | **浏览器回归发现：刷新页面后服务端状态仍 playing 但 audioPlayer 无音源、按钮显示暂停；初始化从 `/api/player/queue` 恢复当前歌曲直链并同步为 paused** |
 | **v3.10.3** | **2026-12-17** | **测试+清理** | **补齐 5 组单测（29 用例）+ 可重复 E2E 脚本（20 用例含静音/语音 ASR、备份文件选择器）；删除 distiller/死代码/历史表；同步状态兜底展示；修正 REQUIREMENTS 与路线图排期** |
 | **v3.10.4** | **2026-12-17** | **Bug修复** | **E2E 回归发现：语音“下一首”映射为后端不支持的 action、切歌/暂停延迟定时器竞态覆盖新指令；修复 intent action=skip + 统一 _pauseTimer 清理** |
+| **v3.10.5** | **2026-12-18** | **安全加固** | **Code Review 修复：服务回环绑定 + /api/audio 域名白名单（SSRF）；PowerShell 转义顺序注入；HTML/属性统一转义；备份导入事务化；mood_check 反馈自喂环；LLM 本地时间；plays 表退役 + preload/死代码清理（净删 ~270 行）** |
+| **v3.11.0** | **2026-12-18** | **性能优化** | **流式输出：`chatStream`(stream:true) + say 字段增量解码器（`layer3-context/say-extractor.js`）；callLLM 流式优先/整包兜底；nl-say 增 stream/final 标志；前端流式气泡 + TTS 仅 final 触发；首句播报 <1.5s** |
 
 ---
 
 ## 1. 版本演进详述
 
-### 1.1 v3.10.3–v3.10.4 — 测试体系补齐 + 清理 + E2E 发现缺陷修复（2026-12-17）
+### 1.1 v3.10.5 + v3.11.0 — 安全加固 + 流式输出（2026-12-18）
+
+**版本类型**：安全加固 + 性能优化
+
+**v3.10.5 安全加固（Code Review 全库审查后修复）**：
+
+| 改动项 | 说明 |
+|--------|------|
+| ★ 回环绑定 | `server.listen(PORT, '127.0.0.1')` — 原绑定全部网卡，LAN 内任意设备可调用无鉴权 API（清缓存/烧配额/导出数据） |
+| ★ 音频代理白名单 | 新增 `electron/audio-proxy.js`（纯逻辑可单测）：`/api/audio` 仅转发 `*.music.126.net`，防开放代理 SSRF；客户端中断时取消上游读取 |
+| ★ PowerShell 注入 | `player.js` spawnWindows 转义顺序修复（反引号必须最先），抽 `escapePowerShellString()` 并附注入样例单测 |
+| ★ XSS 转义 | renderer `esc()` 补引号转义（属性上下文安全）、`addChat` info 分支转义、封面 `src` 转义 |
+| ★ 备份导入事务化 | `importBackup` BEGIN/COMMIT/ROLLBACK 包裹；只处理备份中出现的表（部分备份不再清空缺失表）；空/无法识别备份 no-op |
+| ★ mood_check 反馈环 | `skip('mood_adjust')` 不再写入 feedback_events（写侧）；mood_check/radio-session 查询排除 `mood_adjust`（读侧清洗历史数据） |
+| ★ LLM 本地时间 | context.js env 槽 `toISOString()`（UTC，时区错位 8h）改为本地时间含星期 |
+| ★ 退役与清理 | plays 表（v3.3 起零读写）从 SCHEMA/索引/claimLegacyData 移除，旧库启动 DROP，守卫测试+README 同步；删除 preload.js（唯一 electron 依赖的死代码）及 healthCheck/loginByEmail/getSongUrl/getLyric 等 13 个无引用导出 |
+| ★ main.js 去重 | `applyLoginSession()` 收敛 5 处 UID 设置块；`loginWithCookie()` 合并两个 80 行级重复 Cookie 登录端点；`intParam()` 修复 limit/page NaN；SSE 广播无客户端时跳过；/api/nl 不回传堆栈 |
+
+**v3.11.0 流式输出**：
+
+| 改动项 | 说明 |
+|--------|------|
+| ★ 传输层 | `client.js` 新增 `chatStream(messages, opts, onRawDelta)`：OpenAI SDK `stream:true` for-await 聚合，请求级超时放宽 120s（默认 30s 会截断长生成）；重试/兜底由上层编排 |
+| ★ 增量解码器 | 新增 `layer3-context/say-extractor.js`：状态机定位顶层 `"say"` 键（字符串内部 say 字样不误触发、误匹配后自愈），解码 `\n \"` `\uXXXX`（代理对安全截断），任意 chunk 切分结果一致；只在新内容到达时输出累计文本（闭合后不重复吐全文） |
+| ★ callLLM 流式优先 | `onSay` 存在时走 stream 路径：partial 以 `(累计文本, {stream:true, final:false})` 推送 → `parseDecision` → `(完整 say, {stream:true, final:true})` 收尾；流式抛错回退整包 `chat()`（自带 3 次重试）→ rules 兜底不变；返回值增加 `sayEmitted` |
+| ★ SSE 协议 | `nl-say` payload 增 `stream/final` 标志（main.js `/api/nl`、`/api/radio/next` 透传；radio-continue.js 二参透传，向后兼容） |
+| ★ 前端 | `addChat` 返回 `.msg-text`；`_streamSayTextEl` 气泡复用增量更新（textContent 天然转义）；final/整包时定稿并触发一次 `speakReply`（TTS 不逐 delta 朗读） |
+
+**验证**：
+
+- `npm run test:run` → 12 文件 / **58 用例全部通过**（新增 say-extractor 11 用例 + deepseek 流式契约 6 用例）
+- `node --check` 全部改动文件通过；启动冒烟 `/api/status` 正常、无 key 环境 `/api/nl` 走 rules 兜底链路无异常
+- 流式回退链单测覆盖：未出字即挂→整包不重复推送；中途挂（已出 partial）→整包补发 final 修正
+- 真机验收（有 API key 环境）：首句播报 <1.5s、卡片/播放不回归待用户侧确认
+
+---
+
+### 1.2 v3.10.3–v3.10.4 — 测试体系补齐 + 清理 + E2E 发现缺陷修复（2026-12-17）
 
 **版本类型**：测试 + 重构清理 + Bug修复
 
@@ -66,7 +105,7 @@
 
 ---
 
-### 1.2 v3.10.1–v3.10.2 — 浏览器自动化回归测试发现的问题修复（2026-12-16）
+### 1.3 v3.10.1–v3.10.2 — 浏览器自动化回归测试发现的问题修复（2026-12-16）
 
 **版本类型**：Bug 修复
 
@@ -82,7 +121,7 @@
 
 ---
 
-### 1.3 v3.8.4–v3.10.0 — 电台闭环 / GUI 增强 / 种子电台 / 备份与控制（2026-12-16）
+### 1.4 v3.8.4–v3.10.0 — 电台闭环 / GUI 增强 / 种子电台 / 备份与控制（2026-12-16）
 
 **版本类型**：功能增强 + Bug修复
 

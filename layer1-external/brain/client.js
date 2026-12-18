@@ -22,6 +22,8 @@ const DEFAULT_BASE_URL = 'https://api.deepseek.com/v1';
 const MAX_RETRIES = 3;
 const RETRY_BACKOFF_MS = [1000, 4000, 16000];
 const TIMEOUT_MS = 30_000;
+// ★ v3.11.0: 流式整体耗时随生成长度增长，请求级超时放宽（客户端默认 30s 会截断长生成）
+const STREAM_TIMEOUT_MS = 120_000;
 
 // ---------------------------------------------------------------------------
 // Cached secrets (read once)
@@ -146,6 +148,59 @@ export async function chat(messages, opts = {}) {
 
   logger.error('chat: all retries exhausted', { message: lastError?.message });
   throw new Error(`DeepSeek API unavailable after ${MAX_RETRIES} retries: ${lastError?.message}`);
+}
+
+// ---------------------------------------------------------------------------
+// Chat Stream（★ v3.11.0 流式输出）
+// ---------------------------------------------------------------------------
+
+/**
+ * 流式调用 DeepSeek Chat Completions（stream: true）
+ *
+ * 只做传输：把原始 content delta 增量回调给调用方，并聚合返回完整 raw。
+ * 重试/兜底由上层（deepseek.callLLM）编排：流式失败 → 回退整包 chat()。
+ *
+ * @param {Array<{role: string, content: string}>} messages
+ * @param {{jsonMode?: boolean, temperature?: number, maxTokens?: number}} [opts]
+ * @param {(delta: string) => void} [onRawDelta] - 每段原始 content 增量
+ * @returns {Promise<string>} 完整原始 content
+ */
+export async function chatStream(messages, opts = {}, onRawDelta) {
+  const {
+    jsonMode = true,
+    temperature = 0.7,
+    maxTokens = 4096,
+  } = opts;
+
+  const { model } = loadSecrets();
+  const client = getClient();
+
+  const params = {
+    model,
+    messages,
+    temperature,
+    max_tokens: maxTokens,
+    stream: true,
+  };
+  if (jsonMode) params.response_format = { type: 'json_object' };
+
+  logger.debug('chatStream: opening stream...');
+  const stream = await client.chat.completions.create(params, { timeout: STREAM_TIMEOUT_MS });
+
+  let raw = '';
+  for await (const chunk of stream) {
+    const delta = chunk?.choices?.[0]?.delta?.content || '';
+    if (delta) {
+      raw += delta;
+      if (onRawDelta) {
+        try { onRawDelta(delta); } catch (e) { logger.warn('chatStream: onRawDelta error', { error: e.message }); }
+      }
+    }
+  }
+
+  if (!raw) throw new Error('DeepSeek stream returned empty content');
+  logger.debug(`chatStream: done (${raw.length} chars)`);
+  return raw;
 }
 
 function sleep(ms) {

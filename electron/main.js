@@ -890,8 +890,14 @@ async function handleAPI(req, res, body) {
 
         const result = await handleNaturalLanguage(body.text, {
           count: body.count,
-          onSay: (say) => {
-            broadcastSSE('nl-say', { say, timestamp: Date.now() });
+          onSay: (say, meta) => {
+            // ★ v3.11.0: 透传流式标志（stream/final），前端据此做增量气泡
+            broadcastSSE('nl-say', {
+              say,
+              stream: !!(meta && meta.stream),
+              final: !!(meta && meta.final),
+              timestamp: Date.now(),
+            });
           },
           onTracks: (tracks, decision, mode) => {
             // ★ 实时推送 LLM 推荐（DJ 播报已在 nl-say 推送，此处推送理由+赏析卡片）
@@ -1032,7 +1038,13 @@ async function handleAPI(req, res, body) {
         const result = await requestRadioNext({
           body,
           handleNaturalLanguage,
-          onSay: (say) => broadcastSSE('nl-say', { say, auto: true, timestamp: Date.now() }),
+          onSay: (say, meta) => broadcastSSE('nl-say', {
+            say,
+            auto: true,
+            stream: !!(meta && meta.stream),
+            final: !!(meta && meta.final),
+            timestamp: Date.now(),
+          }),
           onTracks: (tracks, decision, mode) => broadcastSSE('nl-decision', {
             reason: decision?.reason || '',
             tracks,

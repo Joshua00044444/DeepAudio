@@ -233,12 +233,37 @@ sse.addEventListener('scheduler-event', (e) => {
   if ((ev.type === 'morning_brief' || ev.type === 'morning_plan') && ev.say) addChat('dj', ev.say);
 });
 
-sse.addEventListener('nl-say', (e) => {
-  const { say } = JSON.parse(e.data);
-  if (say) {
-    addChat('dj', say);
-    speakReply(say);
+// ★ v3.11.0: 流式 DJ 播报 — 气泡复用增量更新；TTS 只在完整播报（final/整包）触发一次
+let _streamSayTextEl = null;
+
+function upsertStreamSay(text) {
+  const c = $('#chat-messages');
+  if (!c) return;
+  if (_streamSayTextEl && _streamSayTextEl.isConnected) {
+    _streamSayTextEl.textContent = text; // textContent 天然转义
+  } else {
+    _streamSayTextEl = addChat('dj', text);
   }
+  c.scrollTop = c.scrollHeight;
+}
+
+sse.addEventListener('nl-say', (e) => {
+  const { say, stream, final } = JSON.parse(e.data);
+  if (!say) return;
+  if (stream && !final) {
+    upsertStreamSay(say);
+    return;
+  }
+  // final / 非流式整包
+  if (_streamSayTextEl && _streamSayTextEl.isConnected) {
+    // 流式收尾：用完整 say 修正气泡
+    _streamSayTextEl.textContent = say;
+    $('#chat-messages').scrollTop = $('#chat-messages').scrollHeight;
+  } else {
+    addChat('dj', say);
+  }
+  _streamSayTextEl = null;
+  speakReply(say);
 });
 
 sse.addEventListener('nl-decision', (e) => {
@@ -298,7 +323,7 @@ function updateLikeButton(liked) {
 // ---------------------------------------------------------------------------
 function addChat(type, text) {
   const c = $('#chat-messages');
-  if (!c) return;
+  if (!c) return null;
   const el = document.createElement('div');
   el.className = `msg ${type}`;
   const cls = type === 'dj' ? 'msg-bubble' : 'msg-bubble';
@@ -311,6 +336,8 @@ function addChat(type, text) {
   el.innerHTML = html;
   c.appendChild(el);
   c.scrollTop = c.scrollHeight;
+  // ★ v3.11.0: 返回 .msg-text 元素，供流式播报（nl-say）复用气泡增量更新
+  return el.querySelector('.msg-text');
 }
 
 function showReasonCard(reason, mode) {
