@@ -218,6 +218,7 @@ deepaudio/
 ```bash
 npm run test:run      # 单元测试（vitest，14 文件 / 72 用例）
 npm run test:e2e      # 可重复浏览器 E2E（自动启停服务/备份恢复 state.db/真实点击/截图）
+npm run test:e2e:v3   # v3.11.0/1/2 专项 E2E（假登录+种子数据，无需真实账号与 API Key）
 ```
 
 E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifacts/`（已 gitignore）。

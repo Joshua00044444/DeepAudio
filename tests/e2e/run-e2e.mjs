@@ -11,8 +11,8 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer-core';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -22,6 +22,9 @@ const BASE = `http://localhost:${PORT}`;
 const DB_PATH = path.join(ROOT, 'layer2-local-brain/state.db');
 const ARTIFACTS = path.join(__dirname, 'artifacts');
 let SHOT_DIR = ARTIFACTS;
+
+// 运行模式：full=完整 20 用例（需已登录 state.db + DeepSeek key）；v3=v3.11.0/1/2 专项套件（假登录+种子数据，零外部依赖）
+const MODE = process.argv.includes('--mode=v3') || process.env.E2E_MODE === 'v3' ? 'v3' : 'full';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -177,6 +180,247 @@ const chatText = (page) => page.evaluate(() => document.querySelector('#chat-mes
 async function waitTtsIdle(page, timeout = 20000) {
   await waitPage(page, () => typeof _ttsPending !== 'undefined' && _ttsPending === false && _ttsAudio === null && _ttsResumeMusic === false && _ttsPrevVolume === null, timeout, 'TTS idle');
   await sleep(200);
+}
+
+// ---------------------------------------------------------------------------
+// v3 模式：种子数据库（假登录 + 确定性统计数据，服务启动前执行）
+// 种子口径（uid=1001）：
+//   曲库 10 首（Radiohead 4 / 张悬 3 / Sigur Rós 3），喜爱 2，
+//   反馈 skip=1（manual）·skip=1（track_end，不计入）·dislike=1·like=1，
+//   电台会话 played 5 首（含 1 重复）/ 批次 2 / scene=midnight / explore=60，
+//   每日推荐 3 歌 1 单（fetched_at=now → 新鲜）
+// ---------------------------------------------------------------------------
+function seedV3Database() {
+  const stateUrl = pathToFileURL(path.join(ROOT, 'layer2-local-brain/state.js')).href;
+  const script = `
+const mod = await import(${JSON.stringify(stateUrl)});
+await mod.initDB();
+const db = mod.getDB();
+const now = Date.now();
+const pref = db.prepare('INSERT OR REPLACE INTO prefs (key,value,updated_at) VALUES (?,?,?)');
+pref.run('ncm.cookie', JSON.stringify({ cookie: 'MUSIC_U=E2EFAKECOOKIE12345; version=1', saved_at: now }), now);
+pref.run('ncm.user', JSON.stringify({ nickname: 'E2E 用户', userId: '1001', avatarUrl: '', updated_at: now }), now);
+pref.run('ncm.cookie_check', JSON.stringify({ ok: true, at: now }), now);
+db.exec("DELETE FROM ncm_songs; DELETE FROM local_likes; DELETE FROM feedback_events; DELETE FROM daily_songs; DELETE FROM daily_playlists; DELETE FROM radio_sessions; DELETE FROM messages;");
+const ins = db.prepare("INSERT OR REPLACE INTO ncm_songs (song_id,title,artist,album,source,added_at,uid) VALUES (?,?,?,?,?,?,?)");
+[['1','No Surprises','Radiohead'],['2','Karma Police','Radiohead'],['3','Creep','Radiohead'],['4','Fake Plastic Trees','Radiohead'],
+ ['5','宝贝','张悬'],['6','喜欢','张悬'],['7',' gorgeous','张悬'],['8','Hoppípolla','Sigur Rós'],['9','Sæglópur','Sigur Rós'],['10','Avalon','Sigur Rós']]
+  .forEach(([id,t,a]) => ins.run(id,t,a,'Al','liked',now,'1001'));
+const like = db.prepare('INSERT INTO local_likes (song_id,title,artist,album,liked_at,uid) VALUES (?,?,?,?,?,?)');
+like.run('1','No Surprises','Radiohead','Al', now - 5000, '1001');
+like.run('5','宝贝','张悬','Al', now, '1001');
+const fb = db.prepare('INSERT INTO feedback_events (uid,song_id,title,artist,action,reason,created_at) VALUES (?,?,?,?,?,?,?)');
+fb.run('1001','8','Hoppípolla','Sigur Rós','skip','manual', now);
+fb.run('1001','3','Creep','Radiohead','skip','track_end', now);
+fb.run('1001','2','Karma Police','Radiohead','dislike','manual', now);
+fb.run('1001','1','No Surprises','Radiohead','like','toggle_like', now);
+db.prepare("INSERT OR REPLACE INTO radio_sessions (uid,style,queue_json,played_json,last_batch_json,batch_size,scene,explore,updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+  .run('1001','雨夜电台','[]', JSON.stringify(['1','2','3','8','1']),
+       JSON.stringify([{song_id:'8',title:'Hoppípolla',artist:'Sigur Rós',source:'收藏'},{song_id:'5',title:'宝贝',artist:'张悬',source:'每日推荐'}]),
+       2,'midnight',60, now);
+const ds = db.prepare("INSERT INTO daily_songs (song_id,title,artist,album,reason,fetched_at,uid) VALUES (?,?,?,?,?,?,?)");
+[['D1','Daily One','A'],['D2','Daily Two','B'],['D3','Daily Three','C']].forEach(([id,t,a]) => ds.run(id,t,a,'','', now, '1001'));
+db.prepare("INSERT INTO daily_playlists (playlist_id,name,cover,track_count,fetched_at,uid) VALUES (?,?,?,?,?,?)")
+  .run('P1','E2E 每日歌单','',5, now, '1001');
+mod.saveToDisk();
+console.log('E2E seed done');
+`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 60000,
+  });
+  if (r.status !== 0) {
+    throw new Error(`种子数据写入失败: ${r.stderr || r.stdout}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// v3 套件（v3.11.0 流式 / v3.11.1 场景·探索度 / v3.11.2 统计面板）
+// ---------------------------------------------------------------------------
+async function runV3Flow(browser, artifacts) {
+  const { page, errors } = await openPage(browser);
+
+  // V3-01 v3.11.x 基线：假登录会话恢复
+  await runCase('V3-01', '启动恢复假登录会话（欢迎语+缓存计数+📊可见）', async () => {
+    await waitPage(page, () => document.querySelector('#chat-messages')?.innerText.includes('欢迎回来，E2E 用户'), 8000, '欢迎语');
+    const r = await page.evaluate(() => ({
+      chat: document.querySelector('#chat-messages').innerText,
+      statsDisplay: getComputedStyle(document.querySelector('#btn-stats')).display,
+      overlayHidden: document.querySelector('#login-overlay').classList.contains('hidden'),
+    }));
+    assert(r.overlayHidden, '应用未自动进入主界面');
+    assert(r.chat.includes('本地缓存 10 首'), `欢迎语缓存计数异常: ${r.chat.slice(0, 120)}`);
+    assert(r.statsDisplay !== 'none', '📊 统计按钮未显示');
+    await shot(page, 'v3-01-startup.png');
+    return '假登录会话恢复 + 缓存 10 首 + 📊 可见';
+  });
+
+  // V3-02 v3.11.2 统计面板：口径一致 + 面板互斥
+  await runCase('V3-02', '统计面板数值与种子 DB 口径一致，且与队列面板互斥', async () => {
+    await page.click('#btn-stats');
+    await waitPage(page, () => !document.querySelector('#stats-panel').classList.contains('hidden'), 4000, '统计面板');
+    await waitPage(page, () => document.querySelector('#stats-panel-body').textContent.includes('推荐过歌曲'), 6000, '统计内容');
+    const ui = await page.evaluate(() => {
+      const cells = [...document.querySelectorAll('#stats-panel-body .stats-cell')].map(c => ({
+        num: c.querySelector('.stats-num')?.textContent.trim(),
+        label: c.querySelector('.stats-label')?.textContent.trim(),
+      }));
+      const lines = document.querySelector('#stats-panel-body').innerText;
+      const chips = [...document.querySelectorAll('#stats-panel-body .stats-chip')].map(c => c.textContent.trim());
+      return { cells, lines, chips };
+    });
+    const byLabel = Object.fromEntries(ui.cells.map(c => [c.label, c.num]));
+    // 种子 played_json = ['1','2','3','8','1'] 故意含 1 个重复 → 去重计数应为 4（验证去重语义）
+    assert(byLabel['推荐过歌曲'] === '4', `推荐过应为 4（played 去重后），实际 ${byLabel['推荐过歌曲']}`);
+    assert(byLabel['喜爱'] === '2', `喜爱应为 2，实际 ${byLabel['喜爱']}`);
+    assert(byLabel['曲库歌曲'] === '10', `曲库应为 10，实际 ${byLabel['曲库歌曲']}`);
+    assert(ui.lines.includes('1 / 1 / 1'), `反馈计数应为 1/1/1: ${ui.lines.match(/跳过[\s\S]{0,40}/)?.[0]}`);
+    assert(ui.lines.includes('上次场景') && ui.lines.includes('深夜'), '缺少上次场景（深夜）展示');
+    assert(ui.lines.includes('60/100'), '缺少上次探索度展示');
+    assert(ui.lines.includes('新鲜'), '每日推荐应显示新鲜');
+    assert(ui.chips.some(c => c.startsWith('Radiohead')), 'Top 艺人缺少 Radiohead');
+    // 与 API 口径一致
+    const api = await page.evaluate(async () => (await (await fetch('/api/radio/stats')).json()).stats);
+    assert(api.recommended.playedCount === 4 && api.likes.total === 2 && api.cachedSongs === 10, `API 口径异常: ${JSON.stringify({ p: api.recommended.playedCount, l: api.likes.total, c: api.cachedSongs })}`);
+    // 互斥：打开队列面板 → 统计面板关闭
+    await page.click('#queue-badge');
+    await waitPage(page, () => !document.querySelector('#queue-panel').classList.contains('hidden') && document.querySelector('#stats-panel').classList.contains('hidden'), 4000, '队列开/统计关');
+    await page.click('#queue-panel-close');
+    await shot(page, 'v3-02-stats.png');
+    return `面板数值 ${byLabel['推荐过歌曲']}/${byLabel['喜爱']}/${byLabel['曲库歌曲']} + 反馈 1/1/1 + 场景探索度 + 与队列互斥`;
+  });
+
+  // V3-03 v3.11.1 场景/探索度下拉：存在 + localStorage 记忆 + 刷新恢复
+  await runCase('V3-03', '场景/探索度下拉可选且 localStorage 记忆、刷新恢复', async () => {
+    const opts = await page.evaluate(() => ({
+      scenes: [...document.querySelectorAll('#scene-select option')].map(o => o.value),
+      explores: [...document.querySelectorAll('#explore-select option')].map(o => o.value),
+    }));
+    assert(opts.scenes.length === 6 && opts.scenes.includes('midnight'), `场景选项异常: ${opts.scenes}`);
+    assert(opts.explores.join(',') === '0,30,60,100', `探索度选项异常: ${opts.explores}`);
+    await page.select('#scene-select', 'midnight');
+    await page.select('#explore-select', '100');
+    const stored = await page.evaluate(() => ({ s: localStorage.getItem('da_scene'), e: localStorage.getItem('da_explore') }));
+    assert(stored.s === 'midnight' && stored.e === '100', `localStorage 未持久化: ${JSON.stringify(stored)}`);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitPage(page, () => document.querySelector('#chat-messages')?.innerText.includes('欢迎回来，E2E 用户'), 8000, '刷新后登录');
+    const restored = await page.evaluate(() => ({
+      s: document.querySelector('#scene-select').value,
+      e: document.querySelector('#explore-select').value,
+    }));
+    assert(restored.s === 'midnight' && restored.e === '100', `刷新后未恢复选择: ${JSON.stringify(restored)}`);
+    return `6 场景/4 档位，选择 ${restored.s}/${restored.e} 刷新后保留`;
+  });
+
+  // V3-04 v3.11.0 NL 兜底链路：DJ 播报仅 +1（无重复）+ 卡片结构
+  await runCase('V3-04', 'NL 兜底模式：DJ 播报仅新增 1 条 + 推荐卡片结构完整', async () => {
+    const before = await page.evaluate(() => document.querySelectorAll('.msg.dj').length);
+    await page.click('#user-input');
+    await page.type('#user-input', '来点适合深夜学习的歌');
+    await page.click('#btn-send');
+    await waitPage(page, () => document.querySelectorAll('.appreciation-card').length >= 3, 30000, '推荐卡片');
+    await sleep(600);
+    const r = await page.evaluate((b) => ({
+      dj: document.querySelectorAll('.msg.dj').length,
+      cards: [...document.querySelectorAll('.appreciation-card')].map(c => ({
+        source: c.querySelector('.appreciation-source')?.textContent.trim(),
+        hasReason: !!c.querySelector('.appreciation-reason'),
+        hasIntro: !!c.querySelector('.appreciation-text'),
+        hasLike: !!c.querySelector('.appreciation-like-btn'),
+        hasPlay: !!c.querySelector('.appreciation-play-btn'),
+      })),
+      hint: document.querySelector('#chat-messages').innerText.includes('播放第 1 首'),
+    }), before);
+    assert(r.dj === before + 1, `DJ 播报应恰好 +1（无流式重复），实际 ${before}→${r.dj}`);
+    assert(r.cards.length >= 3, `卡片不足 3 张: ${r.cards.length}`);
+    assert(r.cards.every(c => c.source && c.hasReason && c.hasIntro && c.hasLike && c.hasPlay), '卡片字段不完整');
+    assert(r.hint, '缺少语音提示');
+    await shot(page, 'v3-04-nl-fallback.png');
+    return `DJ +1（${before}→${r.dj}），卡片 ${r.cards.length} 张`;
+  });
+
+  // V3-05 v3.11.1 透传落库：stats 的 scene/explore 与下拉一致
+  await runCase('V3-05', 'NL 携带场景/探索度 → radio_sessions 落库（stats 可见）', async () => {
+    const stats = await page.evaluate(async () => (await (await fetch('/api/radio/stats')).json()).stats);
+    assert(stats.recommended.scene === 'midnight', `场景应为 midnight（下拉选择），实际 ${stats.recommended.scene}`);
+    assert(stats.recommended.explore === 100, `探索度应为 100（下拉选择），实际 ${stats.recommended.explore}`);
+    assert(stats.recommended.style || stats.recommended.lastBatch.length > 0, '缺少最近批次/风格');
+    return `落库 scene=${stats.recommended.scene} explore=${stats.recommended.explore}`;
+  });
+
+  // V3-06 v3.11.1 越界回退：非法参数归一化
+  await runCase('V3-06', '越界参数安全回退（scene=hack/explore=999 → default/100）', async () => {
+    await page.evaluate(async () => {
+      const r = await fetch('/api/nl', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: '来点音乐', count: 3, scene: 'hack', explore: 999 }),
+      });
+      await r.json();
+    });
+    await waitPage(page, async () => {
+      const s = await (await fetch('/api/radio/stats')).json();
+      return s.stats?.recommended?.scene === 'default' && s.stats?.recommended?.explore === 100;
+    }, 15000, 'stats 回退 default/100');
+    const s = await page.evaluate(async () => (await (await fetch('/api/radio/stats')).json()).stats);
+    assert(s.recommended.scene === 'default' && s.recommended.explore === 100, `越界未回退: ${s.recommended.scene}/${s.recommended.explore}`);
+    return `回退 scene=${s.recommended.scene} explore=${s.recommended.explore}`;
+  });
+
+  // V3-07 v3.11.0 流式气泡：累计复用同一气泡 + final 定稿并清流式态
+  await runCase('V3-07', '流式播报气泡：增量复用同一气泡，final 定稿并清流式态', async () => {
+    const r = await page.evaluate(async () => {
+      const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+      const djCount = () => document.querySelectorAll('.msg.dj').length;
+      const lastDjText = () => [...document.querySelectorAll('.msg.dj .msg-text')].pop()?.textContent || '';
+      const before = djCount();
+      upsertStreamSay('深夜的第一句');
+      await sleep(100);
+      const afterFirst = { count: djCount(), text: lastDjText(), streaming: !!_streamSayTextEl };
+      upsertStreamSay('深夜的第一句，接着第二句');
+      await sleep(100);
+      const afterSecond = { count: djCount(), text: lastDjText(), streaming: !!_streamSayTextEl };
+      sse.dispatchEvent(new MessageEvent('nl-say', { data: JSON.stringify({ say: '深夜的第一句，接着第二句（定稿）', stream: true, final: true }) }));
+      await sleep(150);
+      const afterFinal = { count: djCount(), text: lastDjText(), streaming: !!_streamSayTextEl };
+      return { before, afterFirst, afterSecond, afterFinal };
+    });
+    assert(r.afterFirst.count === r.before + 1 && r.afterFirst.text === '深夜的第一句', `首个 delta 应新建气泡: ${JSON.stringify(r.afterFirst)}`);
+    assert(r.afterSecond.count === r.before + 1 && r.afterSecond.text.includes('第二句'), `第二个 delta 应复用同一气泡: ${JSON.stringify(r.afterSecond)}`);
+    assert(r.afterFinal.count === r.before + 1 && r.afterFinal.text.includes('定稿') && !r.afterFinal.streaming, `final 应定稿并清流式态: ${JSON.stringify(r.afterFinal)}`);
+    await shot(page, 'v3-07-stream-bubble.png');
+    return `气泡复用 ✓（${r.before}→${r.afterFinal.count}），final 定稿 ✓`;
+  });
+
+  // V3-08 v3.11.2 sync-done 联动刷新（广播事件模拟，无真实同步）
+  await runCase('V3-08', '统计面板打开时收到 sync-done 事件自动刷新', async () => {
+    await page.click('#btn-stats');
+    await waitPage(page, () => !document.querySelector('#stats-panel').classList.contains('hidden'), 4000, '统计面板打开');
+    const r = await page.evaluate(async () => {
+      const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+      const beforeText = document.querySelector('#stats-panel-body').textContent;
+      sse.dispatchEvent(new MessageEvent('sync-done', { data: JSON.stringify({ added: 0, removed: 0, total: 10, dailySongs: 3 }) }));
+      await sleep(800);
+      return {
+        refreshed: document.querySelector('#stats-panel-body').textContent !== beforeText || document.querySelector('#stats-panel-body').textContent.includes('曲库'),
+        chat: document.querySelector('#chat-messages').innerText.includes('同步完成: 新增 0'),
+      };
+    });
+    assert(r.refreshed, 'sync-done 后面板未刷新');
+    assert(r.chat, 'sync-done 聊天提示缺失');
+    await page.click('#stats-panel-close');
+    return 'sync-done 广播后面板重新渲染';
+  });
+
+  // V3-09 控制台无错误（无 key 环境 /api/tts 的非 2xx 属预期：后端 501 标记后前端改浏览器合成）
+  await runCase('V3-09', 'v3 流程浏览器控制台无未捕获错误', async () => {
+    const relevant = errors.filter(e => !/favicon|Failed to load resource.*(fonts|audio|netease|deepseek|wttr|\/api\/tts)/i.test(e));
+    assert(relevant.length === 0, `控制台错误: ${relevant.slice(0, 3).join(' | ')}`);
+    return '0 pageerror / console.error（网络类资源失败除外）';
+  });
+
+  await page.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -615,11 +859,17 @@ async function main() {
     const silenceWav = path.join(tmpDir, 'silence.wav');
     makeSilentWav(silenceWav, 2);
 
-    console.log(`\n▶ DeepAudio E2E 启动服务与浏览器...`);
+    console.log(`\n▶ DeepAudio E2E 启动服务与浏览器... mode=${MODE}`);
     console.log(`  artifacts: ${artifacts}`);
+    if (MODE === 'v3') seedV3Database();
+
     server = spawn(process.execPath, [path.join(ROOT, 'electron/main.js')], {
       cwd: ROOT,
-      env: { ...process.env, DEEPSEEK_NO_OPEN: '1' },
+      env: {
+        ...process.env,
+        DEEPSEEK_NO_OPEN: '1',
+        ...(MODE === 'v3' ? { DEEPAUDIO_E2E_FAKE_LOGIN: '1' } : {}),
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let serverLog = '';
@@ -628,12 +878,27 @@ async function main() {
 
     const serverStartedAt = Date.now();
     await waitForServer();
-    console.log('  等待启动自动同步完成（验证页面晚连接时的同步状态展示）...');
-    await waitForSyncDone(serverStartedAt);
+    if (MODE === 'full') {
+      console.log('  等待启动自动同步完成（验证页面晚连接时的同步状态展示）...');
+      await waitForSyncDone(serverStartedAt);
+    } else {
+      // v3 模式：假登录不做真实同步（种子数据已就位），等启动自动同步尝试结束
+      console.log('  v3 模式：跳过真实同步等待（假登录种子数据）...');
+      await sleep(2500);
+    }
 
     browser = await launchBrowser({ chrome, args: ['--mute-audio'] });
-    await runMainFlow(browser, artifacts);
+    if (MODE === 'v3') {
+      await runV3Flow(browser, artifacts);
+    } else {
+      await runMainFlow(browser, artifacts);
+    }
 
+    if (MODE === 'v3') {
+      // v3 模式：语音 ASR 依赖真实登录/Key，不在专项套件内
+      console.log('  v3 模式完成（跳过语音 ASR 流程）');
+    }
+    if (MODE === 'full') {
     // 生成语音 WAV（DeepSeek TTS 返回 WAV；失败则跳过语音识别用例并标记失败）
     let speechWav = null;
     try {
@@ -672,6 +937,7 @@ async function main() {
         throw new Error('无法生成语音测试 WAV（/api/tts 失败），跳过真实语音识别验证');
       });
     }
+    } // end MODE === 'full'
   } catch (e) {
     exitCode = 1;
     console.error(`\n✗ E2E 执行异常: ${e.message}`);

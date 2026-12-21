@@ -12,7 +12,8 @@
     "dev": "node --watch electron/main.js",
     "test": "vitest",
     "test:run": "vitest run",
-    "test:e2e": "node tests/e2e/run-e2e.mjs"
+    "test:e2e": "node tests/e2e/run-e2e.mjs",
+    "test:e2e:v3": "node tests/e2e/run-e2e.mjs --mode=v3"
   },
   "dependencies": {
     "edge-tts": "^1.0.1",

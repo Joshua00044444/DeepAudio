@@ -305,6 +305,10 @@ async function handleAPI(req, res, body) {
         });
         res.end(buffer);
       } catch (err) {
+        // ★ 未配置 API Key 属稳定状态：返回 501，前端记住后本页会话内改用浏览器合成，不再重复请求
+        if (/未配置 DEEPSEEK_API_KEY/.test(err.message)) {
+          return json(res, { success: false, error: err.message }, 501);
+        }
         logger.error(`API: TTS failed: ${err.message}`);
         if (!res.headersSent) json(res, { success: false, error: err.message }, 500);
       }

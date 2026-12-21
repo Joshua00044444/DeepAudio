@@ -25,6 +25,7 @@ let _ttsResumeMusic = false;
 let _ttsPrevVolume = null;
 let _ttsPending = false;
 let _ttsFallbackUtter = null;
+let _ttsServerUnavailable = false; // ★ 服务端 TTS 不可用（501 未配置 Key）→ 本页会话内直接浏览器合成
 let _voiceState = 'idle'; // idle | recording | recognizing
 let _mediaStream = null;
 let _voiceCtx = null;
@@ -915,7 +916,12 @@ if (queueBadgeEl) {
     const panel = $('#queue-panel');
     if (!panel) return;
     const hidden = panel.classList.toggle('hidden');
-    if (!hidden) refreshQueuePanel();
+    if (!hidden) {
+      // ★ v3.11.2: 与统计面板互斥（打开前重算面板位置）
+      $('#stats-panel')?.classList.add('hidden');
+      syncPanelsTop();
+      refreshQueuePanel();
+    }
   });
 }
 const queueCloseBtn = $('#queue-panel-close');
@@ -975,8 +981,9 @@ if (statsBtn) {
     if (!panel) return;
     const hidden = panel.classList.toggle('hidden');
     if (!hidden) {
-      // 与队列面板互斥
+      // 与队列面板互斥（打开前重算面板位置）
       $('#queue-panel')?.classList.add('hidden');
+      syncPanelsTop();
       refreshStatsPanel();
     }
   });
@@ -984,11 +991,27 @@ if (statsBtn) {
 const statsCloseBtn = $('#stats-panel-close');
 if (statsCloseBtn) statsCloseBtn.addEventListener('click', () => $('#stats-panel')?.classList.add('hidden'));
 
+// ★ v3.11.2: 队列/统计面板动态对齐 Tab 导航（含队列徽标）下沿 —— 面板展开时不覆盖
+// 队列徽标/播放控制（真实点击可达的面板互斥），窗口尺寸变化时重算
+function syncPanelsTop() {
+  const app = $('#app');
+  const nav = document.querySelector('#tab-nav');
+  // #app 隐藏期间 rect 全为 0，跳过（进入主界面/打开面板前会重算）
+  if (!nav || app?.classList.contains('hidden')) return;
+  const top = Math.round(nav.getBoundingClientRect().bottom + 8);
+  if (top <= 10) return;
+  for (const p of [$('#queue-panel'), $('#stats-panel')]) {
+    if (p) p.style.top = top + 'px';
+  }
+}
+window.addEventListener('resize', syncPanelsTop);
+
 // ★ 跳过登录（清空展示层 + 保留离线备份 + 启用数据拦截）
 $('#btn-skip-login').addEventListener('click', () => {
   isLoggedIn = false;
   $('#login-overlay').classList.add('hidden');
   $('#app').classList.remove('hidden');
+  syncPanelsTop();
   $('#user-info').textContent = '游客';
   $('#user-status').textContent = '离线';
   $('#user-avatar').textContent = '?';
@@ -1255,12 +1278,15 @@ async function speakReply(text) {
   stopTts();
   _ttsPending = true;
   try {
+    // ★ 服务端 TTS 不可用（未配置 Key，501）→ 本页会话内不再重复请求
+    if (_ttsServerUnavailable) { speakWithBrowser(text); return; }
     const resp = await fetch(`${API}/api/tts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text }),
     });
     if (!_ttsEnabled) return;
+    if (resp.status === 501) { _ttsServerUnavailable = true; speakWithBrowser(text); return; }
     if (!resp.ok) { speakWithBrowser(text); return; }
     const blob = await resp.blob();
     if (!blob.size) { speakWithBrowser(text); return; }
@@ -1681,6 +1707,7 @@ $('#user-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') han
       setLoggedIn(info.nickname || '用户', info.avatarUrl);
       $('#login-overlay').classList.add('hidden');
       $('#app').classList.remove('hidden');
+      syncPanelsTop();
       const cached = info.cachedCount ? `，本地缓存 ${info.cachedCount.toLocaleString()} 首` : '';
       addChat('dj', `欢迎回来，${info.nickname || '用户'}${cached}！`);
       // ★ v3.10.3: 同步状态兜底展示 — 即使页面连接晚于启动同步 SSE，也能看到同步状态

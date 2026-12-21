@@ -111,6 +111,13 @@ export async function loadUserInfo() {
 export async function verifyCookie(cookie) {
   if (!cookie) return { valid: false, online: true, lastCheckedAt: 0 };
 
+  // ★ E2E 测试通道（v3.11.x E2E v3 套件专用）：跳过在线校验，假登录直接有效。
+  // 仅在环境变量显式开启时生效（run-e2e.mjs --mode=v3 注入），生产/正常启动不受影响。
+  if (process.env.DEEPAUDIO_E2E_FAKE_LOGIN === '1') {
+    logger.debug('verifyCookie: E2E fake-login channel active — skipping online check');
+    return { valid: true, online: false, lastCheckedAt: Date.now(), e2e: true };
+  }
+
   try {
     const res = await user_account({ cookie });
     const code = res?.body?.code;
