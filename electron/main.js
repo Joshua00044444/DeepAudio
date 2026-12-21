@@ -1062,6 +1062,21 @@ async function handleAPI(req, res, body) {
       }
     }
 
+    // ★ v3.11.2: 电台历史统计（即时 SQL，不恢复蒸馏）
+    if (path === '/api/radio/stats') {
+      try {
+        const player = await import('../layer2-local-brain/player.js');
+        const uid = player.getCurrentUID();
+        if (!uid) return json(res, { success: false, error: 'not_logged_in' }, 401);
+        const { getDB } = await import('../layer2-local-brain/state.js');
+        const { getRadioStats } = await import('../layer2-local-brain/radio-stats.js');
+        return json(res, { success: true, stats: getRadioStats(getDB(), uid) });
+      } catch (e) {
+        logger.error('API: radio stats failed', { error: e.message });
+        return json(res, { success: false, error: e.message }, 500);
+      }
+    }
+
     // ★ v3.3: 获取平台内喜欢列表（local_likes 表，与网易云隔离）
     if (path === '/api/local-likes') {
       const player = await import('../layer2-local-brain/player.js');

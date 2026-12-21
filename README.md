@@ -33,7 +33,7 @@ npm start
 - **语音对话**：点击 🎤 开始说话，再次点击结束 → DeepSeek ASR 识别并自动发送 → AI 回答自动通过 DeepSeek TTS 朗读（🔊 可开关）
 - **推荐卡片**：每首带推荐理由、赏析与来源标签（收藏 / 每日推荐 / 探索）；支持 ♡ 直接喜欢、单曲 ▶ 与「▶ 播放全部」，优先用真实 `song_id` 直连播放，失败回退搜索/同名版本替代
 - **电台自动续播**：📻 开关默认开启，队列播完自动延续氛围生成下一批并追加播放；支持语音「播放第 N 首 / 播放全部 / 暂停 / 下一首 / 换一批 / 播放类似的 / 播放常听的」
-- **GUI 播放体验**：音量滑块、进度条点击跳转、播放队列面板、今日推荐标签、顶栏数据备份导出/导入（JSON，不含 Cookie）
+- **GUI 播放体验**：音量滑块、进度条点击跳转、播放队列面板、今日推荐标签、顶栏数据备份导出/导入（JSON，不含 Cookie）、📊 电台统计面板（推荐历史/喜爱/反馈/Top 艺人/每日推荐新鲜度）
 
 ### GUI 对话示例
 
@@ -176,6 +176,7 @@ deepaudio/
 ├── layer2-local-brain/        # 第二层：本地大脑
 │   ├── nl-handler.js          # 自然语言处理（展示优先 + 对话落库 + 电台记录）
 │   ├── radio-session.js       # ★ 电台会话状态 + 候选池构建（v3.8.0）
+│   ├── radio-stats.js         # ★ 电台历史统计（即时 SQL，纯只读，v3.11.2）
 │   ├── radio-continue.js      # ★ 自动续播请求编排（v3.10.3）
 │   ├── backup.js              # ★ 跨设备备份导出/导入（事务化，v3.10.3）
 │   ├── deepseek.js            # LLM 调用中枢（流式优先→整包→规则三级链，v3.11.0）
@@ -215,7 +216,7 @@ deepaudio/
 ## 测试
 
 ```bash
-npm run test:run      # 单元测试（vitest，13 文件 / 67 用例）
+npm run test:run      # 单元测试（vitest，14 文件 / 72 用例）
 npm run test:e2e      # 可重复浏览器 E2E（自动启停服务/备份恢复 state.db/真实点击/截图）
 ```
 
@@ -225,7 +226,7 @@ E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifac
 
 工作流：`.github/workflows/ci.yml`
 
-- **push / pull_request**：自动运行 `npm ci` + `npm run test:run`（67 个单测用例）。
+- **push / pull_request**：自动运行 `npm ci` + `npm run test:run`（72 个单测用例）。
 - **可选 E2E**：手动触发 `workflow_dispatch` 并勾选 `run_e2e=true`，需在仓库 Secrets 配置：
   - `DEEPSEEK_SECRETS_JSON`：`config/secrets.json` 的完整 JSON 内容（DeepSeek API Key / Base URL / Model）
   - `E2E_STATE_DB_B64`：本机已登录 `layer2-local-brain/state.db` 的 base64（⚠️ 含网易云 Cookie 明文，仅用于自动登录与同步；请仅在私有仓库配置）
@@ -236,8 +237,9 @@ E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifac
 
 ## 版本
 
-当前版本：**v3.11.1**（2026-12-21）
+当前版本：**v3.11.2**（2026-12-21）
 
+- **v3.11.2** 电台统计面板：顶栏 📊 查看推荐历史/喜爱/反馈/Top 艺人/每日推荐新鲜度（纯即时 SQL）
 - **v3.11.1** 场景/心情模板（通勤/深夜/雨天/运动/学习）+ 探索度 0/30/60/100（候选池构成 + 推荐风格）
 - **v3.11.0** 流式输出：DJ 播报首句 <1.5s 上屏，流式失败自动回退整包模式
 - **v3.10.5** 安全加固：回环绑定、音频代理白名单（SSRF）、注入转义、备份事务化、死代码清理

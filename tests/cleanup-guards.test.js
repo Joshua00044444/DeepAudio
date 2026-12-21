@@ -19,6 +19,14 @@ describe('清理与文档校正守卫（v3.10.3）', () => {
     expect(src).not.toMatch(/function\s+recordPlaylistSync/);
   });
 
+  it('★ v3.11.2: radio-stats.js 为纯即时 SQL 统计，无蒸馏引用', () => {
+    const src = read('layer2-local-brain/radio-stats.js');
+    expect(src).not.toMatch(/taste_profile|genre_cache|ncm_playlist_sync/i);
+    expect(src).not.toMatch(/distill/i);
+    // 只读：不得包含任何写入语句
+    expect(src).not.toMatch(/INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM/i);
+  });
+
   it('SCHEMA 不再创建 taste_profile / genre_cache / ncm_playlist_sync / plays', () => {
     expect(SCHEMA).not.toMatch(/CREATE TABLE IF NOT EXISTS\s+(taste_profile|genre_cache|ncm_playlist_sync|plays)\b/);
     expect(SCHEMA).not.toMatch(/idx_plays_/);

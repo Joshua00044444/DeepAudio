@@ -52,6 +52,7 @@
       <div class="compact-clock" id="compact-clock">00:00</div>
     </div>
     <div class="top-right">
+      <button id="btn-stats" class="top-btn" title="电台统计" style="display:none">📊</button>
       <button id="btn-logout" class="top-btn" title="退出登录" style="display:none">🚪</button>
       <button id="btn-clear-cache" class="top-btn" title="清除本地缓存" style="display:none">🗑</button>
       <button id="btn-export" class="top-btn" title="导出数据备份" style="display:none">⬇</button>
@@ -111,6 +112,15 @@
       <button id="queue-panel-close" class="queue-panel-close" title="关闭">✕</button>
     </div>
     <div id="queue-panel-list" class="queue-panel-list"></div>
+  </div>
+
+  <!-- ★ v3.11.2: 电台统计面板 -->
+  <div id="stats-panel" class="queue-panel stats-panel hidden">
+    <div class="queue-panel-head">
+      <span>📊 电台统计</span>
+      <button id="stats-panel-close" class="queue-panel-close" title="关闭">✕</button>
+    </div>
+    <div id="stats-panel-body" class="stats-panel-body"><div class="queue-empty">加载中...</div></div>
   </div>
 
   <!-- ★ Tab Content -->

@@ -164,10 +164,10 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | #13 | v3.10.5 | 安全加固（Code Review 修复） | 回环绑定 127.0.0.1；`/api/audio` 域名白名单（SSRF）+ 客户端中断取消上游读取；PowerShell 转义顺序（`escapePowerShellString`）；HTML/属性统一转义；备份导入事务化 + 部分备份不清库；mood_check 反馈自喂环（写侧不记 + 读侧排除 mood_adjust）；LLM 本地时间；plays 表退役 DROP + 守卫；preload.js 与 13 个死导出清理；`applyLoginSession`/`loginWithCookie` 去重；`intParam` NaN 防护；SSE 按需广播；nl 错误不回堆栈 | `npm run test:run` 41 passed；冒烟：仅 127.0.0.1 监听、内网 IP 403、白名单域名放行、非法 limit 正常 JSON |
 | #14 | v3.11.0 | 流式输出 | `chatStream`（stream:true，请求级超时 120s）；`layer3-context/say-extractor.js` 增量解码器（任意切分一致/转义/代理对/字符串内 say 误触发自愈/闭合后去重）；callLLM 流式优先→整包兜底→rules 三级链，返回 `sayEmitted`；`nl-say` 增 stream/final 标志（向后兼容）；前端流式气泡复用 + TTS 仅 final 触发 | `npm run test:run` 58 passed（新增 say-extractor 11 + 流式契约 6）；node --check 全过；启动冒烟兜底链路正常；真机首句 <1.5s 待有 key 环境确认 |
 | #15 | v3.11.1 | 场景/心情模板 + 探索度控制 | 新增 `scene-presets.js`（6 场景 + 0/30/60/100 档位 + 归一化回退 + 配额/指令映射）；radio_sessions 加 scene/explore 列（自动迁移+备份同步）；buildRadioContext 按探索度调候选池配额；context.js 注入场景/探索度指令；`/api/nl`·`/api/radio/next` 全链路透传并持久化；输入栏两下拉（localStorage 记忆）+ 三发送路径携带 | `npm run test:run` 67 passed（新增 scene-presets 6 + 探索度配额/持久化/备份列/透传 4）；node --check 全过；冒烟：旧库自动加列 + 带 scene/explore 的 `/api/nl` 兜底正常 |
+| #16 | v3.11.2 | 电台历史统计可视化 | 新增 `radio-stats.js` 纯模块（曲库/推荐历史/喜爱/反馈计数/Top艺人/每日推荐新鲜度，全只读即时 SQL）；`/api/radio/stats` 端点（未登录 401）；顶栏 📊 统计面板（与队列面板互斥，sync-done 联动刷新）；cleanup-guards 增「无蒸馏引用 + 无写入语句」守卫 | `npm run test:run` 72 passed（新增 radio-stats 口径一致 4 + 蒸馏守卫 1）；node --check 全过；冒烟 401 拦截与面板上线确认 |
 
 **下一迭代排期**（对应 REQUIREMENTS §0.3）：
 
-- **v3.11.2（2026-12-25）**：电台历史统计可视化（/api/radio/stats + 面板，不恢复蒸馏）
 - **v4.0.0（2027-01-15）**：QQ 音乐等外部备选音源 Provider + 跨设备云同步
 
 > 工程保障：已新增 `.github/workflows/ci.yml`（push/PR 自动跑单测；`workflow_dispatch` 可选 E2E，需配置 `DEEPSEEK_SECRETS_JSON` 与 `E2E_STATE_DB_B64` secrets，并上传 E2E 截图）。

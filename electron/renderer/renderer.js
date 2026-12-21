@@ -220,6 +220,8 @@ sse.addEventListener('sync-done', (e) => {
   addChat('dj', `✅ 同步完成: 新增 ${d.added || 0} 首 / 移除 ${d.removed || 0} 首 / 共 ${(d.total || 0).toLocaleString()} 首`);
   if (d.dailySongs) addChat('info', `📻 今日网易云推荐已更新: ${d.dailySongs} 首`);
   setTimeout(() => { loadSongs(); }, 300);
+  // ★ v3.11.2: 统计面板可见时随同步刷新
+  if (!$('#stats-panel')?.classList.contains('hidden')) refreshStatsPanel();
 });
 
 sse.addEventListener('sync-error', (e) => {
@@ -764,6 +766,7 @@ $('#btn-logout').style.display = 'flex';
 $('#btn-clear-cache').style.display = 'flex';
 $('#btn-export').style.display = 'flex';
 $('#btn-import').style.display = 'flex';
+$('#btn-stats').style.display = 'flex';
 if (avatarUrl) updateUserAvatar(avatarUrl, nickname);
   // 登录后加载数据
   setTimeout(() => { loadSongs(); }, 600);
@@ -780,6 +783,8 @@ function setLoggedOut(reason) {
   $('#btn-clear-cache').style.display = 'none';
   $('#btn-export').style.display = 'none';
   $('#btn-import').style.display = 'none';
+  $('#btn-stats').style.display = 'none';
+  $('#stats-panel')?.classList.add('hidden');
   $('#songs-list').innerHTML = '<div class="empty-state">请先登录</div>';
   $('#songs-count').textContent = '';
   $('#queue-badge').textContent = '0';
@@ -916,6 +921,69 @@ if (queueBadgeEl) {
 const queueCloseBtn = $('#queue-panel-close');
 if (queueCloseBtn) queueCloseBtn.addEventListener('click', () => $('#queue-panel')?.classList.add('hidden'));
 
+// ★ v3.11.2: 电台统计面板 — 与队列面板互斥显示，sync-done 时若可见则刷新
+async function refreshStatsPanel() {
+  const body = $('#stats-panel-body');
+  if (!body) return;
+  try {
+    const r = await api('/api/radio/stats');
+    if (!r.success) { body.innerHTML = '<div class="queue-empty">请先登录后查看统计</div>'; return; }
+    const s = r.stats;
+    const esc2 = esc;
+    const lastBatchHtml = (s.recommended.lastBatch || [])
+      .slice(0, 6)
+      .map(t => `<span class="stats-chip">${esc2(t.artist || '')} - ${esc2(t.title || '')}</span>`)
+      .join('');
+    const artistsHtml = (s.topArtists || [])
+      .map(a => `<span class="stats-chip">${esc2(a.name)} <b>${a.count}</b></span>`)
+      .join('');
+    const recentLikesHtml = (s.likes.recent || [])
+      .map(t => `<span class="stats-chip">❤ ${esc2(t.artist || '')} - ${esc2(t.title || '')}</span>`)
+      .join('');
+    const sceneLine = s.recommended.scene !== 'default'
+      ? `<div class="stats-line"><span>上次场景</span><span class="val">${esc2(s.recommended.sceneLabel)}</span></div>` : '';
+    const exploreLine = Number.isFinite(s.recommended.explore)
+      ? `<div class="stats-line"><span>上次探索度</span><span class="val">${s.recommended.explore}/100</span></div>` : '';
+    body.innerHTML = `
+      <div class="stats-section-title">电台积累</div>
+      <div class="stats-grid">
+        <div class="stats-cell"><div class="stats-num">${s.recommended.playedCount}</div><div class="stats-label">推荐过歌曲</div></div>
+        <div class="stats-cell"><div class="stats-num">${s.likes.total}</div><div class="stats-label">喜爱</div></div>
+        <div class="stats-cell"><div class="stats-num">${s.cachedSongs}</div><div class="stats-label">曲库歌曲</div></div>
+      </div>
+      <div class="stats-section-title">反馈信号</div>
+      <div class="stats-line"><span>跳过 / 不喜欢 / 点赞</span><span class="val">${s.feedback.skip} / ${s.feedback.dislike} / ${s.feedback.like}</span></div>
+      <div class="stats-section-title">曲库 Top 艺人</div>
+      <div class="stats-chips">${artistsHtml || '<span class="queue-empty">同步后可见</span>'}</div>
+      ${recentLikesHtml ? `<div class="stats-section-title">最近喜爱</div><div class="stats-chips">${recentLikesHtml}</div>` : ''}
+      <div class="stats-section-title">每日推荐</div>
+      <div class="stats-line"><span>歌曲 / 歌单</span><span class="val">${s.daily.songs} / ${s.daily.playlists}</span></div>
+      <div class="stats-line"><span>缓存状态</span><span class="val ${s.daily.fresh ? 'stats-fresh' : 'stats-stale'}">${s.daily.fetchedAt ? (s.daily.fresh ? '新鲜（24h 内）' : '已过期，同步后刷新') : '尚未同步'}</span></div>
+      ${s.recommended.style ? `<div class="stats-section-title">最近电台</div><div class="stats-line"><span>风格</span><span class="val">${esc2(s.recommended.style)}</span></div>` : ''}
+      ${sceneLine}${exploreLine}
+      ${lastBatchHtml ? `<div class="stats-section-title">上一批推荐</div><div class="stats-chips">${lastBatchHtml}</div>` : ''}
+    `;
+  } catch {
+    body.innerHTML = '<div class="queue-empty">统计加载失败</div>';
+  }
+}
+
+const statsBtn = $('#btn-stats');
+if (statsBtn) {
+  statsBtn.addEventListener('click', () => {
+    const panel = $('#stats-panel');
+    if (!panel) return;
+    const hidden = panel.classList.toggle('hidden');
+    if (!hidden) {
+      // 与队列面板互斥
+      $('#queue-panel')?.classList.add('hidden');
+      refreshStatsPanel();
+    }
+  });
+}
+const statsCloseBtn = $('#stats-panel-close');
+if (statsCloseBtn) statsCloseBtn.addEventListener('click', () => $('#stats-panel')?.classList.add('hidden'));
+
 // ★ 跳过登录（清空展示层 + 保留离线备份 + 启用数据拦截）
 $('#btn-skip-login').addEventListener('click', () => {
   isLoggedIn = false;
@@ -927,6 +995,8 @@ $('#btn-skip-login').addEventListener('click', () => {
   $('#btn-login').style.display = 'flex';
   $('#btn-logout').style.display = 'none';
   $('#btn-clear-cache').style.display = 'none';
+  $('#btn-stats').style.display = 'none';
+  $('#stats-panel')?.classList.add('hidden');
   // ★ v3.2: 数据隔离 — 清空所有展示层，不加载任何登录用户数据
   $('#songs-list').innerHTML = '<div class="empty-state">登录后可查看歌曲库</div>';
   $('#songs-count').textContent = '';
