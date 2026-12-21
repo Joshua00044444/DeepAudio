@@ -20,10 +20,21 @@ const TABLES = [
   },
   {
     name: 'radio_sessions',
-    select: 'SELECT style,queue_json,played_json,last_batch_json,batch_size,updated_at FROM radio_sessions WHERE uid=?',
+    // ★ v3.11.1: 含 scene/explore 列；旧版本备份无该字段 → map 安全回退 ''/null
+    select: 'SELECT style,queue_json,played_json,last_batch_json,batch_size,scene,explore,updated_at FROM radio_sessions WHERE uid=?',
     deleteSql: 'DELETE FROM radio_sessions WHERE uid = ?',
-    insertSql: 'INSERT OR REPLACE INTO radio_sessions (uid,style,queue_json,played_json,last_batch_json,batch_size,updated_at) VALUES (?,?,?,?,?,?,?)',
-    map: (r, uid) => [uid, String(r.style || ''), String(r.queue_json || '[]'), String(r.played_json || '[]'), String(r.last_batch_json || '[]'), Number(r.batch_size) || 3, Number(r.updated_at) || Date.now()],
+    insertSql: 'INSERT OR REPLACE INTO radio_sessions (uid,style,queue_json,played_json,last_batch_json,batch_size,scene,explore,updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
+    map: (r, uid) => [
+      uid,
+      String(r.style || ''),
+      String(r.queue_json || '[]'),
+      String(r.played_json || '[]'),
+      String(r.last_batch_json || '[]'),
+      Number(r.batch_size) || 3,
+      r.scene === undefined || r.scene === null ? null : String(r.scene),
+      r.explore === undefined || r.explore === null || r.explore === '' ? null : Number(r.explore),
+      Number(r.updated_at) || Date.now(),
+    ],
   },
   {
     name: 'messages',

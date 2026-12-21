@@ -163,10 +163,10 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | #12 | v3.10.4 | E2E 回归缺陷修复 | 语音“下一首”intent 映射为 action=skip；`clearPauseTimer()` 统一清理 400ms 延迟定时器，避免旧定时器竞态覆盖新播放/恢复指令 | E2E 全回归通过（随 #11 一并验证） |
 | #13 | v3.10.5 | 安全加固（Code Review 修复） | 回环绑定 127.0.0.1；`/api/audio` 域名白名单（SSRF）+ 客户端中断取消上游读取；PowerShell 转义顺序（`escapePowerShellString`）；HTML/属性统一转义；备份导入事务化 + 部分备份不清库；mood_check 反馈自喂环（写侧不记 + 读侧排除 mood_adjust）；LLM 本地时间；plays 表退役 DROP + 守卫；preload.js 与 13 个死导出清理；`applyLoginSession`/`loginWithCookie` 去重；`intParam` NaN 防护；SSE 按需广播；nl 错误不回堆栈 | `npm run test:run` 41 passed；冒烟：仅 127.0.0.1 监听、内网 IP 403、白名单域名放行、非法 limit 正常 JSON |
 | #14 | v3.11.0 | 流式输出 | `chatStream`（stream:true，请求级超时 120s）；`layer3-context/say-extractor.js` 增量解码器（任意切分一致/转义/代理对/字符串内 say 误触发自愈/闭合后去重）；callLLM 流式优先→整包兜底→rules 三级链，返回 `sayEmitted`；`nl-say` 增 stream/final 标志（向后兼容）；前端流式气泡复用 + TTS 仅 final 触发 | `npm run test:run` 58 passed（新增 say-extractor 11 + 流式契约 6）；node --check 全过；启动冒烟兜底链路正常；真机首句 <1.5s 待有 key 环境确认 |
+| #15 | v3.11.1 | 场景/心情模板 + 探索度控制 | 新增 `scene-presets.js`（6 场景 + 0/30/60/100 档位 + 归一化回退 + 配额/指令映射）；radio_sessions 加 scene/explore 列（自动迁移+备份同步）；buildRadioContext 按探索度调候选池配额；context.js 注入场景/探索度指令；`/api/nl`·`/api/radio/next` 全链路透传并持久化；输入栏两下拉（localStorage 记忆）+ 三发送路径携带 | `npm run test:run` 67 passed（新增 scene-presets 6 + 探索度配额/持久化/备份列/透传 4）；node --check 全过；冒烟：旧库自动加列 + 带 scene/explore 的 `/api/nl` 兜底正常 |
 
 **下一迭代排期**（对应 REQUIREMENTS §0.3）：
 
-- **v3.11.1（2026-12-23）**：场景/心情模板 + 探索度控制（0/30/60/100）
 - **v3.11.2（2026-12-25）**：电台历史统计可视化（/api/radio/stats + 面板，不恢复蒸馏）
 - **v4.0.0（2027-01-15）**：QQ 音乐等外部备选音源 Provider + 跨设备云同步
 

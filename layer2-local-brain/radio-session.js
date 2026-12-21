@@ -11,6 +11,7 @@
 
 import logger from './logger.js';
 import { getDB, saveToDisk } from './state.js';
+import { normalizeScene, normalizeExplore, explorePoolLimits } from '../layer3-context/scene-presets.js';
 
 const DEFAULT_BATCH_SIZE = 3;
 
@@ -26,16 +27,14 @@ function safeParseArray(raw) {
 
 /**
  * 读取电台会话
+ * ★ v3.11.1: SELECT * 兼容旧库（无 scene/explore 列时字段缺省）
  */
 export function getRadioSession(uid) {
-  const empty = { uid, style: '', queue: [], played: [], lastBatch: [], batchSize: DEFAULT_BATCH_SIZE, updatedAt: 0 };
+  const empty = { uid, style: '', queue: [], played: [], lastBatch: [], batchSize: DEFAULT_BATCH_SIZE, scene: '', explore: null, updatedAt: 0 };
   if (!uid) return empty;
   try {
     const db = getDB();
-    const row = db.prepare(
-      `SELECT style, queue_json, played_json, last_batch_json, batch_size, updated_at
-       FROM radio_sessions WHERE uid = ?`
-    ).get(uid);
+    const row = db.prepare(`SELECT * FROM radio_sessions WHERE uid = ?`).get(uid);
     if (!row) return empty;
     return {
       uid,
@@ -44,6 +43,8 @@ export function getRadioSession(uid) {
       played: safeParseArray(row.played_json),
       lastBatch: safeParseArray(row.last_batch_json),
       batchSize: row.batch_size || DEFAULT_BATCH_SIZE,
+      scene: row.scene || '',
+      explore: Number.isFinite(Number(row.explore)) && row.explore !== null && row.explore !== undefined && row.explore !== '' ? Number(row.explore) : null,
       updatedAt: row.updated_at || 0,
     };
   } catch (e) {
@@ -181,20 +182,24 @@ export function getFeedbackExclusions(uid, limit = 20) {
 
 /**
  * 构建电台上下文（供 Context Window 注入）
+ * ★ v3.11.1: scene/explore — 场景注入 prompt，探索度调整候选池构成（liked/daily 配额）
  * @param {string} uid
- * @param {{ batchSize?: number }} [opts]
+ * @param {{ batchSize?: number, scene?: string, explore?: number }} [opts]
  */
-export function buildRadioContext(uid, { batchSize = DEFAULT_BATCH_SIZE } = {}) {
+export function buildRadioContext(uid, { batchSize = DEFAULT_BATCH_SIZE, scene, explore } = {}) {
   if (!uid) return null;
+  const normScene = normalizeScene(scene);
+  const normExplore = normalizeExplore(explore);
   const session = getRadioSession(uid);
   const exclusions = getFeedbackExclusions(uid, 12);
   const excludeIds = new Set(session.played.slice(-120).map(String));
   for (const e of exclusions) {
     if (e.song_id) excludeIds.add(String(e.song_id));
   }
-  const daily = getDailyCandidates(uid, 20);
+  const limits = explorePoolLimits(normExplore);
+  const daily = getDailyCandidates(uid, limits.daily);
   const signals = getPreferenceSignals(uid);
-  const likedSample = getLikedSample(uid, { limit: 20, excludeIds: [...excludeIds], signals });
+  const likedSample = getLikedSample(uid, { limit: limits.liked, excludeIds: [...excludeIds], signals });
 
   return {
     session: {
@@ -202,20 +207,26 @@ export function buildRadioContext(uid, { batchSize = DEFAULT_BATCH_SIZE } = {}) 
       batchSize: session.updatedAt ? (session.batchSize || batchSize) : batchSize,
       playedCount: session.played.length,
       lastBatch: session.lastBatch || [],
+      scene: normScene,
+      explore: normExplore,
+      lastScene: session.scene || '',
     },
     likedSample,
     daily,
     exclusions,
     batchSize,
+    scene: normScene,
+    explore: normExplore,
   };
 }
 
 /**
- * 记录一轮电台推荐（更新已推荐歌曲历史 + 风格 + 最近批次）
+ * 记录一轮电台推荐（更新已推荐歌曲历史 + 风格 + 最近批次 + 场景/探索度）
+ * ★ v3.11.1: 持久化 scene/explore（本次请求参数；未传时保留会话已有值）
  * @param {string} uid
- * @param {{ decision?: Object, tracks?: Array }} payload
+ * @param {{ decision?: Object, tracks?: Array, scene?: string, explore?: number }} payload
  */
-export function recordRadioTurn(uid, { decision, tracks } = {}) {
+export function recordRadioTurn(uid, { decision, tracks, scene, explore } = {}) {
   if (!uid) return;
   try {
     const session = getRadioSession(uid);
@@ -229,11 +240,17 @@ export function recordRadioTurn(uid, { decision, tracks } = {}) {
       source: t.source || '',
     }));
 
+    // scene/explore：本次传了就更新，没传保留上次（undefined → 保留；null 视为未传）
+    const nextScene = scene !== undefined && scene !== null ? normalizeScene(scene) : (session.scene || '');
+    const nextExplore = explore !== undefined && explore !== null
+      ? normalizeExplore(explore)
+      : (session.explore !== null && session.explore !== undefined ? session.explore : null);
+
     const db = getDB();
     db.prepare(
       `INSERT OR REPLACE INTO radio_sessions
-        (uid, style, queue_json, played_json, last_batch_json, batch_size, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+        (uid, style, queue_json, played_json, last_batch_json, batch_size, scene, explore, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       uid,
       decision?.style || session.style || '',
@@ -241,6 +258,8 @@ export function recordRadioTurn(uid, { decision, tracks } = {}) {
       JSON.stringify(played),
       JSON.stringify(lastBatch),
       list.length || session.batchSize || DEFAULT_BATCH_SIZE,
+      nextScene || null,
+      nextExplore,
       Date.now()
     );
     saveToDisk();

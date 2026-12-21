@@ -15,7 +15,7 @@ describe('备份导出 / 导入', () => {
     db.prepare('INSERT OR REPLACE INTO ncm_songs (song_id,title,artist,album,source,added_at,uid) VALUES (?,?,?,?,?,?,?)').run('1', 'T1', 'A1', 'Al', 'liked', 111, 'u1');
     db.prepare('INSERT OR REPLACE INTO ncm_songs (song_id,title,artist,album,source,added_at,uid) VALUES (?,?,?,?,?,?,?)').run('2', 'T2', 'A2', 'Al', 'liked', 222, 'u2');
     db.prepare('INSERT OR REPLACE INTO local_likes (song_id,title,artist,album,liked_at,uid) VALUES (?,?,?,?,?,?)').run('1', 'T1', 'A1', 'Al', 333, 'u1');
-    db.prepare('INSERT OR REPLACE INTO radio_sessions (uid,style,queue_json,played_json,last_batch_json,batch_size,updated_at) VALUES (?,?,?,?,?,?,?)').run('u1', '雨夜', '[]', '["1"]', '[]', 3, 444);
+    db.prepare('INSERT OR REPLACE INTO radio_sessions (uid,style,queue_json,played_json,last_batch_json,batch_size,scene,explore,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').run('u1', '雨夜', '[]', '["1"]', '[]', 3, 'rainy', 60, 444);
 
     const backup = exportBackup(db, 'u1');
     expect(backup.success).toBe(true);
@@ -23,6 +23,9 @@ describe('备份导出 / 导入', () => {
     expect(backup.tables.ncm_songs[0].title).toBe('T1');
     expect(backup.tables.local_likes).toHaveLength(1);
     expect(backup.tables.radio_sessions[0].style).toBe('雨夜');
+    // ★ v3.11.1: scene/explore 随会话导出
+    expect(backup.tables.radio_sessions[0].scene).toBe('rainy');
+    expect(backup.tables.radio_sessions[0].explore).toBe(60);
     expect(JSON.stringify(backup)).not.toContain('cookie');
   });
 
@@ -43,6 +46,9 @@ describe('备份导出 / 导入', () => {
     expect(db.prepare('SELECT * FROM ncm_songs WHERE uid = ?').all('u2')).toHaveLength(1);
     const radio = db.prepare('SELECT * FROM radio_sessions WHERE uid = ?').get('u3');
     expect(radio.style).toBe('雨夜');
+    // ★ v3.11.1: scene/explore 重映射到导入用户
+    expect(radio.scene).toBe('rainy');
+    expect(radio.explore).toBe(60);
   });
 
   it('非法参数与空备份处理', () => {

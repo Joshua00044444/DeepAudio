@@ -30,6 +30,8 @@ export async function requestRadioNext({ body = {}, handleNaturalLanguage, onSay
   const result = await handleNaturalLanguage(prompt, {
     count,
     source: 'radio',
+    scene: body?.scene,      // ★ v3.11.1: 场景模板透传（非法值在 scene-presets 归一化回退）
+    explore: body?.explore,  // ★ v3.11.1: 探索度透传（0/30/60/100，越界就近吸附）
     // ★ v3.11.0: 透传 (say, meta) 二参，流式标志由 main.js 塞进 SSE payload
     onSay: (say, meta) => { if (onSay) onSay(say, meta); },
     onTracks: (tracks, decision, mode) => {

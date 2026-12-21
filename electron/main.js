@@ -890,6 +890,8 @@ async function handleAPI(req, res, body) {
 
         const result = await handleNaturalLanguage(body.text, {
           count: body.count,
+          scene: body.scene,      // ★ v3.11.1: 场景模板 key（非法值在 scene-presets 归一化回退）
+          explore: body.explore,  // ★ v3.11.1: 探索度 0/30/60/100
           onSay: (say, meta) => {
             // ★ v3.11.0: 透传流式标志（stream/final），前端据此做增量气泡
             broadcastSSE('nl-say', {
@@ -1038,6 +1040,7 @@ async function handleAPI(req, res, body) {
         const result = await requestRadioNext({
           body,
           handleNaturalLanguage,
+          // body.scene / body.explore 由 requestRadioNext 内部透传（★ v3.11.1）
           onSay: (say, meta) => broadcastSSE('nl-say', {
             say,
             auto: true,

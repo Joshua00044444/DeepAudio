@@ -25,7 +25,7 @@ CREATE TABLE local_likes (song_id TEXT, title TEXT, artist TEXT, album TEXT, lik
 CREATE TABLE feedback_events (id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT, song_id TEXT, title TEXT, artist TEXT, action TEXT, reason TEXT, created_at INTEGER);
 CREATE TABLE daily_songs (song_id TEXT, title TEXT, artist TEXT, album TEXT, reason TEXT, fetched_at INTEGER, uid TEXT, PRIMARY KEY(song_id, uid));
 CREATE TABLE daily_playlists (playlist_id TEXT, name TEXT, cover TEXT, track_count INTEGER, fetched_at INTEGER, uid TEXT, PRIMARY KEY(playlist_id, uid));
-CREATE TABLE radio_sessions (uid TEXT PRIMARY KEY, style TEXT, queue_json TEXT, played_json TEXT, last_batch_json TEXT, batch_size INTEGER, updated_at INTEGER);
+CREATE TABLE radio_sessions (uid TEXT PRIMARY KEY, style TEXT, queue_json TEXT, played_json TEXT, last_batch_json TEXT, batch_size INTEGER, scene TEXT, explore INTEGER, updated_at INTEGER);
 `;
 
 beforeAll(async () => {
@@ -103,5 +103,41 @@ describe('radio-session', () => {
     recordRadioTurn('1001', { tracks: [{ song_id: '7', title: 'N1', artist: 'Neutral' }] });
     session = getRadioSession('1001');
     expect(session.played).toEqual(['D1', '7']);
+  });
+
+  it('★ v3.11.1: recordRadioTurn 持久化 scene/explore，未传时保留会话已有值', () => {
+    recordRadioTurn('1001', { tracks: [], scene: 'midnight', explore: 60 });
+    let session = getRadioSession('1001');
+    expect(session.scene).toBe('midnight');
+    expect(session.explore).toBe(60);
+
+    // 未传 → 保留上次；非法 scene/explore 归一化回退
+    recordRadioTurn('1001', { tracks: [] });
+    session = getRadioSession('1001');
+    expect(session.scene).toBe('midnight');
+    expect(session.explore).toBe(60);
+
+    recordRadioTurn('1001', { tracks: [], scene: 'hack', explore: 999 });
+    session = getRadioSession('1001');
+    expect(session.scene).toBe('default');
+    expect(session.explore).toBe(100);
+  });
+
+  it('★ v3.11.1: buildRadioContext 探索度调整候选池构成（liked 抽样配额）', () => {
+    // 现有 liked 数据仅 8 首，直接反映在返回数量上不足以区分 24/20 — 用配额函数语义验证：
+    // explore=0 的 liked 配额上限更高；explore=100 更低。造 30 首歌让差异可见。
+    const ins = holder.db.prepare("INSERT INTO ncm_songs VALUES (?,?,?,?,?,?,?)");
+    for (let i = 100; i < 130; i++) ins.run(String(i), `E${i}`, 'Pool', 'Al', 'liked', Date.now(), '1001');
+
+    const conservative = buildRadioContext('1001', { explore: 0 });
+    const bold = buildRadioContext('1001', { explore: 100 });
+    expect(conservative.likedSample.length).toBeGreaterThan(bold.likedSample.length);
+    // context 携带归一化后的 scene/explore 供 prompt 注入
+    expect(conservative.explore).toBe(0);
+    expect(bold.explore).toBe(100);
+    expect(conservative.session.explore).toBe(0);
+    // 越界参数安全回退
+    expect(buildRadioContext('1001', { explore: 1234, scene: 'nope' }).explore).toBe(100);
+    expect(buildRadioContext('1001', { explore: 1234, scene: 'nope' }).session.scene).toBe('default');
   });
 });

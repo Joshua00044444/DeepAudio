@@ -66,7 +66,12 @@ export async function buildContextWindow(overrides = {}) {
       }
 
       // ★ v3.8.0: 电台上下文（候选池 + 会话状态 + 反馈排除），替代蒸馏画像
-      radioContext = overrides.radio || buildRadioContext(uid, { batchSize: overrides.batchSize });
+      // ★ v3.11.1: 透传 scene/explore — 场景注入 prompt、探索度调整候选池构成
+      radioContext = overrides.radio || buildRadioContext(uid, {
+        batchSize: overrides.batchSize,
+        scene: overrides.scene,
+        explore: overrides.explore,
+      });
     }
   } catch { /* DB not ready yet */ }
 

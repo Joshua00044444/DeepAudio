@@ -40,10 +40,12 @@ import { createSayStreamParser } from '../layer3-context/say-extractor.js';
  * @param {Object} params
  * @param {string} params.userInput - 用户自然语言输入
  * @param {Object} [params.contextSlots] - 额外注入的 6 槽数据
+ * @param {string} [params.scene] - ★ v3.11.1: 场景模板 key（SCENES，非法值回退 default）
+ * @param {number} [params.explore] - ★ v3.11.1: 探索度 0/30/60/100（调整候选池构成 + prompt 指令）
  * @param {Function} [params.onSay] - (say, meta) 流式播报回调；不传则走纯整包模式
  * @returns {Promise<LLMCallResult>}
  */
-export async function callLLM({ userInput, contextSlots = {}, count = 3, onSay } = {}) {
+export async function callLLM({ userInput, contextSlots = {}, count = 3, scene, explore, onSay } = {}) {
   const start = Date.now();
   let uid = null;
   try {
@@ -56,8 +58,8 @@ export async function callLLM({ userInput, contextSlots = {}, count = 3, onSay }
   let partialEmitted = false; // 流式路径是否已推过 partial（跨流式/整包路径共享）
 
   try {
-    // 1) 构建完整 Context Window（自动注入 taste + env + state + daily）
-    const messages = await buildContextWindow(contextSlots);
+    // 1) 构建完整 Context Window（★ v3.11.1: scene/explore 透传给电台上下文）
+    const messages = await buildContextWindow({ ...contextSlots, scene, explore });
 
     // 2) 追加用户本轮输入 + 推荐数量/输出长度要求（控制输出长度以加速响应）
     const lenHint = desired > 3

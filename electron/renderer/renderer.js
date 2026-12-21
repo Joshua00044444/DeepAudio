@@ -511,7 +511,8 @@ async function maybeAutoContinueRadio() {
     addChat('info', '📻 电台自动续播下一批...');
     const countSel = $('#rec-count-select');
     const count = countSel ? parseInt(countSel.value) || 3 : 3;
-    const r = await api('/api/radio/next', { count });
+    // ★ v3.11.1: 携带场景/探索度
+    const r = await api('/api/radio/next', { count, ...currentSceneExplore() });
     if (r.success && r.decision?.play?.length) {
       const res = await playTracksQueue(r.decision.play);
       if (!res.resolved) addChat('info', '⚠ 续播歌曲暂时无法解析播放地址');
@@ -1515,7 +1516,8 @@ async function requestBatchFromIntent(prompt) {
   const countSel = $('#rec-count-select');
   const count = countSel ? parseInt(countSel.value) || 3 : 3;
   try {
-    const r = await api('/api/nl', { text, count });
+    // ★ v3.11.1: 携带场景/探索度
+    const r = await api('/api/nl', { text, count, ...currentSceneExplore() });
     if (r.success && r.decision?.play?.length) {
       const res = await playTracksQueue(r.decision.play);
       if (!res.resolved) addChat('info', '⚠ 新一批推荐暂时无法解析播放地址');
@@ -1530,6 +1532,28 @@ async function requestBatchFromIntent(prompt) {
 // ---------------------------------------------------------------------------
 // Send message
 // ---------------------------------------------------------------------------
+
+// ★ v3.11.1: 场景/心情模板 + 探索度 — 输入栏下拉，localStorage 记忆（da_scene / da_explore）
+function currentSceneExplore() {
+  const s = $('#scene-select');
+  const e = $('#explore-select');
+  return {
+    scene: s ? s.value : 'default',
+    explore: e ? parseInt(e.value, 10) || 30 : 30,
+  };
+}
+
+(function initSceneExplore() {
+  const s = $('#scene-select');
+  const e = $('#explore-select');
+  const savedScene = localStorage.getItem('da_scene');
+  const savedExplore = localStorage.getItem('da_explore');
+  if (s && savedScene) s.value = savedScene;
+  if (e && savedExplore) e.value = savedExplore;
+  s?.addEventListener('change', () => localStorage.setItem('da_scene', s.value));
+  e?.addEventListener('change', () => localStorage.setItem('da_explore', e.value));
+})();
+
 async function handleSend() {
   const input = $('#user-input');
   const text = input.value.trim();
@@ -1561,7 +1585,8 @@ async function handleSend() {
   try {
     const countSel = $('#rec-count-select');
     const count = countSel ? parseInt(countSel.value) || 3 : 3;
-    const r = await api('/api/nl', { text, count });
+    // ★ v3.11.1: 携带场景/探索度
+    const r = await api('/api/nl', { text, count, ...currentSceneExplore() });
     if (r.success && r.decision) {
       const playCount = r.decision.play?.length || 0;
       if (playCount > 0) {

@@ -10,6 +10,7 @@ import logger from './logger.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SCENES, exploreInstruction, normalizeScene, normalizeExplore } from '../layer3-context/scene-presets.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -163,7 +164,20 @@ function buildUserSlot(slots) {
       if (Array.isArray(s.lastBatch) && s.lastBatch.length > 0) {
         radioLines.push(`- 上一批推荐：${s.lastBatch.map(t => `${t.artist || ''} - ${t.title || ''}`.trim()).filter(Boolean).join(' / ')}`);
       }
+      // ★ v3.11.1: 上次场景（供延续/对比参考）
+      if (s.lastScene) radioLines.push(`- 上一批场景：${s.lastScene}`);
       if (radioLines.length > 0) lines.push(`## 电台当前状态\n${radioLines.join('\n')}`);
+    }
+
+    // ★ v3.11.1: 场景/心情模板 + 探索度指令
+    if (slots.state.radio?.session?.scene && slots.state.radio.session.scene !== 'default') {
+      const sc = SCENES[normalizeScene(slots.state.radio.session.scene)];
+      if (sc && sc.prompt) lines.push(`## 场景/心情：${sc.label}\n${sc.prompt}`);
+    }
+    if (slots.state.radio?.session && Number.isFinite(Number(slots.state.radio.session.explore))) {
+      const e = normalizeExplore(slots.state.radio.session.explore);
+      const instr = exploreInstruction(e);
+      if (instr) lines.push(`## 探索度：${e}/100\n${instr}`);
     }
 
     // ★ v3.8.0: 反馈排除（用户刚跳过/不喜欢的歌曲，避免再推）

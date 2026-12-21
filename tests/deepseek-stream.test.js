@@ -126,4 +126,23 @@ describe('nl-handler 流式契约（v3.11.0）', () => {
     expect(r.success).toBe(true);
     expect(onsays).toEqual(['规则播报']);
   });
+
+  it('★ v3.11.1: scene/explore 透传到 callLLM 与 recordRadioTurn', async () => {
+    const deepseek = await import('../layer2-local-brain/deepseek.js');
+    const callSpy = vi.spyOn(deepseek, 'callLLM').mockResolvedValue({
+      decision: { say: 'ok', play: [], reason: '', trace_id: 't' },
+      mode: 'llm',
+      latency_ms: 1,
+      uid: null,
+      sayEmitted: false,
+    });
+
+    await handleNaturalLanguage('x', { count: 6, scene: 'midnight', explore: 60 });
+    expect(callSpy).toHaveBeenCalledWith(expect.objectContaining({
+      userInput: 'x',
+      count: 6,
+      scene: 'midnight',
+      explore: 60,
+    }));
+  });
 });

@@ -226,6 +226,7 @@ CREATE TABLE IF NOT EXISTS ncm_sync_state (
 );
 
 -- ★ v3.8.0: 电台会话状态（不再依赖蒸馏画像，保存会话风格/已推荐历史用于去重）
+-- ★ v3.11.1: scene/explore — 场景模板与探索度（随 /api/nl options 持久化）
 CREATE TABLE IF NOT EXISTS radio_sessions (
   uid             TEXT PRIMARY KEY,
   style           TEXT,
@@ -233,6 +234,8 @@ CREATE TABLE IF NOT EXISTS radio_sessions (
   played_json     TEXT,
   last_batch_json TEXT,
   batch_size      INTEGER DEFAULT 3,
+  scene           TEXT,
+  explore         INTEGER,
   updated_at      INTEGER NOT NULL
 );
 `;
@@ -290,6 +293,8 @@ export async function initDB() {
   // 建表（CREATE TABLE IF NOT EXISTS 对已存在的表是 no-op）
   _db.exec(SCHEMA);
 
+  // ★ v3.11.1: 迁移 — radio_sessions 加 scene/explore 列（旧库升级）
+  migrateRadioSessionSceneExplore(_db);
   // ★ v3.2: 迁移 — 为 plays/messages/ncm_songs 添加 uid 列 + 重建 ncm_songs 三字段主键
   // ★ 必须在 INDEXES 之前执行，否则索引引用 uid 列会报 "no such column: uid"
   migrateUidColumns(_db);
@@ -426,6 +431,27 @@ function migrateUidColumns(db) {
     logger.info(`migrateUidColumns: ncm_songs rebuilt — ${count?.cnt || 0} rows`);
   } catch (e) {
     logger.error('migrateUidColumns: failed', { error: e.message });
+  }
+}
+
+/**
+ * ★ v3.11.1: radio_sessions 加 scene/explore 列（v3.11.1 之前建的库升级）。
+ * 新建库已包含该列（SCHEMA 中定义），此函数仅处理旧库。
+ */
+function migrateRadioSessionSceneExplore(db) {
+  try {
+    const cols = db.prepare("PRAGMA table_info('radio_sessions')").all();
+    if (cols.length === 0) return;
+    if (!cols.some(c => c.name === 'scene')) {
+      db.exec('ALTER TABLE radio_sessions ADD COLUMN scene TEXT');
+      logger.info('migrateRadioSessionSceneExplore: added scene column to radio_sessions');
+    }
+    if (!cols.some(c => c.name === 'explore')) {
+      db.exec('ALTER TABLE radio_sessions ADD COLUMN explore INTEGER');
+      logger.info('migrateRadioSessionSceneExplore: added explore column to radio_sessions');
+    }
+  } catch (e) {
+    logger.warn('migrateRadioSessionSceneExplore: failed', { error: e.message });
   }
 }
 
