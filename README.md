@@ -67,8 +67,8 @@ DeepAudio：深夜的雨天来点情绪流淌的音乐吧～ 为你挑选了三�
                    ▼
 ┌──────────────────────────────────────────────┐
 │ layer3-context               Context Window  │
-│   电台会话 + 候选池 → DeepSeek API → Zod     │
-│   ★ 数量 3/6/9 可变，不编造 song_id            │
+│   电台会话 + 候选池 → DeepSeek 流式 API → Zod │
+│   ★ say 字段增量解码，首句播报 <1.5s 上屏       │
 └──────────────────┬───────────────────────────┘
                    │
                    ▼
@@ -91,12 +91,12 @@ DeepAudio：深夜的雨天来点情绪流淌的音乐吧～ 为你挑选了三�
 ## 核心特性
 
 ### 🎵 AI 推荐 + 即时展示
-- 自然语言输入 → DeepSeek 实时返回 3 / 6 / 9 首推荐（DJ 播报 + 推荐理由 + 歌曲赏析 + 来源标签）
-- **展示与播放分离**：推荐结果通过 SSE 1-2 秒即时推送前端，不等待网络解析
-- **电台式推荐（v3.8.0）**：逐步弃用品味蒸馏画像，改为「电台会话状态 + 真实候选池」；LLM 作为 DJ 根据多轮对话、收藏候选抽样、每日推荐、最近跳过/不喜欢反馈，直接编排歌单并标注来源（收藏 / 每日推荐 / 探索）
+- **流式输出（v3.11.0）**：DeepSeek `stream:true` + say 字段增量解码，DJ 播报首句 **<1.5s** 上屏，推荐卡片随后补齐；流式失败自动回退整包模式，再降级规则模式
+- 自然语言输入 → 返回 3 / 6 / 9 首推荐（DJ 播报 + 推荐理由 + 歌曲赏析 + 来源标签）
+- **展示与播放分离**：推荐结果通过 SSE 实时推送前端，不等待播放地址解析
+- **电台式推荐（v3.8.0）**：弃用品味蒸馏画像，改为「电台会话状态 + 真实候选池」；LLM 作为 DJ 根据多轮对话、收藏候选抽样、每日推荐、最近跳过/不喜欢反馈，直接编排歌单并标注来源（收藏 / 每日推荐 / 探索）
 - **网易云每日推荐接入**：同步时缓存当日推荐歌曲/歌单，作为真实候选注入上下文
-- **语音对话**：DeepSeek ASR 语音输入 + DeepSeek TTS 朗读回答（含浏览器语音合成兜底）
-- DeepSeek 不可用时自动降级为规则模式（从本地候选池选取，不再依赖蒸馏）
+- **语音对话**：DeepSeek ASR 语音输入 + DeepSeek TTS 朗读回答（含浏览器语音合成兜底）；TTS 播报压低音乐音量（ducking），不暂停播放
 
 ### 📻 电台会话（替代品味蒸馏）
 - 新增 `radio_sessions` 表：记录电台风格、已推荐历史与上一批歌曲，用于跨轮延续与去重
@@ -118,8 +118,14 @@ DeepAudio：深夜的雨天来点情绪流淌的音乐吧～ 为你挑选了三�
 ### 🎨 桌面 GUI
 - 深色 Spotify 风格主题、LED 时钟
 - Tab 标签页（聊天 / 歌曲库）、实时搜索
-- SSE 实时推送：播放状态每秒 + DJ 播报 + 推荐卡片 + 登录状态
+- SSE 实时推送：播放状态每秒 + 流式 DJ 播报 + 推荐卡片 + 登录状态
 - Web Audio API 淡入淡出
+
+### 🔒 安全（v3.10.5 加固）
+- 服务仅绑定 `127.0.0.1:21370`，不暴露局域网
+- `/api/audio` 音频代理仅转发网易云 CDN 白名单域名（防开放代理 SSRF）
+- Cookie 仅存本机 `state.db`，**不随备份导出**；数据按登录用户 UID 隔离
+- PowerShell 参数转义 / 渲染层 HTML+属性统一转义 / SQL 全参数化（均有单测守卫）
 
 ---
 
@@ -147,38 +153,40 @@ DeepAudio：深夜的雨天来点情绪流淌的音乐吧～ 为你挑选了三�
 ```
 deepaudio/
 ├── docs/                      # 需求与开发文档
-│   ├── REQUIREMENTS.md        # 需求文档（v3.10.3）
-│   ├── DEVELOPMENT.md         # 开发文档（v3.10.3，含完整版本演进史）
+│   ├── REQUIREMENTS.md        # 需求文档（v3.11.0）
+│   ├── DEVELOPMENT.md         # 开发文档（v3.11.0，含完整版本演进史）
 │   └── ...
 ├── config/
-│   ├── secrets.json           # DeepSeek API Key
+│   ├── secrets.json           # DeepSeek API Key（gitignore，不进仓库）
 │   └── secrets.example.json
 ├── electron/                  # 桌面 GUI
-│   ├── main.js                # Node HTTP 服务 + REST API + SSE
+│   ├── main.js                # Node HTTP 服务（仅绑定 127.0.0.1）+ REST API + SSE
+│   ├── audio-proxy.js         # ★ 音频代理（域名白名单防 SSRF，纯逻辑可单测）
 │   └── renderer/
 │       ├── index.html         # 主界面（含语音输入/播报、推荐数量选择）
 │       ├── playback-intent.js # ★ 播放意图解析（纯逻辑，可单测）
-│       ├── renderer.js        # 前端逻辑（fetch + SSE + HTML5 Audio + 语音对话）
+│       ├── renderer.js        # 前端逻辑（fetch + SSE + HTML5 Audio + 流式播报气泡 + 语音对话）
 │       └── style.css          # 深色主题样式
-├── tests/                     # vitest 单元测试 + tests/e2e 可重复浏览器回归脚本
+├── tests/                     # vitest 单元测试（12 文件/58 用例）+ tests/e2e 可重复浏览器回归脚本
 ├── layer1-external/           # 第一层：外部上下文
 │   ├── ncm/                   # 网易云账号对接（登录/同步/单飞同步服务/每日推荐/cookie）
-│   ├── brain/                 # DeepSeek API 封装（对话 / ASR / TTS）
+│   ├── brain/                 # DeepSeek API 封装（对话 chatStream 流式/整包 / ASR / TTS）
 │   ├── music/                 # 网易云音乐 API（搜索/直链/5级音质降级/相似歌曲）
 │   └── voice/                 # TTS / 天气
 ├── layer2-local-brain/        # 第二层：本地大脑
 │   ├── nl-handler.js          # 自然语言处理（展示优先 + 对话落库 + 电台记录）
 │   ├── radio-session.js       # ★ 电台会话状态 + 候选池构建（v3.8.0）
 │   ├── radio-continue.js      # ★ 自动续播请求编排（v3.10.3）
-│   ├── backup.js              # ★ 跨设备备份导出/导入（v3.10.3）
-│   ├── deepseek.js            # LLM 调用中枢（可变数量 + 候选池规则 fallback）
+│   ├── backup.js              # ★ 跨设备备份导出/导入（事务化，v3.10.3）
+│   ├── deepseek.js            # LLM 调用中枢（流式优先→整包→规则三级链，v3.11.0）
 │   ├── player.js              # 播放控制 + 队列 + 反馈事件
 │   ├── scheduler.js           # Cron 调度
 │   ├── state.js               # SQLite 建表 + Schema 迁移 + 原子落盘
-│   ├── context.js             # 电台上下文拼装（候选池/电台状态/最近对话）
+│   ├── context.js             # 电台上下文拼装（候选池/电台状态/最近对话/本地时间）
 │   └── logger.js              # pino 日志
 ├── layer3-context/            # 第三层：Context Window
 │   ├── window.js              # buildContextWindow() 按 UID 注入电台上下文
+│   ├── say-extractor.js       # ★ 流式 say 字段增量解码器（状态机，可单测，v3.11.0）
 │   ├── parser.js              # 可变数量 Zod 校验 + 兜底
 │   └── prompts/persona.md     # 电台 DJ 角色（可热更新）
 ```
@@ -206,7 +214,7 @@ deepaudio/
 ## 测试
 
 ```bash
-npm run test:run      # 单元测试（vitest，8 文件 / 33 用例）
+npm run test:run      # 单元测试（vitest，12 文件 / 58 用例）
 npm run test:e2e      # 可重复浏览器 E2E（自动启停服务/备份恢复 state.db/真实点击/截图）
 ```
 
@@ -216,10 +224,10 @@ E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifac
 
 工作流：`.github/workflows/ci.yml`
 
-- **push / pull_request**：自动运行 `npm ci` + `npm run test:run`（29 个单测用例）。
+- **push / pull_request**：自动运行 `npm ci` + `npm run test:run`（58 个单测用例）。
 - **可选 E2E**：手动触发 `workflow_dispatch` 并勾选 `run_e2e=true`，需在仓库 Secrets 配置：
   - `DEEPSEEK_SECRETS_JSON`：`config/secrets.json` 的完整 JSON 内容（DeepSeek API Key / Base URL / Model）
-  - `E2E_STATE_DB_B64`：本机已登录 `layer2-local-brain/state.db` 的 base64（含网易云 Cookie 与缓存，用于自动登录与同步；请仅在私有仓库配置）
+  - `E2E_STATE_DB_B64`：本机已登录 `layer2-local-brain/state.db` 的 base64（⚠️ 含网易云 Cookie 明文，仅用于自动登录与同步；请仅在私有仓库配置）
   - 工作流会自动安装 Chrome、运行 `npm run test:e2e`，并上传 `tests/e2e/artifacts/**/*.png` 截图（不上传备份 JSON/state.db）。
 - **真实麦克风人工冒烟**（无头 CI 无法覆盖物理麦克风/系统权限弹窗）：在桌面浏览器打开应用，允许麦克风权限，点击 🎤 说“播放收藏/播放第一首”，确认出现 `🎤 识别结果：…` 并执行对应播放操作。
 
@@ -227,7 +235,11 @@ E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifac
 
 ## 版本
 
-当前版本：**v3.10.3**（2026-12-17）
+当前版本：**v3.11.0**（2026-12-18）
+
+- **v3.11.0** 流式输出：DJ 播报首句 <1.5s 上屏，流式失败自动回退整包模式
+- **v3.10.5** 安全加固：回环绑定、音频代理白名单（SSRF）、注入转义、备份事务化、死代码清理
+- 下一迭代：v3.11.1 场景/心情模板 + 探索度控制
 
 详见 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) 完整版本演进史。
 
