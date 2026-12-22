@@ -27,6 +27,46 @@ describe('清理与文档校正守卫（v3.10.3）', () => {
     expect(src).not.toMatch(/INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM/i);
   });
 
+  it('★ 密钥单一来源：DEEPSEEK_API_KEY 只能从 config/secrets.json 读取，全局统一经 brain/client.js 分发', () => {
+    // 收集全部源码文件（layer1/2/3 + electron），存相对路径
+    const files = [];
+    const walk = (dir, base) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (['node_modules', 'artifacts'].includes(e.name)) continue;
+        const p = path.join(dir, e.name);
+        const rel = (base ? base + '/' : '') + e.name;
+        if (e.isDirectory()) walk(p, rel);
+        else if (/\.(js|mjs)$/.test(e.name)) files.push(rel);
+      }
+    };
+    for (const d of ['layer1-external', 'layer2-local-brain', 'layer3-context', 'electron']) {
+      walk(path.join(ROOT, d), d);
+    }
+    const rel = files.map(f => ({ f, src: fs.readFileSync(path.join(ROOT, f), 'utf8') }));
+
+    // 1) 唯一读取点：真正读 secrets.json 的文件只能是 brain/client.js
+    //    （speech.js 注释里提到 secrets.json 但没有读取逻辑，允许通过）
+    const readers = rel.filter(({ src }) => /secrets\.json/.test(src) && /readFileSync|existsSync/.test(src));
+    expect(readers.map(x => x.f)).toEqual(['layer1-external/brain/client.js']);
+
+    // 2) 分发链：除 client.js 外，只有 speech.js（ASR/TTS）经 getSecrets 获取 Key，
+    //    且必须 import 自 brain/client.js（禁止自行读取）
+    const secretRefs = rel.filter(({ f, src }) => f !== 'layer1-external/brain/client.js' && /getSecrets|loadSecrets/.test(src));
+    expect(secretRefs.map(x => x.f)).toEqual(['layer1-external/brain/speech.js']);
+    expect(read('layer1-external/brain/speech.js')).toMatch(/import\s*{\s*getSecrets\s*}\s*from\s*'\.\/client\.js'/);
+
+    // 3) 禁止环境变量读取 Key（配置只有 secrets.json 一个来源）
+    expect(rel.filter(({ src }) => /process\.env\.DEEPSEEK_API_KEY/.test(src)).map(x => x.f)).toEqual([]);
+
+    // 4) 禁止硬编码 Key（sk- + 20 位以上 hex/字母数字）
+    expect(rel.filter(({ src }) => /sk-[0-9a-f]{20,}/i.test(src)).map(x => x.f)).toEqual([]);
+
+    // 5) Authorization 请求头只允许出现在 speech.js，且值必须来自 getSecrets()
+    const auth = rel.filter(({ src }) => /Authorization/.test(src));
+    expect(auth.map(x => x.f)).toEqual(['layer1-external/brain/speech.js']);
+    expect(auth[0].src).toMatch(/getSecrets\(\)/);
+  });
+
   it('SCHEMA 不再创建 taste_profile / genre_cache / ncm_playlist_sync / plays', () => {
     expect(SCHEMA).not.toMatch(/CREATE TABLE IF NOT EXISTS\s+(taste_profile|genre_cache|ncm_playlist_sync|plays)\b/);
     expect(SCHEMA).not.toMatch(/idx_plays_/);
