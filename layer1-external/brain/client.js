@@ -23,7 +23,9 @@ const MAX_RETRIES = 3;
 const RETRY_BACKOFF_MS = [1000, 4000, 16000];
 const TIMEOUT_MS = 30_000;
 // ★ v3.11.0: 流式整体耗时随生成长度增长，请求级超时放宽（客户端默认 30s 会截断长生成）
-const STREAM_TIMEOUT_MS = 120_000;
+// ★ v3.11.3: maxTokens 提升至 8192 后，长讲解生成可能超过 120s，进一步放宽
+const STREAM_TIMEOUT_MS = 240_000;
+const CHAT_TIMEOUT_MS = 120_000; // 整包模式：完整 JSON 需等全部生成完毕
 
 // ---------------------------------------------------------------------------
 // Cached secrets (read once)
@@ -105,6 +107,7 @@ export async function chat(messages, opts = {}) {
     jsonMode = true,
     temperature = 0.7,
     maxTokens = 4096,
+    timeoutMs = CHAT_TIMEOUT_MS, // ★ v3.11.3: 整包长生成可传入更长超时
   } = opts;
 
   const { model } = loadSecrets();
@@ -123,10 +126,11 @@ export async function chat(messages, opts = {}) {
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     try {
       logger.debug(`chat: attempt ${attempt + 1}/${MAX_RETRIES + 1}`);
-      const response = await client.chat.completions.create(params);
+      const response = await client.chat.completions.create(params, { timeout: timeoutMs });
       logger.debug('chat: success', {
         prompt_tokens: response.usage?.prompt_tokens,
         completion_tokens: response.usage?.completion_tokens,
+        finish_reason: response.choices?.[0]?.finish_reason,
       });
       return response;
     } catch (err) {
@@ -188,18 +192,22 @@ export async function chatStream(messages, opts = {}, onRawDelta) {
   const stream = await client.chat.completions.create(params, { timeout: STREAM_TIMEOUT_MS });
 
   let raw = '';
+  let finishReason = '';
   for await (const chunk of stream) {
-    const delta = chunk?.choices?.[0]?.delta?.content || '';
+    const choice = chunk?.choices?.[0];
+    const delta = choice?.delta?.content || '';
     if (delta) {
       raw += delta;
       if (onRawDelta) {
         try { onRawDelta(delta); } catch (e) { logger.warn('chatStream: onRawDelta error', { error: e.message }); }
       }
     }
+    if (choice?.finish_reason) finishReason = choice.finish_reason;
   }
 
   if (!raw) throw new Error('DeepSeek stream returned empty content');
-  logger.debug(`chatStream: done (${raw.length} chars)`);
+  // ★ v3.11.3: finish_reason=length 表示被 max_tokens 截断（parser 有截断修复安全网兜底）
+  logger.debug(`chatStream: done (${raw.length} chars, finish_reason=${finishReason || 'unknown'})`);
   return raw;
 }
 

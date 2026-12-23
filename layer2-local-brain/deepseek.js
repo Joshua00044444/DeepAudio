@@ -54,7 +54,9 @@ export async function callLLM({ userInput, contextSlots = {}, count = 3, scene, 
   } catch { /* ignore */ }
 
   const desired = normalizeCount(count);
-  const maxTokens = desired > 3 ? 6144 : 4096; // ★ v3.11.3: 3072→4096，容纳讲解型长 say
+  // ★ v3.11.3: 统一 8192（DeepSeek 输出上限档）——maxTokens 只是上限，不产生额外费用；
+  //   讲解型长 say + playNow + N 首赏析需要充足余量，截断由 parser 安全网兜底
+  const maxTokens = 8192;
   let partialEmitted = false; // 流式路径是否已推过 partial（跨流式/整包路径共享）
 
   try {
@@ -107,11 +109,13 @@ export async function callLLM({ userInput, contextSlots = {}, count = 3, scene, 
     }
 
     // 3) 整包模式（原有路径，chat 内部已有 3 次重试 + 指数退避）
+    //    ★ v3.11.3: 完整 JSON 需等全部生成完毕，传长超时（默认 30s 会掐断长生成）
     logger.debug('callLLM: sending to DeepSeek...');
     const response = await brainChat(messages, {
       jsonMode: true,
       temperature: 0.7,
       maxTokens,
+      timeoutMs: 120_000,
     });
 
     // 4) 解析响应
