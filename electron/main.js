@@ -907,10 +907,12 @@ async function handleAPI(req, res, body) {
           },
           onTracks: (tracks, decision, mode) => {
             // ★ 实时推送 LLM 推荐（DJ 播报已在 nl-say 推送，此处推送理由+赏析卡片）
+            // ★ v3.11.3: 携带 playNow（用户提到的歌曲 → 前端自动点播）
             broadcastSSE('nl-decision', {
               reason: decision?.reason || '',
               tracks: tracks.map(mapTrackDto),
               mode: mode || 'llm',
+              playNow: decision?.playNow ? mapTrackDto(decision.playNow) : null,
             });
           },
         });
@@ -922,6 +924,7 @@ async function handleAPI(req, res, body) {
             say: result.decision?.say || '',
             reason: result.decision?.reason || '',
             play: (result.decision?.play || []).map(mapTrackDto),
+            playNow: result.decision?.playNow ? mapTrackDto(result.decision.playNow) : null,
           },
           mode: result.mode,
           latency_ms: result.latency_ms,

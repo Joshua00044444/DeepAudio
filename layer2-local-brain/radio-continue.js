@@ -45,6 +45,7 @@ export async function requestRadioNext({ body = {}, handleNaturalLanguage, onSay
       say: result.decision?.say || '',
       reason: result.decision?.reason || '',
       play: (result.decision?.play || []).map(mapTrackDto),
+      playNow: result.decision?.playNow ? mapTrackDto(result.decision.playNow) : null, // ★ v3.11.3
     },
     mode: result.mode,
     latency_ms: result.latency_ms,

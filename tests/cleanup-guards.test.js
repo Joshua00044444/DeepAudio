@@ -27,6 +27,15 @@ describe('清理与文档校正守卫（v3.10.3）', () => {
     expect(src).not.toMatch(/INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM/i);
   });
 
+  it('★ v3.11.3: persona 支持 playNow 点播且不再限制 say 长度（流式讲解）', () => {
+    const persona = read('layer3-context/prompts/persona.md');
+    expect(persona).toMatch(/playNow/);
+    expect(persona).toMatch(/流式逐句上屏/);
+    // 旧约束不得回潮：say 曾被硬性限制为 1-2 句/100 字，导致讲解类对话过于简短
+    expect(persona).not.toMatch(/不超过 ?100 ?字/);
+    expect(persona).not.toMatch(/1-2 句/);
+  });
+
   it('★ 密钥单一来源：DEEPSEEK_API_KEY 只能从 config/secrets.json 读取，全局统一经 brain/client.js 分发', () => {
     // 收集全部源码文件（layer1/2/3 + electron），存相对路径
     const files = [];

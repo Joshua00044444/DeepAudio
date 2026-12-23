@@ -270,10 +270,15 @@ sse.addEventListener('nl-say', (e) => {
 });
 
 sse.addEventListener('nl-decision', (e) => {
-  const { reason, tracks, mode } = JSON.parse(e.data);
+  const { reason, tracks, mode, playNow } = JSON.parse(e.data);
   _recommendationTracks = tracks || [];  // ★ 缓存供播放按钮使用
   if (reason) showReasonCard(reason, mode);
   if (tracks && tracks.length > 0) showAppreciationCards(tracks);
+  // ★ v3.11.3: 歌名点播识别 — 用户消息提到具体歌曲时自动播放（搜索兜底，不阻塞卡片渲染）
+  if (playNow && (String(playNow.song_id || '').trim() || String(playNow.title || '').trim())) {
+    addChat('info', `▶ 为你点播：${playNow.artist || ''} - ${playNow.title || ''}`.trim());
+    playOneTrack(playNow).catch(() => {});
+  }
 });
 
 // ---------------------------------------------------------------------------

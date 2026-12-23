@@ -54,7 +54,7 @@ export async function callLLM({ userInput, contextSlots = {}, count = 3, scene, 
   } catch { /* ignore */ }
 
   const desired = normalizeCount(count);
-  const maxTokens = desired > 3 ? 6144 : 3072;
+  const maxTokens = desired > 3 ? 6144 : 4096; // ★ v3.11.3: 3072→4096，容纳讲解型长 say
   let partialEmitted = false; // 流式路径是否已推过 partial（跨流式/整包路径共享）
 
   try {
@@ -62,10 +62,11 @@ export async function callLLM({ userInput, contextSlots = {}, count = 3, scene, 
     const messages = await buildContextWindow({ ...contextSlots, scene, explore });
 
     // 2) 追加用户本轮输入 + 推荐数量/输出长度要求（控制输出长度以加速响应）
+    //    ★ v3.11.3: say 按输入类型分级——提问/闲聊完整讲解，点歌简短衔接
     const lenHint = desired > 3
       ? '每首 intro 精简到 40~70 字，reason 20~50 字'
       : '每首 intro 控制在 80~120 字，reason 20~50 字';
-    const countHint = `\n\n[本次要求：play 数组请返回 ${desired} 首歌曲；${lenHint}；整体 reason 40~100 字]`;
+    const countHint = `\n\n[本次要求：play 数组请返回 ${desired} 首歌曲；${lenHint}；整体 reason 40~100 字；say 按用户输入类型分级——提问/闲聊/求讲解时给出完整讲解（4~10 句、200~400 字，讲透故事与背景），点歌/换一批时 1~3 句衔接；若用户提到具体歌曲名且语境是想听/讨论它，请在 playNow 字段给出该歌]`;
     messages.push({ role: 'user', content: userInput + countHint });
 
     const traceId = contextSlots.trace?.trace_id || generateTraceId();

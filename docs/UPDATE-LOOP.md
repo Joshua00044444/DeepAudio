@@ -166,6 +166,7 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | #15 | v3.11.1 | 场景/心情模板 + 探索度控制 | 新增 `scene-presets.js`（6 场景 + 0/30/60/100 档位 + 归一化回退 + 配额/指令映射）；radio_sessions 加 scene/explore 列（自动迁移+备份同步）；buildRadioContext 按探索度调候选池配额；context.js 注入场景/探索度指令；`/api/nl`·`/api/radio/next` 全链路透传并持久化；输入栏两下拉（localStorage 记忆）+ 三发送路径携带 | `npm run test:run` 67 passed（新增 scene-presets 6 + 探索度配额/持久化/备份列/透传 4）；node --check 全过；冒烟：旧库自动加列 + 带 scene/explore 的 `/api/nl` 兜底正常 |
 | #16 | v3.11.2 | 电台历史统计可视化 | 新增 `radio-stats.js` 纯模块（曲库/推荐历史/喜爱/反馈计数/Top艺人/每日推荐新鲜度，全只读即时 SQL）；`/api/radio/stats` 端点（未登录 401）；顶栏 📊 统计面板（与队列面板互斥，sync-done 联动刷新）；cleanup-guards 增「无蒸馏引用 + 无写入语句」守卫 | `npm run test:run` 72 passed（新增 radio-stats 口径一致 4 + 蒸馏守卫 1）；node --check 全过；冒烟 401 拦截与面板上线确认 |
 | #17 | v3.11.0–v3.11.2 | E2E v3 专项套件 + 缺陷修复 | 新增 `run-e2e.mjs --mode=v3`（假登录通道 DEEPAUDIO_E2E_FAKE_LOGIN + 确定性种子数据，9 用例：会话恢复/统计口径与互斥/下拉持久化/NL 兜底单播报/透传落库/越界回退/流式气泡/sync 联动/控制台零错误）；发现并修复：① 面板硬编码 top 遮挡队列徽标（改为动态对齐 tab-nav 下沿 + 队列徽标点击互斥补齐）② 无 Key 环境 TTS 每次播报发必败请求（/api/tts 返回 501 + 前端会话内记住改浏览器合成） | `npm run test:e2e:v3` 9/9 通过；`npm run test:run` 72 passed 回归全绿 |
+| #18 | v3.11.3 | 讲解增强 + 歌名点播识别 | persona say 按输入类型分级（提问/闲聊完整讲解 200~400 字流式上屏，点歌 1~3 句衔接）；新增 playNow 字段（用户提到具体歌名自动点播：候选池优先 → 搜索兜底）；parser playNow 三态 + JSON 截断修复安全网（say 流式提取 + 平衡括号抢救 play/playNow，截断不丢已生成内容）；maxTokens 3072→4096；真机发现长讲解致 JSON 截断全丢 → 安全网兜住 | `npm run test:run` 81 passed（parser playNow 4 + 截断修复 3 + persona 守卫 1）；node --check 全过；D:\DeepAudio 真机验证进行中 |
 
 **下一迭代排期**（对应 REQUIREMENTS §0.3）：
 
