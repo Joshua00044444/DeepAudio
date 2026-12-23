@@ -896,6 +896,7 @@ async function handleAPI(req, res, body) {
           count: body.count,
           scene: body.scene,      // ★ v3.11.1: 场景模板 key（非法值在 scene-presets 归一化回退）
           explore: body.explore,  // ★ v3.11.1: 探索度 0/30/60/100
+          sayLen: body.sayLen,    // ★ v3.11.4: 讲解长度 brief/standard/detailed
           onSay: (say, meta) => {
             // ★ v3.11.0: 透传流式标志（stream/final），前端据此做增量气泡
             broadcastSSE('nl-say', {

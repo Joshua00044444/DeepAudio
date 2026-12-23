@@ -26,6 +26,95 @@ let _ttsPrevVolume = null;
 let _ttsPending = false;
 let _ttsFallbackUtter = null;
 let _ttsServerUnavailable = false; // ★ 服务端 TTS 不可用（501 未配置 Key）→ 本页会话内直接浏览器合成
+
+// ★ v3.11.4: 流式 TTS — say 边生成边按句朗读（句子队列 + 串行播放 worker）
+let _ttsStreamSpokenUpTo = 0;   // 已入队的累计字符数
+let _ttsStreamQueue = [];       // 待朗读句子
+let _ttsStreamActive = false;   // 当前处于流式朗读会话
+let _ttsWorkerRunning = false;
+
+function splitSentences(text) {
+  return String(text).split(/(?<=[。！？；…])/).map(s => s.trim()).filter(Boolean);
+}
+
+function ttsStreamStart() {
+  _ttsStreamSpokenUpTo = 0;
+  _ttsStreamQueue = [];
+  _ttsStreamActive = true;
+  duckMusicForTts();
+}
+
+// 喂入累计 say：把新完成的句子入队（最后一段可能未完句，先不入队）
+function ttsStreamFeed(cumulative) {
+  if (!_ttsStreamActive || !cumulative) return;
+  const pending = String(cumulative).slice(_ttsStreamSpokenUpTo);
+  const parts = splitSentences(pending);
+  const tail = parts.length ? parts[parts.length - 1] : '';
+  const complete = parts.slice(0, -1);
+  for (const s of complete) _ttsStreamQueue.push(s);
+  _ttsStreamSpokenUpTo = cumulative.length - tail.length;
+  __ttsWorker();
+}
+
+// 流结束：把剩余尾巴入队并结束会话（worker 排空后恢复音量）
+function ttsStreamEnd(cumulative) {
+  if (!cumulative) { _ttsStreamActive = false; return; }
+  const pending = String(cumulative).slice(_ttsStreamSpokenUpTo).trim();
+  if (pending) _ttsStreamQueue.push(pending);
+  _ttsStreamActive = false;
+  __ttsWorker();
+}
+
+function ttsStreamAbort() {
+  _ttsStreamQueue = [];
+  _ttsStreamActive = false;
+}
+
+async function __ttsWorker() {
+  if (_ttsWorkerRunning) return;
+  _ttsWorkerRunning = true;
+  while (_ttsStreamQueue.length) {
+    const sentence = _ttsStreamQueue.shift();
+    await speakChunk(sentence);
+    if (!_ttsEnabled) break;
+  }
+  _ttsWorkerRunning = false;
+  if (!_ttsStreamActive && !_ttsQueueHasPending()) finishTts();
+}
+
+function _ttsQueueHasPending() { return _ttsStreamQueue.length > 0; }
+
+// 单句合成+播放（服务端优先，失败回浏览器合成）；不触碰全局 duck 状态（流开始时已压低）
+async function speakChunk(text) {
+  if (!text.trim()) return;
+  try {
+    if (!_ttsServerUnavailable) {
+      const resp = await fetch(`${API}/api/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      if (resp.status === 501) _ttsServerUnavailable = true;
+      if (resp.ok) {
+        const blob = await resp.blob();
+        if (blob.size > 100) {
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          _ttsAudio = audio;
+          await audio.play().catch(() => { throw new Error('play rejected'); });
+          await new Promise((resolve) => { audio.onended = resolve; audio.onerror = resolve; });
+          URL.revokeObjectURL(url);
+          if (_ttsAudio === audio) _ttsAudio = null;
+          return;
+        }
+      }
+    }
+    speakWithBrowser(text);
+  } catch {
+    _ttsAudio = null;
+    speakWithBrowser(text);
+  }
+}
 let _voiceState = 'idle'; // idle | recording | recognizing
 let _mediaStream = null;
 let _voiceCtx = null;
@@ -255,6 +344,11 @@ sse.addEventListener('nl-say', (e) => {
   if (!say) return;
   if (stream && !final) {
     upsertStreamSay(say);
+    // ★ v3.11.4: 流式 TTS — 完整句子随生成逐句朗读
+    if (_ttsEnabled) {
+      if (!_ttsStreamActive) ttsStreamStart();
+      ttsStreamFeed(say);
+    }
     return;
   }
   // final / 非流式整包
@@ -266,18 +360,47 @@ sse.addEventListener('nl-say', (e) => {
     addChat('dj', say);
   }
   _streamSayTextEl = null;
-  speakReply(say);
+  if (stream) {
+    // ★ v3.11.4: 流式收尾 — 剩余尾巴入队，朗读由 worker 排空后自动恢复音量
+    if (_ttsEnabled) ttsStreamEnd(say); else ttsStreamAbort();
+  } else {
+    speakReply(say); // 非流式整包保持原行为
+  }
 });
+
+// ★ v3.11.4: playNow 边界行为 — 正在播放时点播需确认（点击确认条 / 语音「确认切换」）
+let _pendingPlayNow = null;
+const PENDING_PLAYNOW_TTL = 120000;
+
+function doPendingPlayNow() {
+  if (!_pendingPlayNow) return;
+  const t = _pendingPlayNow.track;
+  _pendingPlayNow = null;
+  addChat('info', `▶ 已切换点播：${t.artist || ''} - ${t.title || ''}`.trim());
+  playOneTrack(t).catch(() => {});
+}
 
 sse.addEventListener('nl-decision', (e) => {
   const { reason, tracks, mode, playNow } = JSON.parse(e.data);
   _recommendationTracks = tracks || [];  // ★ 缓存供播放按钮使用
   if (reason) showReasonCard(reason, mode);
   if (tracks && tracks.length > 0) showAppreciationCards(tracks);
-  // ★ v3.11.3: 歌名点播识别 — 用户消息提到具体歌曲时自动播放（搜索兜底，不阻塞卡片渲染）
+  // ★ v3.11.3/v3.11.4: 歌名点播识别 — 空闲时自动播放；正在播放时走确认流（点确认条或说「确认切换」）
   if (playNow && (String(playNow.song_id || '').trim() || String(playNow.title || '').trim())) {
-    addChat('info', `▶ 为你点播：${playNow.artist || ''} - ${playNow.title || ''}`.trim());
-    playOneTrack(playNow).catch(() => {});
+    const busy = currentStatus.current && (currentStatus.state === 'playing' || currentStatus.state === 'fetching');
+    if (busy) {
+      _pendingPlayNow = { track: playNow, at: Date.now() };
+      const tip = addChat('info', `⏸ 检测到你提到《${playNow.title || ''}》，当前正在播放中。点击此条确认切换，或说「确认切换」`);
+      const bubble = tip?.parentElement;
+      if (bubble) {
+        bubble.style.cursor = 'pointer';
+        bubble.addEventListener('click', () => doPendingPlayNow());
+      }
+      speakWithBrowser('检测到你提到新歌，正在播放中，说确认切换即可换歌');
+    } else {
+      addChat('info', `▶ 为你点播：${playNow.artist || ''} - ${playNow.title || ''}`.trim());
+      playOneTrack(playNow).catch(() => {});
+    }
   }
 });
 
@@ -1250,6 +1373,7 @@ function stopTts(resumeMusic = false) {
     try { window.speechSynthesis.cancel(); } catch {}
     _ttsFallbackUtter = null;
   }
+  ttsStreamAbort(); // ★ v3.11.4: 清空流式朗读队列
   if (resumeMusic) finishTts();
 }
 
@@ -1634,25 +1758,31 @@ async function requestBatchFromIntent(prompt) {
 // Send message
 // ---------------------------------------------------------------------------
 
-// ★ v3.11.1: 场景/心情模板 + 探索度 — 输入栏下拉，localStorage 记忆（da_scene / da_explore）
+// ★ v3.11.1/v3.11.4: 场景 + 探索度 + 讲解长度 — 输入栏下拉，localStorage 记忆
 function currentSceneExplore() {
   const s = $('#scene-select');
   const e = $('#explore-select');
+  const l = $('#saylen-select');
   return {
     scene: s ? s.value : 'default',
     explore: e ? parseInt(e.value, 10) || 30 : 30,
+    sayLen: l ? l.value : 'standard',
   };
 }
 
 (function initSceneExplore() {
   const s = $('#scene-select');
   const e = $('#explore-select');
+  const l = $('#saylen-select');
   const savedScene = localStorage.getItem('da_scene');
   const savedExplore = localStorage.getItem('da_explore');
+  const savedSayLen = localStorage.getItem('da_saylen');
   if (s && savedScene) s.value = savedScene;
   if (e && savedExplore) e.value = savedExplore;
+  if (l && savedSayLen) l.value = savedSayLen;
   s?.addEventListener('change', () => localStorage.setItem('da_scene', s.value));
   e?.addEventListener('change', () => localStorage.setItem('da_explore', e.value));
+  l?.addEventListener('change', () => localStorage.setItem('da_saylen', l.value));
 })();
 
 async function handleSend() {
@@ -1661,6 +1791,16 @@ async function handleSend() {
   if (!text) return;
   input.value = '';
   addChat('user', text);
+
+  // ★ v3.11.4: playNow 待确认状态 — 用户说「确认切换/确定/换歌」即执行（2 分钟内有效）
+  if (_pendingPlayNow && Date.now() - _pendingPlayNow.at < PENDING_PLAYNOW_TTL
+      && /确认|确定|切换|换歌|好呀|好的|是的|播放吧/.test(text)) {
+    doPendingPlayNow();
+    return;
+  }
+  if (_pendingPlayNow && Date.now() - _pendingPlayNow.at >= PENDING_PLAYNOW_TTL) {
+    _pendingPlayNow = null; // 过期作废
+  }
 
   // ★ v3.8.2: 先识别语音/文字点播与播放控制指令（播放第N首/播放全部/暂停/下一首等）
   try {

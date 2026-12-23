@@ -45,6 +45,7 @@ export async function handleNaturalLanguage(userInput, options = {}) {
       count,
       scene: options.scene,
       explore: options.explore,
+      sayLen: options.sayLen,
       onSay: options.onSay,
     });
 

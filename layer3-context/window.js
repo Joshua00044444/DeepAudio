@@ -55,7 +55,7 @@ export async function buildContextWindow(overrides = {}) {
         `SELECT artist, title FROM local_likes WHERE uid = ? ORDER BY liked_at DESC LIMIT 20`
       ).all(uid);
       recentMessages = db.prepare(
-        `SELECT role, content FROM messages WHERE uid = ? ORDER BY created_at DESC LIMIT 12`
+        `SELECT role, content FROM messages WHERE uid = ? ORDER BY created_at DESC LIMIT 6`
       ).all(uid);
 
       const lastLike = db.prepare(

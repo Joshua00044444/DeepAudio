@@ -42,10 +42,11 @@ import { createSayStreamParser } from '../layer3-context/say-extractor.js';
  * @param {Object} [params.contextSlots] - 额外注入的 6 槽数据
  * @param {string} [params.scene] - ★ v3.11.1: 场景模板 key（SCENES，非法值回退 default）
  * @param {number} [params.explore] - ★ v3.11.1: 探索度 0/30/60/100（调整候选池构成 + prompt 指令）
+ * @param {string} [params.sayLen] - ★ v3.11.4: 讲解长度 brief/standard/detailed（非法回退 standard）
  * @param {Function} [params.onSay] - (say, meta) 流式播报回调；不传则走纯整包模式
  * @returns {Promise<LLMCallResult>}
  */
-export async function callLLM({ userInput, contextSlots = {}, count = 3, scene, explore, onSay } = {}) {
+export async function callLLM({ userInput, contextSlots = {}, count = 3, scene, explore, sayLen, onSay } = {}) {
   const start = Date.now();
   let uid = null;
   try {
@@ -65,10 +66,16 @@ export async function callLLM({ userInput, contextSlots = {}, count = 3, scene, 
 
     // 2) 追加用户本轮输入 + 推荐数量/输出长度要求（控制输出长度以加速响应）
     //    ★ v3.11.3: say 按输入类型分级——提问/闲聊完整讲解，点歌简短衔接
+    //    ★ v3.11.4: say 长度三档（brief/standard/detailed，用户可选）
     const lenHint = desired > 3
       ? '每首 intro 精简到 40~70 字，reason 20~50 字'
       : '每首 intro 控制在 80~120 字，reason 20~50 字';
-    const countHint = `\n\n[本次要求：play 数组请返回 ${desired} 首歌曲；${lenHint}；整体 reason 40~100 字；say 按用户输入类型分级——提问/闲聊/求讲解时给出完整讲解（4~10 句、200~400 字，讲透故事与背景），点歌/换一批时 1~3 句衔接；若用户提到具体歌曲名且语境是想听/讨论它，请在 playNow 字段给出该歌]`;
+    const sayLenHint = sayLen === 'brief'
+      ? 'say 80~150 字（2~4 句），点到为止'
+      : sayLen === 'detailed'
+        ? 'say 400~600 字（10 句左右，讲得更深：创作背景/乐评视角/情感层次）'
+        : 'say 200~400 字（4~10 句，提问/闲聊时完整讲解）';
+    const countHint = `\n\n[本次要求：play 数组请返回 ${desired} 首歌曲；${lenHint}；整体 reason 40~100 字；${sayLenHint}——提问/闲聊/求讲解时完整讲解，点歌/换一批时 1~3 句衔接；若用户提到具体歌曲名且语境是想听/讨论它，请在 playNow 字段给出该歌]`;
     messages.push({ role: 'user', content: userInput + countHint });
 
     const traceId = contextSlots.trace?.trace_id || generateTraceId();

@@ -319,7 +319,7 @@ async function runV3Flow(browser, artifacts) {
     await page.click('#user-input');
     await page.type('#user-input', '来点适合深夜学习的歌');
     await page.click('#btn-send');
-    await waitPage(page, () => document.querySelectorAll('.appreciation-card').length >= 3, 30000, '推荐卡片');
+    await waitPage(page, () => document.querySelectorAll('.appreciation-card').length >= 3, 60000, '推荐卡片');
     await sleep(600);
     const r = await page.evaluate((b) => ({
       dj: document.querySelectorAll('.msg.dj').length,
@@ -488,8 +488,8 @@ async function runMainFlow(browser, artifacts) {
     await page.click('#user-input');
     await page.type('#user-input', '来点适合下雨天放松的歌');
     await page.click('#btn-send');
-    await waitPage(page, () => document.querySelectorAll('.appreciation-card').length >= 3, 30000, '推荐卡片');
-    await waitTtsIdle(page, 25000);
+    await waitPage(page, () => document.querySelectorAll('.appreciation-card').length >= 3, 60000, '推荐卡片');
+    await waitTtsIdle(page, 120000);
     tracks = await page.evaluate(() => [...document.querySelectorAll('.appreciation-card')].map(c => ({
       title: c.querySelector('.appreciation-title')?.textContent.trim(),
       songTitle: c.querySelector('.appreciation-title')?.textContent.split('—').pop().trim(),
@@ -604,8 +604,8 @@ async function runMainFlow(browser, artifacts) {
   await runCase('E2E-10', '“换一批”生成新一批推荐并自动播放', async () => {
     const beforeCards = await page.evaluate(() => document.querySelectorAll('.appreciation-card').length);
     await sendText(page, '换一批');
-    await waitPage(page, (b) => document.querySelectorAll('.appreciation-card').length > (b || 0), 30000, '新一批卡片', beforeCards);
-    await waitTtsIdle(page, 25000);
+    await waitPage(page, (b) => document.querySelectorAll('.appreciation-card').length > (b || 0), 60000, '新一批卡片', beforeCards);
+    await waitTtsIdle(page, 120000);
     await waitPage(page, () => !audioPlayer.paused, 8000, '新一批播放');
     const afterCards = await page.evaluate(() => document.querySelectorAll('.appreciation-card').length);
     assert(afterCards > beforeCards, '换一批未增加卡片');
@@ -700,12 +700,12 @@ async function runMainFlow(browser, artifacts) {
       await sendText(page, '播放第一首');
       await sleep(4000);
     }
-    await waitTtsIdle(page, 12000);
+    await waitTtsIdle(page, 60000);
     const cardsBefore = await page.evaluate(() => document.querySelectorAll('.appreciation-card').length);
     await page.evaluate(() => audioPlayer.dispatchEvent(new Event('ended')));
     await waitPage(page, () => document.querySelector('#chat-messages').innerText.includes('电台自动续播下一批'), 5000, '续播提示');
-    await waitPage(page, (b) => document.querySelectorAll('.appreciation-card').length > (b || 0), 30000, '续播卡片', cardsBefore);
-    await waitTtsIdle(page, 25000);
+    await waitPage(page, (b) => document.querySelectorAll('.appreciation-card').length > (b || 0), 60000, '续播卡片', cardsBefore);
+    await waitTtsIdle(page, 120000);
     await waitPage(page, () => !audioPlayer.paused, 10000, '续播播放');
     const cardsAfter = await page.evaluate(() => document.querySelectorAll('.appreciation-card').length);
     return `卡片 ${cardsBefore} → ${cardsAfter}`;
