@@ -296,7 +296,7 @@
 **DeepAudio** —— 个人 AI 电台系统（Personal AI Radio via DeepSeek）
 
 ### 1.2 项目定位
-一个由 **DeepSeek V4 Pro 大模型 API** 驱动、对接**用户个人网易云音乐账号**的 AI 电台。当前仅提供桌面 GUI 模式（v3.7.0 已移除 CLI）：
+一个由 **DeepSeek 大模型 API（deepseek-flash / V4.1-Flash-1214）** 驱动、对接**用户个人网易云音乐账号**的 AI 电台。当前仅提供桌面 GUI 模式（v3.7.0 已移除 CLI）：
 
 | 模式 | 启动命令 | 界面 | 说明 |
 |---|---|---|---|

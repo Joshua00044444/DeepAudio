@@ -800,7 +800,7 @@ deepaudio/
 | CLI 终端 | Node.js readline + chalk + ANSI | 256 色，Banner 顶部常驻 |
 | 运行时 | Node.js 22 LTS (v22.20.0) | ESM 模块 |
 | 数据库 | sql.js (WASM) | 零原生依赖，兼容 better-sqlite3 API |
-| LLM | DeepSeek V4 Pro (OpenAI SDK) | JSON Mode，3 次退避重试 |
+| LLM | DeepSeek deepseek-flash / V4.1-Flash-1214（OpenAI SDK） | JSON Mode，3 次退避重试，流式/整包双路径 |
 | 音乐源 | NeteaseCloudMusicApi v4.32 | CJS→ESM 桥接 |
 | ★ 网页登录 | puppeteer-core v25.2 | 使用系统Chrome/Edge，自动读取Cookie |
 | 音频播放 | PowerShell MediaPlayer / afplay / ffplay | 系统内置，后台静默 |

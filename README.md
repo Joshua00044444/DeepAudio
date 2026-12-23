@@ -2,7 +2,7 @@
 
 > "DeepAudio 懂你的耳朵 · 你的网易云数据就是它的教材"
 
-由 **DeepSeek V4 Pro** 大模型驱动的个人 AI 电台。对接你的网易云音乐账号，以**电台式对话 + 真实候选池（收藏抽样 + 网易云每日推荐）**直接编排歌单，用自然语言或语音对话即可获得个性化推荐歌单。
+由 **DeepSeek（deepseek-flash / V4.1-Flash-1214）** 大模型驱动的个人 AI 电台。对接你的网易云音乐账号，以**电台式对话 + 真实候选池（收藏抽样 + 网易云每日推荐）**直接编排歌单，用自然语言或语音对话即可获得个性化推荐歌单。
 
 ---
 
@@ -134,7 +134,7 @@ DeepAudio：深夜的雨天来点情绪流淌的音乐吧～ 为你挑选了三�
 | 层 | 技术 |
 | --- | --- |
 | 运行时 | Node.js ≥ 20（ESM 模块） |
-| LLM / 语音 | DeepSeek（对话 V4 Pro，ASR `/v1/tools/asr`，TTS `/v1/tools/tts`） |
+| LLM / 语音 | DeepSeek（对话 deepseek-flash，ASR `/v1/tools/asr`，TTS `/v1/tools/tts`） |
 | 数据库 | SQLite（sql.js WASM，零原生编译依赖，按 UID 隔离） |
 | 音乐源 | NeteaseCloudMusicApi v4.32（登录/喜欢/每日推荐/搜索/直链） |
 | 播放 | 浏览器 HTML5 Audio + Web Audio 淡入淡出，后端队列 + SSE |

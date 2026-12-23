@@ -17,7 +17,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // Constants
 // ---------------------------------------------------------------------------
 
-const DEFAULT_MODEL = 'deepseek-v4-pro';
+const DEFAULT_MODEL = 'deepseek-flash'; // DeepSeek-V4.1-Flash-1214（secrets.json 可覆盖）
 const DEFAULT_BASE_URL = 'https://api.deepseek.com/v1';
 const MAX_RETRIES = 3;
 const RETRY_BACKOFF_MS = [1000, 4000, 16000];
