@@ -441,7 +441,7 @@ async function runMainFlow(browser, artifacts) {
       exportDisplay: getComputedStyle(document.querySelector('#btn-export')).display,
     }));
     assert(state.overlayHidden && !state.appHidden, '应用未自动登录进入');
-    assert(/本地缓存 [d,]+ 首/.test(state.chat), '欢迎语缺少缓存数量');
+    assert(/本地缓存 [\d,]+ 首/.test(state.chat), '欢迎语缺少缓存数量');
     assert(state.chat.includes('网易云数据已同步') || state.chat.includes('正在同步网易云最新数据'), '缺少初始化同步状态展示');
     assert(state.exportDisplay !== 'none', '导出按钮未显示');
     await shot(page, '01-startup-sync.png');
