@@ -62,7 +62,7 @@
 **验证**：
 
 - `npm run test:run` → 15 文件 / **81 用例全部通过**（parser playNow 三态 4 + 截断修复 3 + persona 守卫 1）
-- `node --check` 全部改动文件；D:\DeepAudio 服务重启加载新代码后真机验证进行中
+- `node --check` 全部改动文件；D:\DeepAudio 真机验证 ✓：「葡萄成熟时讲什么故事」→ playNow 自动点播（陈奕迅·葡萄成熟时，搜索兜底）+ say 265 字完整讲解 + 相关推荐 3 首（26s 流式上屏）
 
 ---
 
