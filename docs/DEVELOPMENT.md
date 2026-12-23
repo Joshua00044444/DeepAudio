@@ -40,7 +40,7 @@
 | **v3.11.0** | **2026-12-18** | **性能优化** | **流式输出：`chatStream`(stream:true) + say 字段增量解码器（`layer3-context/say-extractor.js`）；callLLM 流式优先/整包兜底；nl-say 增 stream/final 标志；前端流式气泡 + TTS 仅 final 触发；首句播报 <1.5s** |
 | **v3.11.1** | **2026-12-21** | **功能增强** | **场景/心情模板（通勤/深夜/雨天/运动/学习，`scene-presets.js`）+ 探索度 0/30/60/100（候选池配额 + prompt 指令）；radio_sessions 加 scene/explore 列（自动迁移+备份同步）；输入栏下拉 + 三发送路径透传** |
 | **v3.11.2** | **2026-12-21** | **功能增强** | **电台历史统计可视化：`radio-stats.js` 即时 SQL 统计（曲库/推荐历史/喜爱/反馈/Top艺人/每日推荐新鲜度）+ `/api/radio/stats` + 顶栏 📊 面板；无蒸馏守卫** |
-| **v3.11.3** | **2026-12-22** | **体验增强** | **讲解增强：persona say 按输入类型分级（提问/闲聊完整讲解 200~400 字流式上屏）；歌名点播识别：playNow 字段 + 前端自动点播（搜索兜底）；JSON 截断修复安全网（say 流式提取 + 平衡括号抢救）；maxTokens 3072→4096** |
+| **v3.11.3** | **2026-12-22** | **体验增强** | **讲解增强：persona say 按输入类型分级（提问/闲聊完整讲解 200~400 字流式上屏）；歌名点播识别：playNow 字段 + 前端自动点播（搜索兜底）；JSON 截断修复安全网（say 流式提取 + 平衡括号抢救）；maxTokens 3072→8192** |
 
 ---
 
@@ -57,7 +57,7 @@
 | ★ say 长度分级 | persona 决策规则重写：提问/闲聊/求讲解 → 完整讲解（4~10 句、200~400 字，讲透故事与背景）；明确点歌/换一批 → 1~3 句衔接。say 流式逐句上屏，长回答正好发挥 v3.11.0 流式价值 |
 | ★ 歌名点播识别 | persona 新增可选字段 `playNow`：用户消息提到具体歌曲名且语境是想听/讨论时给出（候选池真实 id 优先；无则 song_id 留空 + 准确 title/artist）。parser DecisionSchema 增加 playNow（含 Zod 失败分支容错归一化）；main.js/radio-continue.js 决策映射携带；renderer 收到 nl-decision 的 playNow 自动 `playOneTrack` 点播（搜索兜底）+ 聊天提示 |
 | ★ JSON 截断修复安全网 | 真机发现：长讲解使输出变长，max_tokens 截断导致 JSON 整体解析失败 → 已生成内容全丢。新增 `repairTruncated`：say 用流式解码器提取（未闭合字符串也能拿到），play/playNow 定位键后按平衡花括号扫描已闭合对象，截断对象用字段级正则抢救；修复失败才走纯兜底 |
-| ★ maxTokens | count≤3 场景 3072→4096，容纳讲解型长输出 |
+| ★ maxTokens + 超时 | count≤3 场景 3072→8192（DeepSeek 输出上限档，按实际生成计费）；配套放宽流式超时 120s→240s、整包 30s→120s（默认会掐断长生成）；chat/chatStream 记录 finish_reason 观测截断 |
 
 **验证**：
 
