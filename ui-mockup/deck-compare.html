@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>DeepAudio 播放甲板风格对比 · 4 方案</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background:#0b0e14; color:#e8ecf1;
+    font-family:"Segoe UI",system-ui,sans-serif;
+    padding:28px 32px 48px;
+  }
+  body::before {
+    content:""; position:fixed; inset:0; z-index:-1;
+    background:
+      radial-gradient(600px 400px at 15% 20%, rgba(29,185,84,.14), transparent 60%),
+      radial-gradient(700px 500px at 85% 70%, rgba(88,101,242,.12), transparent 60%),
+      radial-gradient(500px 400px at 60% 10%, rgba(155,89,182,.10), transparent 60%);
+  }
+  h1 { font-size:18px; margin-bottom:6px; }
+  .sub { font-size:12px; color:#8a93a3; margin-bottom:24px; }
+  .variant { margin-bottom:34px; }
+  .variant h2 { font-size:13px; color:#9fb0c3; margin-bottom:10px; letter-spacing:.04em; }
+  .variant h2 b { color:#e8ecf1; }
+  .variant h2 .tag { color:#ffb86b; }
+
+  /* ── 播放甲板通用骨架 ── */
+  .deck {
+    display:flex; align-items:center; gap:18px;
+    border-radius:20px; padding:16px 20px;
+    border:1px solid rgba(255,255,255,.12);
+    background:rgba(255,255,255,.055);
+    backdrop-filter:blur(18px);
+    min-height:104px;
+  }
+  .art {
+    width:76px; height:76px; border-radius:12px; flex-shrink:0;
+    background:
+      repeating-radial-gradient(circle at 50% 50%, rgba(0,0,0,.28) 0 2px, transparent 2px 5px),
+      linear-gradient(135deg,#1db954,#0e7a3c 60%,#065);
+    box-shadow:0 4px 18px rgba(0,0,0,.45);
+    position:relative;
+  }
+  .art::after { content:""; position:absolute; inset:28px; border-radius:50%; background:#0b0e14; border:2px solid rgba(255,255,255,.18); }
+  .mid { flex:1; min-width:0; }
+  .title { font-size:15px; font-weight:600; }
+  .artist { font-size:12px; color:#8a93a3; margin:2px 0 10px; }
+  .wave { display:flex; align-items:flex-end; gap:3px; height:26px; }
+  .wave i { width:3px; border-radius:2px; background:#1db954; opacity:.85; }
+  .ctrl { display:flex; align-items:center; gap:12px; flex-shrink:0; }
+  .cbtn {
+    width:42px; height:42px; border-radius:50%;
+    border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.06);
+    display:flex; align-items:center; justify-content:center; font-size:15px; color:#cfd6df;
+  }
+  .cbtn.play { background:#1db954; border:none; color:#04140a; font-size:18px; }
+  .tuner-wrap { margin-top:8px; }
+
+  /* 调谐刻度条（抽象线刻 · 琥珀指针） */
+  .tuner {
+    position:relative; height:26px; margin-top:10px;
+    background:
+      repeating-linear-gradient(90deg, rgba(255,184,107,.55) 0 1px, transparent 1px 14px),
+      linear-gradient(rgba(255,184,107,.14), rgba(255,184,107,.04));
+    border-radius:6px;
+  }
+  .tuner .major { position:absolute; top:0; bottom:0; width:2px; background:rgba(255,184,107,.85); }
+  .tuner .needle {
+    position:absolute; left:40%; top:-4px; bottom:-4px; width:2px;
+    background:#ffb86b; box-shadow:0 0 8px rgba(255,184,107,.8);
+  }
+  .tuner .needle::before {
+    content:""; position:absolute; top:-2px; left:-4px;
+    border:5px solid transparent; border-top-color:#ffb86b;
+  }
+  .tuner-labels { display:flex; justify-content:space-between; font-size:9px; color:rgba(255,184,107,.6); margin-top:3px; letter-spacing:.1em; }
+
+  /* VU 电平（抽象弧形双针 → 简化为横排电平块） */
+  .vu { display:flex; align-items:flex-end; gap:2px; height:18px; }
+  .vu i { width:5px; border-radius:1px; background:linear-gradient(#ffb86b,#ff6b5e); }
+
+  /* 进度条（普通圆角条） */
+  .progress { height:4px; border-radius:4px; background:rgba(255,255,255,.12); position:relative; margin-top:10px; }
+  .progress .fill { position:absolute; left:0; top:0; bottom:0; width:40%; border-radius:4px; background:#1db954; }
+
+  /* ── 方案4 强拟物专用 ── */
+  .deck.retro {
+    background:linear-gradient(180deg,#e9dcc4,#d9c8a8);
+    border:1px solid #8a7350;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.7), 0 10px 24px rgba(0,0,0,.5);
+    color:#3d2f1e;
+    font-family:Georgia,"Times New Roman",serif;
+  }
+  .deck.retro .wood {
+    position:absolute; left:0; top:0; bottom:0; width:14px; border-radius:20px 0 0 20px;
+    background:repeating-linear-gradient(90deg,#5a4128 0 3px,#6d5233 3px 6px);
+  }
+  .deck.retro .title { color:#3d2f1e; font-family:Georgia,serif; letter-spacing:.06em; }
+  .deck.retro .artist { color:#7a6647; }
+  .knob {
+    width:46px; height:46px; border-radius:50%; flex-shrink:0;
+    background:radial-gradient(circle at 35% 30%, #f5ead2, #b49a6e 70%, #8a7350);
+    box-shadow:0 3px 8px rgba(0,0,0,.35), inset 0 -2px 4px rgba(0,0,0,.25);
+    position:relative;
+  }
+  .knob::after { content:""; position:absolute; top:5px; left:50%; width:3px; height:12px; margin-left:-1.5px; background:#3d2f1e; border-radius:2px; }
+  .dial {
+    padding:10px 16px; border-radius:10px;
+    background:linear-gradient(180deg,#f7efdd,#d9c8a8);
+    box-shadow:inset 0 2px 8px rgba(0,0,0,.35), inset 0 -1px 0 rgba(255,255,255,.8);
+    position:relative; flex:1;
+  }
+  .dial .scale {
+    height:34px;
+    background:repeating-linear-gradient(90deg,#3d2f1e 0 1.5px, transparent 1.5px 12px);
+    opacity:.85;
+  }
+  .dial .redline { position:absolute; left:40%; top:2px; bottom:2px; width:2px; background:#c0392b; box-shadow:0 0 4px rgba(192,57,43,.7); }
+  .vu-real { display:flex; gap:14px; }
+  .vu-arc {
+    width:56px; height:30px; border-radius:56px 56px 0 0; position:relative; overflow:hidden;
+    background:linear-gradient(#fff8ea,#e6d9bd); box-shadow:inset 0 1px 4px rgba(0,0,0,.3);
+  }
+  .vu-arc::before { content:""; position:absolute; left:10px; right:10px; top:20px; height:10px; border-radius:4px 4px 0 0; background:linear-gradient(90deg,#4a7a3a,#d4b23a,#c0392b); opacity:.8; }
+  .vu-arc i { position:absolute; left:50%; top:26px; width:2px; height:24px; background:#2b2114; transform-origin:bottom center; transform:rotate(-28deg); border-radius:1px; }
+</style>
+</head>
+<body>
+  <h1>DeepAudio 播放甲板 · 风格方案对比</h1>
+  <div class="sub">同一信息结构（封面 / 歌名艺人 / 波形或刻度 / 控制 / 进度），四种质感处理 —— 请左右对比观感</div>
+
+  <!-- 方案1 现状基线 -->
+  <div class="variant">
+    <h2><b>方案 1</b> · 现状基线（扁平深色 + 绿色主色）</h2>
+    <div class="deck" style="background:#121822;border-color:#232b38;backdrop-filter:none;">
+      <div class="art"></div>
+      <div class="mid">
+        <div class="title">葡萄成熟时</div>
+        <div class="artist">陈奕迅 · U87 · 2005</div>
+        <div class="wave">
+          <i style="height:8px"></i><i style="height:14px"></i><i style="height:22px"></i><i style="height:16px"></i><i style="height:26px"></i><i style="height:12px"></i><i style="height:20px"></i><i style="height:25px"></i><i style="height:10px"></i><i style="height:18px"></i><i style="height:24px"></i><i style="height:9px"></i><i style="height:15px"></i><i style="height:21px"></i><i style="height:26px"></i><i style="height:11px"></i><i style="height:17px"></i><i style="height:23px"></i><i style="height:8px"></i><i style="height:19px"></i>
+        </div>
+        <div class="progress"><div class="fill"></div></div>
+      </div>
+      <div class="ctrl">
+        <div class="cbtn">♡</div><div class="cbtn">⏮</div><div class="cbtn play">▶</div><div class="cbtn">⏭</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 方案2 A+B 混搭（推荐） -->
+  <div class="variant">
+    <h2><b>方案 2</b> · A+B 混搭 <span class="tag">★ 推荐</span>（玻璃基底 + 抽象线刻调谐条 + 琥珀电平，拟物只留"形"不留"实物"）</h2>
+    <div class="deck">
+      <div class="art"></div>
+      <div class="mid">
+        <div class="title">葡萄成熟时</div>
+        <div class="artist">陈奕迅 · U87 · 2005</div>
+        <div class="wave">
+          <i style="height:8px"></i><i style="height:14px"></i><i style="height:22px"></i><i style="height:16px"></i><i style="height:26px"></i><i style="height:12px"></i><i style="height:20px"></i><i style="height:25px"></i><i style="height:10px"></i><i style="height:18px"></i><i style="height:24px"></i><i style="height:9px"></i><i style="height:15px"></i><i style="height:21px"></i><i style="height:26px"></i><i style="height:11px"></i><i style="height:17px"></i><i style="height:23px"></i><i style="height:8px"></i><i style="height:19px"></i>
+        </div>
+        <div class="tuner-wrap">
+          <div class="tuner">
+            <div class="major" style="left:0"></div><div class="major" style="left:33%"></div>
+            <div class="major" style="left:66%"></div><div class="major" style="left:100%"></div>
+            <div class="needle"></div>
+          </div>
+          <div class="tuner-labels"><span>慢 88</span><span>92</span><span>96 · 电台</span><span>100</span><span>104 快</span></div>
+        </div>
+      </div>
+      <div class="ctrl" style="flex-direction:column;gap:10px;">
+        <div style="display:flex;gap:12px;">
+          <div class="cbtn">♡</div><div class="cbtn">⏮</div><div class="cbtn play">▶</div><div class="cbtn">⏭</div>
+        </div>
+        <div class="vu"><i style="height:6px"></i><i style="height:10px"></i><i style="height:14px"></i><i style="height:17px"></i><i style="height:12px"></i><i style="height:7px"></i><i style="height:11px"></i><i style="height:15px"></i></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 方案3 纯玻璃 A -->
+  <div class="variant">
+    <h2><b>方案 3</b> · 纯玻璃拟态 A（无拟物元素，最克制）</h2>
+    <div class="deck" style="min-height:118px;">
+      <div class="art" style="border-radius:16px;"></div>
+      <div class="mid">
+        <div class="title" style="letter-spacing:.02em;">葡萄成熟时</div>
+        <div class="artist">陈奕迅 · U87 · 2005</div>
+        <div class="wave" style="height:32px;">
+          <i style="height:10px"></i><i style="height:18px"></i><i style="height:28px"></i><i style="height:20px"></i><i style="height:32px"></i><i style="height:15px"></i><i style="height:25px"></i><i style="height:30px"></i><i style="height:12px"></i><i style="height:22px"></i><i style="height:29px"></i><i style="height:11px"></i><i style="height:19px"></i><i style="height:26px"></i><i style="height:31px"></i><i style="height:14px"></i><i style="height:21px"></i><i style="height:28px"></i><i style="height:10px"></i><i style="height:24px"></i>
+        </div>
+        <div class="progress" style="height:6px;border-radius:6px;"><div class="fill" style="background:linear-gradient(90deg,#1db954,#5865f2)"></div></div>
+      </div>
+      <div class="ctrl">
+        <div class="cbtn" style="backdrop-filter:blur(6px);">♡</div><div class="cbtn" style="backdrop-filter:blur(6px);">⏮</div>
+        <div class="cbtn play" style="box-shadow:0 4px 16px rgba(29,185,84,.45);">▶</div>
+        <div class="cbtn" style="backdrop-filter:blur(6px);">⏭</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 方案4 强拟物 B（对照） -->
+  <div class="variant">
+    <h2><b>方案 4</b> · 强拟物 B（对照：整体复古实木质感——示范"过界"的样子）</h2>
+    <div class="deck retro" style="position:relative;padding-left:30px;">
+      <div class="wood"></div>
+      <div class="knob"></div>
+      <div class="mid" style="display:flex;gap:16px;align-items:center;">
+        <div style="flex-shrink:0;">
+          <div class="title" style="font-size:17px;">葡萄成熟時</div>
+          <div class="artist" style="font-style:italic;">Eason Chan · 2005</div>
+        </div>
+        <div class="dial">
+          <div class="scale"></div>
+          <div class="redline"></div>
+        </div>
+        <div class="vu-real">
+          <div class="vu-arc"><i></i></div>
+          <div class="vu-arc"><i style="transform:rotate(22deg)"></i></div>
+        </div>
+      </div>
+      <div class="knob" style="margin-left:12px;"></div>
+    </div>
+  </div>
+
+  <div class="sub" style="margin-top:8px;">※ 全部为静态单帧示意；实际实现中波形随音乐律动、调谐针随进度移动、VU 随音量摆动</div>
+</body>
+</html>

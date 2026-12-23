@@ -142,3 +142,51 @@
 - [Material/AXA — Bottom Sheet 规范](https://designsystem.axa.com/55adce21f/p/7253c7-bottom-sheet)
 - [Creative Bloq — 断点确定方法](https://www.creativebloq.com/responsive-web-design/determining-breakpoints-responsive-design-8122871)
 - [dev.to — 响应式设计完整指南](https://dev.to/ninarao/responsive-design-full-guide-crafting-seamless-experiences-across-every-device-1mpc)
+
+---
+
+## 8. 路线 D · 像素电台终端（2026-12-23 增补，用户追加方向）
+
+### 契合度：高
+深夜 Lo-Fi 电台 × 复古 CRT 收音机终端，是天然一对；「像素风」自带「电台怀旧」属性，且与此前玻璃系路线完全差异化。
+
+### 中文像素字体的解法（成败关键）
+- 字体：**缝合像素字体 Fusion Pixel Font**（TakWolf/fusion-pixel-font，OFL 开源许可，泛 CJK）
+- 规格：8px / 10px / 12px 三档，仅支持整数倍放大（12→24→36 保持像素方格不糊）
+- 引入：release zip 内含按语言拆分的 woff2（zh_hans/latin/zh_tw/ja/ko），本地内嵌或 subset 后打包；生产可按实际用字 subset 减容
+- 注意：浏览器对文字默认抗锯齿，12px 原生尺寸观感最佳；避免非整数倍缩放
+
+### 配色提案（深夜 CRT 琥珀荧光）
+```
+--bg:      #05070d   （近黑蓝底）
+--panel:   #0d1118
+--amber:   #ffb000   （琥珀荧光主色，电台灯暖感）
+--green:   #3dff88   （ON AIR / 次级指示）
+--text:    #f2ead8   （暖白正文）
+--line:    #232a36
+--red:     #ff4757   （VU 过载）
+```
+
+### 实现技法（纯 CSS 可达成）
+- CRT 扫描线：fixed 覆盖层 repeating-linear-gradient(0deg, 黑 22% 1px, 透明 1px 3px)
+- 暗角：radial-gradient 覆盖层
+- 文字荧光：text-shadow 0 0 6px amber
+- 像素直角：不用 border-radius；外框 box-shadow 4px 4px 0 硬阴影
+- 进度：分段方块（▮▮▮▯）而非连续条
+- 波形/VU：像素块阶梯列，播放时随 AnalyserNode 律动
+- 打字机光标：▌ blink steps(1)
+- 聊天区做成终端日志（> 用户 / DJ< 前缀），DJ 讲解长文本在 12px 像素字下实测可读
+
+### 可视原型
+`ui-mockup/pixel-radio.html`（完整 PC 电台控制台：电台头/磁带舱 NOW PLAYING+VU/终端对话/卡带歌单/输入行/状态条），本地预览：
+
+```
+node ui-mockup/serve.mjs   # http://localhost:21371
+```
+
+原型截图已真机确认：像素中文字形渲染正常、荧光配色成立、讲解长文本可读。
+
+### 已知取舍
+- 像素字体长文阅读密度高于常规字体（12px 行高 18px 可读，但信息密集）
+- 动效（EQ/VU/打字机）实现成本低于玻璃系（无 backdrop-filter 性能开销）
+- 与现有玻璃系完全互斥，切换 = 整套换肤（CSS 变量 + 字体 + 覆盖层）
