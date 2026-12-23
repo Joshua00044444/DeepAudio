@@ -74,7 +74,7 @@ export function exploreInstruction(explore) {
     case 0:   return '本批歌曲全部从上方候选池（收藏/每日推荐）中选，不要推荐候选池之外的新歌';
     case 30:  return '本批约七成从候选池中选，最多一两首可探索候选池之外的新音乐';
     case 60:  return '本批候选池内外大致各半，探索时保持与场景氛围一致';
-    case 100: return '大胆探索新音乐：候选池仅作风格锚点，多数歌曲可来自候选池之外（source 标注「探索」）';
+    case 100: return '位置硬约束：play 数组中靠前的歌曲（第 1、2 首）source 必须标注「探索」（候选池与每日推荐之外的新歌），仅最后一首可来自候选池；优先推荐确知的高质量歌曲而非冷门凑数';
     default:  return '';
   }
 }
