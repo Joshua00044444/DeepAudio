@@ -55,7 +55,7 @@
 <div id="app" class="app hidden">
 
   <!-- ═══════════ 左栏：DeepAudio R-01 电台台面 ═══════════ -->
-  <aside class="console" aria-label="DeepAudio R-01 电台控制台">
+  <aside class="console" id="console-panel" aria-label="DeepAudio R-01 电台控制台">
     <div class="screw s1"></div><div class="screw s2"></div>
     <div class="screw s3"></div><div class="screw s4"></div>
 
@@ -217,6 +217,13 @@
   <main class="main">
     <header class="main-head">
       <div class="head-left">
+        <button type="button" class="console-toggle" id="btn-toggle-console" aria-controls="console-panel" aria-expanded="true" aria-label="收起左侧电台台面（Ctrl+Alt+B）">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3.5" y="4.5" width="17" height="15" rx="3"/>
+            <path class="ct-divider" d="M9 5v14"/>
+          </svg>
+          <span class="ct-tip" role="tooltip" aria-hidden="true"><span>切换面板</span><kbd>Ctrl+Alt+B</kbd></span>
+        </button>
         <div class="head-title">
           <span class="kicker">PROGRAM LOG</span>
           <h1>节目手记</h1>

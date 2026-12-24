@@ -41,6 +41,7 @@
   const state = {
     muted: false,
     thinking: false,
+    consoleCollapsed: false,
     dispSubFlashTimer: null,
     lastDjSub: '♪ 点播热线已就绪',
     queueBusy: false,
@@ -389,6 +390,7 @@
   }
 
   let _channelPopTimer = null;
+  let _channelHoverGuardUntil = 0;
   function setChannelMenuOpen(open) {
     const sw = $('#channel-switcher');
     const btn = $('#btn-channel-menu');
@@ -408,6 +410,9 @@
     });
     if (canHover) {
       sw.addEventListener('mouseenter', () => {
+        // 面板收起/展开时布局整体左移/右移，静止的鼠标可能被动落到频道按钮上；
+        // 短暂忽略由此产生的 hover 展开，避免收起瞬间弹出频道浮层。
+        if (Date.now() < _channelHoverGuardUntil) return;
         clearTimeout(_channelPopTimer);
         setChannelMenuOpen(true);
       });
@@ -514,8 +519,57 @@
     setMuted(!state.muted);
   }
 
+  // ── 左侧电台台面收起/展开（ZCode 式切换面板，v3.12.1） ──
+  const CONSOLE_COLLAPSED_KEY = 'da_console_collapsed';
+
+  function setConsoleCollapsed(collapsed, { persist = false, silent = true, focusBtn = false } = {}) {
+    state.consoleCollapsed = !!collapsed;
+    _channelHoverGuardUntil = Date.now() + 450;
+    const app = $('#app');
+    const btn = $('#btn-toggle-console');
+    if (app) app.classList.toggle('console-collapsed', state.consoleCollapsed);
+    if (btn) {
+      btn.setAttribute('aria-expanded', String(!state.consoleCollapsed));
+      btn.setAttribute('aria-label', state.consoleCollapsed ? '展开左侧电台台面（Ctrl+Alt+B）' : '收起左侧电台台面（Ctrl+Alt+B）');
+      btn.classList.toggle('is-collapsed', state.consoleCollapsed);
+      if (focusBtn) { try { btn.focus({ preventScroll: true }); } catch { btn.focus(); } }
+    }
+    if (state.consoleCollapsed) {
+      setChannelMenuOpen(false);
+      setLyricModeMenuOpen(false);
+    }
+    if (persist) {
+      try { localStorage.setItem(CONSOLE_COLLAPSED_KEY, state.consoleCollapsed ? '1' : '0'); } catch {}
+    }
+    if (!silent) showToast(state.consoleCollapsed ? '已收起电台台面' : '已展开电台台面');
+  }
+
+  function toggleConsoleCollapsed() {
+    setConsoleCollapsed(!state.consoleCollapsed, { persist: true, silent: false, focusBtn: true });
+  }
+
+  function initConsoleCollapse() {
+    let saved = false;
+    try { saved = localStorage.getItem(CONSOLE_COLLAPSED_KEY) === '1'; } catch {}
+    setConsoleCollapsed(saved, { persist: false, silent: true });
+    $('#btn-toggle-console')?.addEventListener('click', toggleConsoleCollapsed);
+    // 全局快捷键：Ctrl+Alt+B（与 ZCode 切换面板一致；输入框内也可用）
+    window.addEventListener('keydown', e => {
+      if (!e.ctrlKey || !e.altKey || e.metaKey || e.shiftKey) return;
+      if (e.code !== 'KeyB' && String(e.key || '').toLowerCase() !== 'b') return;
+      if (e.repeat) return;
+      if ($('#app')?.classList.contains('hidden')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      toggleConsoleCollapsed();
+    }, true);
+  }
+
   // ── 电台 ⇄ 节目手记 定位跳转（两者始终同时展示，不做互斥隐藏） ──
   function jumpToSection(which) {
+    if (which === 'console' && state.consoleCollapsed) {
+      setConsoleCollapsed(false, { persist: true, silent: true });
+    }
     const target = which === 'console' ? $('.console') : $('.main');
     if (!target) return;
     target.classList.remove('view-focus');
@@ -1290,6 +1344,7 @@
     bindChannelMenu();
     bindNativeControls();
     bindShortcuts();
+    initConsoleCollapse();
 
     // 初始静音状态（不弹 toast）
     setMuted(false, { silent: true });
@@ -1397,6 +1452,9 @@
     setThinking,
     syncSceneUI,
     refreshConsoleQueue,
+    toggleConsoleCollapsed,
+    setConsoleCollapsed,
+    isConsoleCollapsed: () => state.consoleCollapsed,
   };
 
   if (document.readyState === 'loading') {

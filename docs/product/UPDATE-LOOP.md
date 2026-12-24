@@ -1,6 +1,6 @@
 # DeepAudio 更新迭代 Loop — v3.6 起的开发循环规约
 
-> 版本: v1.1（基于 v3.5.1 代码审查；迭代记录已更新至 v3.12.0，2026-12-24）
+> 版本: v1.2（基于 v3.5.1 代码审查；迭代记录已更新至 v3.12.1，2026-12-24）
 > 日期: 2026-12-24
 > 性质: 迭代开发循环规约 + 优先级 Backlog
 > 前置: `REQUIREMENTS.md`（需求）、`DEVELOPMENT.md`（版本演进史）；最新状态见 §7 迭代记录 #20
@@ -114,13 +114,13 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 
 | 类别 | 命令/操作 | 预期 |
 |------|-----------|------|
-| 单测 | `npm run test:run` | 14 文件 / 81 用例全绿（含流式、场景、统计、安全、守卫；**v3.12.0 歌词/新界面未覆盖**） |
+| 单测 | `npm run test:run` | 14 文件 / 81 用例全绿（含流式、场景、统计、安全、守卫；**v3.12.0/v3.12.1 歌词/新界面/面板收起未覆盖**） |
 | E2E | `npm run test:e2e` | 20 个用例全绿（自动启停服务、真实点击、截图、ASR fake mic；跑前确保 21370 空闲） |
 | E2E v3 | `npm run test:e2e:v3` | 9 个用例全绿（假登录 + 种子数据，无需真实账号/API Key） |
 | GUI 冒烟 | `npm start` → `curl localhost:21370/api/status` | HTTP 200 + JSON |
 | 登录/同步 | GUI 登录 → 同步 → `/api/songs?limit=5` | 返回歌曲且 uid 隔离 |
 | 推荐链路 | GUI 输入"来点 Lo-Fi" | 1-3s 出 DJ 播报 + 3 张卡片；▶ 可播放 |
-| 界面走查（v3.12.0 起） | 词幕菜单/滚轮/键盘、三歌词模式、拖动 seek、上一首/循环/随机、静音、频道浮层、顶栏 1440/1280/1100 | 交互与布局符合设计记录；控制台无 pageerror |
+| 界面走查（v3.12.0 起） | 词幕菜单/滚轮/键盘、三歌词模式、拖动 seek、上一首/循环/随机、静音、频道浮层、顶栏 1440/1280/1100、面板收起/快捷键/刷新记忆/跳转展开 | 交互与布局符合设计记录；控制台无 pageerror |
 | 播放 | GUI ▶ / ⏮ / 循环 / 随机 | 正常出声、可 skip/pause/previous/replay |
 | 回归守卫 | 游客模式（跳过登录）切账号 | 数据不串扰；文档/死代码/密钥守卫通过 |
 
@@ -171,11 +171,12 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | #18 | v3.11.3 | 讲解增强 + 歌名点播识别 | persona say 按输入类型分级（提问/闲聊完整讲解 200~400 字流式上屏，点歌 1~3 句衔接）；新增 playNow 字段（用户提到具体歌名自动点播：候选池优先 → 搜索兜底）；parser playNow 三态 + JSON 截断修复安全网（say 流式提取 + 平衡括号抢救 play/playNow，截断不丢已生成内容）；maxTokens 3072→4096；真机发现长讲解致 JSON 截断全丢 → 安全网兜住 | `npm run test:run` 81 passed（parser playNow 4 + 截断修复 3 + persona 守卫 1）；node --check 全过；D:\DeepAudio 真机验证 ✓：提问「葡萄成熟时讲什么故事」→ playNow 自动点播（陈奕迅·葡萄成熟时，搜索兜底）+ say 265 字完整讲解 + 相关推荐 3 首（26s 流式上屏） |
 | #19 | v3.11.4 | 体验补课 | sayLen 三档（brief/standard/detailed）全链路透传 + localStorage 记忆；流式 TTS 句子队列 worker 串行朗读 + `/api/tts` 501 会话记忆（`_ttsServerUnavailable`）+ ducking；playNow 播放中确认流（确认条可点击 / 语音「确认切换」2 分钟 TTL） | 单测 81 passed；v3 E2E 9/9、full E2E 20/20 回归通过 |
 | #20 | v3.12.0 | 电台界面大改版（electro/renderer） | 文档分类整理 + 开发者文档补齐；落地 v2「触感模拟 Hi-Fi 电台台面 × 节目手记」：双栏始终同时展示、ON AIR 三态、旋钮/机械开关/静音、场景频道浮层、顶栏胶囊统一；示波器→LRC 歌词屏（流式/台阶/族群共享引擎、单键「词幕」契约、点击/拖拽 seek、credit/间奏/reduced-motion）；进度拖动、上一首、单曲循环、随机播放（推荐批次优先）；后端 `GET /api/lyric` + `getLyric` 缓存、`player.previous/replay` | `npm run test:run` 81/81、`test:e2e:v3` 9/9、`test:e2e` 20/20；手动 Puppeteer 走查通过；**新增界面/歌词引擎自动化测试未补齐（列入 v3.12.x）** |
+| #21 | v3.12.1 | 左侧台面收起/展开（ZCode 式切换面板） | 顶栏 `#btn-toggle-console`（侧栏图标 + 悬浮提示 `切换面板 Ctrl+Alt+B`）；点击/`Ctrl+Alt+B` 切换 `#app.console-collapsed`；`da_console_collapsed` 持久化；收起时手记占满整行、关闭菜单、450ms hover guard 防误触频道浮层；`jumpToSection('console')` 先展开再定位；同步 `aria-expanded`/`aria-label` | 手动 Puppeteer：1440/1280/1100/1020 无溢出；展开→收起→刷新保持→快捷键展开→跳转展开全通过；控制台 0 error；`test:run` 81/81、`test:e2e:v3` 9/9、`test:e2e` 20/20 回归通过 |
 
 **下一迭代排期**（对应 REQUIREMENTS §0.3）：
 
-- **v3.12.x（优先）**：补歌词引擎单测 + 新界面 E2E + 窄屏走查 + 修复已知界面细节（见交接文档 §4）。
-- **后续任务池**（用户 2026-12-24 指定）：启动动画 → 悬浮窗小界面 → 网易云登录界面改版 → 移动端适配（详见 `docs/handoffs/HANDOFF-2026-12-24-v3.12.0.md` §5）。
+- **v3.12.x（优先）**：补歌词引擎单测 + 新界面/面板收起 E2E + 窄屏走查 + 修复已知界面细节（见交接文档 §4）。
+- **后续任务池**（用户 2026-12-24 指定）：启动动画 → 悬浮窗小界面 → 网易云登录界面改版 → 移动端适配（详见 `docs/handoffs/HANDOFF-2026-12-24-v3.12.1.md` §5）。
 - ~~**v4.0.0（2027-01-15）**：QQ 音乐等外部备选音源 Provider + 跨设备云同步~~（❌ 2026-12-24 用户决定取消，后续任务待定）
 
 > 工程保障：已新增 `.github/workflows/ci.yml`（push/PR 自动跑单测；`workflow_dispatch` 可选 E2E，需配置 `DEEPSEEK_SECRETS_JSON` 与 `E2E_STATE_DB_B64` secrets，并上传 E2E 截图）。
