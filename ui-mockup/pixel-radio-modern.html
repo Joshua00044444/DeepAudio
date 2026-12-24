@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>DEEPAUDIO · 深夜像素电台（现代像素风）</title>
+<style>
+  /* 像素字体仅用于品牌/时钟/标签；正文用现代无衬线 */
+  @font-face {
+    font-family: 'FPixel';
+    src: url('fusion-pixel-12px-proportional-zh_hans.otf.woff2') format('woff2');
+    font-display: swap;
+  }
+  :root {
+    --bg: #0e1018;
+    --card: rgba(26, 28, 42, .82);
+    --card-line: rgba(255,255,255,.07);
+    --text: #e9eaf2;
+    --muted: #9aa0b5;
+    --accent: #8b7cff;      /* 暮紫 */
+    --warm: #ffb86b;        /* 暖黄（窗灯/月亮） */
+    --mint: #7fe0c3;        /* 薄荷（ON AIR） */
+    --pink: #f2a2b6;
+    --radius: 16px;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background:linear-gradient(180deg,#131522,#0e1018 60%);
+    color:var(--text);
+    font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+    font-size:14px; line-height:1.7;
+    min-height:100vh;
+    padding:24px;
+    display:flex; justify-content:center;
+  }
+  .app { width:100%; max-width:1180px; }
+  .pixel { font-family:'FPixel', monospace; font-size:12px; line-height:1.2; }
+
+  /* ────────── 像素夜景横幅 ────────── */
+  .scene {
+    position:relative; height:230px; border-radius:var(--radius); overflow:hidden;
+    border:1px solid var(--card-line);
+    background:linear-gradient(180deg,#1a1d3a 0%,#2a2547 45%,#4a3560 70%,#6b4560 100%);
+    box-shadow:0 10px 30px rgba(0,0,0,.35);
+    margin-bottom:20px;
+  }
+  /* 星星（手动散点） */
+  .stars, .stars2 { position:absolute; inset:0; }
+  .stars::before {
+    content:""; position:absolute; width:2px; height:2px; background:#fff; border-radius:0;
+    box-shadow:
+      60px 30px #fff, 140px 52px #cfd6ff, 260px 24px #fff, 380px 60px #ffe9b8,
+      520px 38px #fff, 660px 26px #cfd6ff, 800px 48px #fff, 940px 30px #ffe9b8,
+      1080px 44px #fff, 1180px 66px #cfd6ff, 90px 90px #ffe9b8, 320px 96px #fff,
+      580px 88px #cfd6ff, 760px 92px #fff, 1010px 86px #ffe9b8, 1160px 100px #fff;
+  }
+  .stars2::before {
+    content:""; position:absolute; width:1px; height:1px; background:#8b9cc9;
+    box-shadow:
+      110px 70px #8b9cc9, 210px 44px #8b9cc9, 430px 80px #8b9cc9, 610px 60px #8b9cc9,
+      730px 74px #8b9cc9, 880px 62px #8b9cc9, 1130px 78px #8b9cc9, 50px 110px #8b9cc9,
+      480px 118px #8b9cc9, 950px 112px #8b9cc9;
+  }
+  .moon {
+    position:absolute; right:110px; top:34px; width:44px; height:44px;
+    background:#ffe9b8;
+    box-shadow:0 0 24px rgba(255,233,184,.55), inset -8px -6px 0 rgba(219,190,130,.9);
+  }
+  .moon::after {
+    content:""; position:absolute; left:6px; top:8px; width:8px; height:8px; background:rgba(219,190,130,.55);
+    box-shadow:14px 12px 0 rgba(219,190,130,.45), 4px 22px 0 rgba(219,190,130,.4);
+  }
+  /* 远近两层城市剪影 + 亮窗 */
+  .city { position:absolute; left:0; right:0; bottom:34px; display:flex; align-items:flex-end; }
+  .city.far { opacity:.55; bottom:52px; }
+  .city .b { background:#181a2e; margin-right:2px; position:relative; }
+  .city.near .b { background:#101223; }
+  .city .b i {
+    position:absolute; width:3px; height:4px; background:var(--warm); opacity:.85;
+    box-shadow:8px 0 var(--warm), 16px 0 rgba(255,184,107,.5);
+  }
+  /* 窗台 + 猫 */
+  .sill {
+    position:absolute; left:0; right:0; bottom:0; height:34px;
+    background:linear-gradient(180deg,#232743,#141726);
+    border-top:3px solid #2c3154;
+  }
+  .cat { position:absolute; right:120px; bottom:34px; width:56px; height:38px; }
+  .cat .body { position:absolute; bottom:0; left:6px; width:34px; height:24px; background:#0c0e1a; border-radius:6px 10px 0 0; }
+  .cat .head { position:absolute; bottom:20px; left:0; width:18px; height:15px; background:#0c0e1a; border-radius:4px 6px 0 0; }
+  .cat .ear1, .cat .ear2 { position:absolute; bottom:31px; width:0; height:0; border:4px solid transparent; border-bottom:6px solid #0c0e1a; }
+  .cat .ear1 { left:1px; } .cat .ear2 { left:11px; }
+  .cat .eye { position:absolute; bottom:26px; left:4px; width:3px; height:3px; background:var(--warm); box-shadow:7px 0 var(--warm); }
+  .cat .tail { position:absolute; bottom:2px; right:-8px; width:16px; height:6px; background:#0c0e1a; border-radius:4px 6px 3px 3px; transform:rotate(-18deg); }
+  /* 横幅上的品牌信息 */
+  .scene-brand {
+    position:absolute; left:26px; top:26px;
+  }
+  .scene-brand .logo { font-family:'FPixel',monospace; font-size:24px; color:#fff; text-shadow:3px 3px 0 rgba(0,0,0,.45); letter-spacing:2px; }
+  .scene-brand .tag { margin-top:6px; display:inline-block; font-family:'FPixel',monospace; font-size:12px; color:#ffe9b8; background:rgba(0,0,0,.35); padding:4px 10px; border-radius:6px; }
+  .onair {
+    position:absolute; right:26px; top:26px; display:flex; align-items:center; gap:8px;
+    background:rgba(0,0,0,.35); padding:6px 12px; border-radius:8px;
+  }
+  .onair .dot { width:8px; height:8px; background:var(--mint); box-shadow:0 0 8px var(--mint); animation:blink 1.6s steps(1) infinite; }
+  .onair b { font-family:'FPixel',monospace; font-size:12px; color:var(--mint); letter-spacing:2px; font-weight:normal; }
+  @keyframes blink { 50% { opacity:.25; } }
+
+  /* ────────── 卡片通用 ────────── */
+  .card {
+    background:var(--card); border:1px solid var(--card-line);
+    border-radius:var(--radius); padding:18px 22px; margin-bottom:18px;
+    box-shadow:0 8px 24px rgba(0,0,0,.28);
+  }
+  .card-label {
+    display:flex; align-items:center; gap:8px; margin-bottom:12px;
+    font-family:'FPixel',monospace; font-size:12px; color:var(--muted); letter-spacing:2px;
+  }
+  .card-label::before { content:""; width:10px; height:10px; background:var(--accent); }
+  .card-label.warm::before { background:var(--warm); }
+  .card-label.mint::before { background:var(--mint); }
+
+  /* ── 正在播放 ── */
+  .np { display:flex; gap:20px; align-items:center; }
+  .cover {
+    width:88px; height:88px; border-radius:10px; flex-shrink:0;
+    background:
+      repeating-radial-gradient(circle at 50% 50%, rgba(0,0,0,.25) 0 2px, transparent 2px 5px),
+      linear-gradient(135deg,#8b7cff,#f2a2b6 55%,#ffb86b);
+    box-shadow:0 6px 20px rgba(139,124,255,.35);
+    position:relative;
+  }
+  .cover::after { content:""; position:absolute; inset:30px; border-radius:50%; background:#0e1018; border:2px solid rgba(255,255,255,.2); }
+  .np-info { flex:1; min-width:0; }
+  .np-title { font-size:18px; font-weight:700; }
+  .np-artist { font-size:12px; color:var(--muted); margin:2px 0 12px; }
+  .np-bar { height:6px; border-radius:6px; background:rgba(255,255,255,.09); position:relative; }
+  .np-bar .fill { position:absolute; left:0; top:0; bottom:0; width:46%; border-radius:6px; background:linear-gradient(90deg,var(--accent),var(--pink)); }
+  .np-bar .knob { position:absolute; left:46%; top:50%; transform:translate(-50%,-50%); width:12px; height:12px; border-radius:50%; background:#fff; box-shadow:0 2px 6px rgba(0,0,0,.4); }
+  .np-time { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); margin-top:6px; }
+  .np-eq { display:flex; align-items:flex-end; gap:3px; height:22px; }
+  .np-eq i { width:4px; border-radius:2px; background:var(--accent); animation:eq 1.2s ease-in-out infinite; }
+  .np-eq i:nth-child(2n) { animation-duration:.9s; background:var(--pink); }
+  .np-eq i:nth-child(3n) { animation-duration:1.5s; background:var(--mint); }
+  @keyframes eq { 0%,100% { height:30%; } 50% { height:100%; } }
+  .ctrl { display:flex; gap:10px; }
+  .cbtn {
+    width:44px; height:44px; border-radius:12px; border:1px solid var(--card-line);
+    background:rgba(255,255,255,.05); display:flex; align-items:center; justify-content:center;
+    font-size:15px; color:#cfd6df; cursor:pointer;
+  }
+  .cbtn.play { background:var(--accent); border:none; color:#0e1018; font-size:17px; box-shadow:0 4px 14px rgba(139,124,255,.4); }
+
+  /* ── DJ 讲解 ── */
+  .lecture { font-size:14px; color:#d6d9e6; }
+  .lecture .hl { color:var(--warm); }
+  .lecture-meta { display:flex; gap:8px; margin-top:12px; }
+  .pill { font-size:11px; padding:3px 10px; border-radius:999px; background:rgba(139,124,255,.14); color:#b7abff; }
+  .pill.w { background:rgba(255,184,107,.14); color:var(--warm); }
+
+  /* ── 歌单 ── */
+  .track-row {
+    display:flex; align-items:center; gap:14px;
+    padding:10px 12px; border-radius:12px; margin-bottom:8px;
+    background:rgba(255,255,255,.035);
+  }
+  .track-row:hover { background:rgba(255,255,255,.06); }
+  .track-row .cass {
+    width:44px; height:44px; border-radius:8px; flex-shrink:0; position:relative;
+    image-rendering:pixelated;
+  }
+  .cass.c1 { background:linear-gradient(135deg,#8b7cff,#4a3560); }
+  .cass.c2 { background:linear-gradient(135deg,#f2a2b6,#6b4560); }
+  .cass.c3 { background:linear-gradient(135deg,#7fe0c3,#2a2547); }
+  .cass::after { content:"♪"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:rgba(255,255,255,.85); font-size:16px; }
+  .t-info { flex:1; min-width:0; }
+  .t-title { font-size:14px; font-weight:600; }
+  .t-sub { font-size:11px; color:var(--muted); }
+  .tag { font-size:11px; padding:3px 10px; border-radius:999px; }
+  .tag.ex { background:rgba(127,224,195,.12); color:var(--mint); }
+  .tag.co { background:rgba(139,124,255,.14); color:#b7abff; }
+  .tag.da { background:rgba(255,184,107,.12); color:var(--warm); }
+  .t-dur { font-size:11px; color:var(--muted); }
+  .t-play { width:34px; height:34px; border-radius:10px; border:1px solid var(--card-line); background:rgba(255,255,255,.05); display:flex; align-items:center; justify-content:center; color:#cfd6df; }
+
+  /* ── 输入 ── */
+  .inputrow { display:flex; gap:12px; }
+  .inputbox {
+    flex:1; display:flex; align-items:center; gap:10px;
+    background:var(--card); border:1px solid var(--card-line);
+    border-radius:14px; padding:12px 18px;
+  }
+  .inputbox .p { font-family:'FPixel',monospace; color:var(--accent); }
+  .inputbox .placeholder { color:var(--muted); }
+  .inputbox .cur { display:inline-block; width:8px; height:16px; background:var(--accent); animation:blink 1s steps(1) infinite; }
+  .sendbtn {
+    width:52px; height:48px; border-radius:14px; background:var(--accent);
+    display:flex; align-items:center; justify-content:center; font-size:18px; color:#0e1018;
+    box-shadow:0 4px 14px rgba(139,124,255,.4);
+  }
+
+  /* ── 底部 chips ── */
+  .chips { display:flex; gap:10px; margin-top:4px; }
+  .chip {
+    flex:1; display:flex; align-items:center; justify-content:center; gap:8px;
+    background:var(--card); border:1px solid var(--card-line);
+    border-radius:12px; padding:10px; font-size:12px; color:var(--muted);
+  }
+  .chip .pixel { color:var(--accent); }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- 像素夜景横幅 -->
+  <div class="scene">
+    <div class="stars"></div><div class="stars2"></div>
+    <div class="moon"></div>
+    <div class="city far">
+      <div class="b" style="width:46px;height:88px"><i style="top:12px;left:8px"></i><i style="top:30px;left:24px"></i></div>
+      <div class="b" style="width:34px;height:64px"><i style="top:10px;left:10px"></i><i style="top:26px;left:20px"></i></div>
+      <div class="b" style="width:58px;height:110px"><i style="top:16px;left:12px"></i><i style="top:40px;left:30px"></i><i style="top:70px;left:18px"></i></div>
+      <div class="b" style="width:30px;height:70px"><i style="top:14px;left:8px"></i></div>
+      <div class="b" style="width:52px;height:96px"><i style="top:22px;left:14px"></i><i style="top:52px;left:28px"></i></div>
+      <div class="b" style="width:40px;height:58px"><i style="top:12px;left:12px"></i><i style="top:28px;left:22px"></i></div>
+      <div class="b" style="width:64px;height:120px"><i style="top:20px;left:16px"></i><i style="top:48px;left:34px"></i><i style="top:84px;left:20px"></i></div>
+      <div class="b" style="width:36px;height:82px"><i style="top:12px;left:10px"></i><i style="top:36px;left:20px"></i></div>
+      <div class="b" style="width:48px;height:104px"><i style="top:18px;left:14px"></i><i style="top:46px;left:26px"></i><i style="top:78px;left:12px"></i></div>
+    </div>
+    <div class="city near">
+      <div class="b" style="width:80px;height:46px"></div>
+      <div class="b" style="width:64px;height:30px"></div>
+      <div class="b" style="width:96px;height:52px"></div>
+      <div class="b" style="width:58px;height:38px"></div>
+      <div class="b" style="width:88px;height:26px"></div>
+      <div class="b" style="width:72px;height:44px"></div>
+      <div class="b" style="width:90px;height:34px"></div>
+      <div class="b" style="width:64px;height:48px"></div>
+    </div>
+    <div class="cat"><div class="tail"></div><div class="body"></div><div class="head"></div><div class="ear1"></div><div class="ear2"></div><div class="eye"></div></div>
+    <div class="sill"></div>
+    <div class="scene-brand">
+      <div class="logo">DEEPAUDIO</div>
+      <div class="tag">▶ 深夜电台 · 为你的耳朵播音</div>
+    </div>
+    <div class="onair"><div class="dot"></div><b>ON AIR</b></div>
+  </div>
+
+  <!-- 正在播放 -->
+  <div class="card">
+    <div class="card-label">NOW PLAYING</div>
+    <div class="np">
+      <div class="cover"></div>
+      <div class="np-info">
+        <div class="np-title">葡萄成熟时</div>
+        <div class="np-artist">陈奕迅 · U87 · 2005</div>
+        <div class="np-bar"><div class="fill"></div><div class="knob"></div></div>
+        <div class="np-time"><span>02:14</span><span>04:33</span></div>
+      </div>
+      <div class="np-eq">
+        <i style="height:30%"></i><i style="height:70%"></i><i style="height:45%"></i><i style="height:85%"></i><i style="height:55%"></i><i style="height:95%"></i><i style="height:40%"></i><i style="height:75%"></i><i style="height:60%"></i><i style="height:90%"></i>
+      </div>
+      <div class="ctrl">
+        <div class="cbtn">♡</div><div class="cbtn">⏮</div><div class="cbtn play">▶</div><div class="cbtn">⏭</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DJ 讲解 -->
+  <div class="card">
+    <div class="card-label warm">DJ 讲解 · 流式输出中</div>
+    <div class="lecture">
+      《<span class="hl">葡萄成熟时</span>》讲的是等待与成熟：你以为在等一个人，其实是在等自己成熟。它收录在陈奕迅 2005 年的《U87》里，Eric Kwok 的曲写得像一段慢慢恢复下来的呼吸，黄伟文把整首歌写成了一份「农事报告」——错过的时机、一样结不出果实的葡萄、一场没收成的春天。他不安慰你，只冷冷地告诉你「错都算，命里总会有一片葡萄园」：先学会把手放开，才看得见冬至之后的葡萄园。
+    </div>
+    <div class="lecture-meta">
+      <span class="pill">相关推荐 3 首</span>
+      <span class="pill w">讲解 355 字 · 详细</span>
+    </div>
+  </div>
+
+  <!-- 歌单 -->
+  <div class="card">
+    <div class="card-label mint">本批歌单 · 探索度 100</div>
+    <div class="track-row">
+      <div class="cass c1"></div>
+      <div class="t-info"><div class="t-title">落日飞车 Sunset Rollercoaster — My Jinji</div><div class="t-sub">慢慢懒散的迷幻蓝调，正好接住傍晚的散步节奏</div></div>
+      <span class="tag ex">探索</span><span class="t-dur">04:12</span><div class="t-play">▶</div>
+    </div>
+    <div class="track-row">
+      <div class="cass c2"></div>
+      <div class="t-info"><div class="t-title">Songhoy Blues — Soubour</div><div class="t-sub">马里乐队，沙漠布鲁斯配西非放克，给散步第二步力量</div></div>
+      <span class="tag ex">探索</span><span class="t-dur">03:48</span><div class="t-play">▶</div>
+    </div>
+    <div class="track-row">
+      <div class="cass c3"></div>
+      <div class="t-info"><div class="t-title">Peter Cat Recording Co. — Flamingo</div><div class="t-sub">七十年代宝莱坞配器混爵士合成器，散步收尾归还原地</div></div>
+      <span class="tag ex">探索</span><span class="t-dur">04:05</span><div class="t-play">▶</div>
+    </div>
+  </div>
+
+  <!-- 输入 -->
+  <div class="inputrow">
+    <div class="inputbox">
+      <span class="p">&gt;</span>
+      <span class="placeholder">输入歌名、艺人，或说「来点 Lo-Fi」</span>
+      <span class="cur"></span>
+    </div>
+    <div class="sendbtn">➤</div>
+  </div>
+
+  <!-- chips -->
+  <div class="chips">
+    <div class="chip"><span class="pixel">▶</span> 探索度 100 · 大胆</div>
+    <div class="chip"><span class="pixel">🌙</span> 场景 深夜</div>
+    <div class="chip"><span class="pixel">💬</span> 讲解 详细</div>
+    <div class="chip"><span class="pixel">♫</span> 曲库 3,341 首</div>
+  </div>
+
+</div>
+</body>
+</html>

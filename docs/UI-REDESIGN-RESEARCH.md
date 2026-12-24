@@ -190,3 +190,34 @@ node ui-mockup/serve.mjs   # http://localhost:21371
 - 像素字体长文阅读密度高于常规字体（12px 行高 18px 可读，但信息密集）
 - 动效（EQ/VU/打字机）实现成本低于玻璃系（无 backdrop-filter 性能开销）
 - 与现有玻璃系完全互斥，切换 = 整套换肤（CSS 变量 + 字体 + 覆盖层）
+
+---
+
+## 9. 路线 D2 · 现代像素 cozy 派（2026-12-24 增补，方向修正）
+
+> 用户反馈：路线 D1（琥珀 CRT 终端）效果可接受但**整体太复古**。方向修正为「像素美学 × 现代排版」。
+
+### 复古 CRT vs 现代像素 的分界（关键认知）
+
+| 维度 | D1 复古 CRT（被否） | D2 现代像素（目标） |
+| --- | --- | --- |
+| 底色 | 纯黑+琥珀单色荧光 | 暮色渐变场景底，多色 lofi 调色板（暮紫/暖黄/薄荷） |
+| 字体 | 全文像素字（终端感） | **像素字只做品牌 LOGO/时钟/卡片标签**；正文现代无衬线保证可读 |
+| 质感 | 扫描线+暗角+终端日志 | 圆角卡片（16px）+ 大间距 + 轻投影；无扫描线 |
+| 图像 | 磁带/VU 表拟物 | **像素插画场景**（深夜窗景：星空/月亮/城市剪影/窗台猫）——现代像素的灵魂是插画不是终端 |
+| 气质 | 旧电脑 | 像素游戏 cozy 感（lofi.co / Google Magenta Lo-Fi Player / 星露谷） |
+
+### 技术要点
+- 像素插画场景：纯 CSS 实现（渐变天空 + box-shadow 星点 + 建筑剪影 div + 亮窗 + 像素猫），无需图片资产
+- 像素字体仅用于品牌 LOGO / 时钟 / 卡片标签（12px 原生尺寸）；正文 -apple-system/Segoe UI
+- 动效：EQ 律动条（CSS keyframes）、ON AIR 闪烁、流式打字机——全部低成本
+- 圆角与像素共存：UI chrome 用现代圆角，像素感由插画与字体承载
+
+### 可视原型
+：像素夜景横幅（星空/月亮/双层城市剪影/窗台猫/像素 LOGO）+ NOW PLAYING 黑胶纹封面卡 + DJ 讲解卡（现代正文）+ 歌单圆角行（渐变封面/来源标签）+ 输入行。
+
+### 参考来源（新增）
+- [lofi.co](https://lofi.co) — 像素插画 + 音乐播放的 cozy 交互（含可点击场景物件）
+- [Google Magenta Lo-Fi Player](https://experiments.withgoogle.com/ai/lofi-player) — 虚拟像素房间，点击物件改变音乐
+- [lofi.cafe](https://www.lofi.cafe) — "选房间"式电台界面
+- [Cozy UI 素材包（奶油/午夜双调色板）](https://www.instagram.com/p/DhPTjP9kd65) 与 [Pixel Modern UI Bundle（458 sprites）](https://indigolay.itch.io/pixel-modern-ui-bundle) — 现代像素 UI 组件参考
