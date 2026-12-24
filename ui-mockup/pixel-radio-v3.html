@@ -147,13 +147,22 @@
     box-shadow:0 4px 12px rgba(139,124,255,.4);
   }
 
-  /* ── 主区：沉浸内容 ── */
+  /* ── 主区：沉浸内容（内容滚动 + 聊天框常驻底部） ── */
   .main {
+    height:100vh;
+    display:flex; flex-direction:column;
+  }
+  .main-scroll {
+    flex:1; overflow-y:auto;
     padding:34px 52px 0 44px;
     display:flex; flex-direction:column; gap:26px;
-    overflow-y:auto;
   }
-  .main::-webkit-scrollbar { width:0; }
+  .main-scroll::-webkit-scrollbar { width:0; }
+  .inputrow {
+    padding:10px 52px 18px 44px;
+    display:flex; justify-content:center;
+    background:linear-gradient(180deg, transparent, rgba(11,13,22,.72) 55%);
+  }
 
   .np { display:flex; gap:26px; align-items:flex-start; }
   .cover {
@@ -277,6 +286,7 @@
 
     <!-- 主区 -->
     <main class="main">
+      <div class="main-scroll">
       <div class="np">
         <div class="cover"></div>
         <div class="np-meta">
@@ -305,15 +315,7 @@
         </div>
       </div>
 
-      <!-- ★ 对话输入：位于主区中部（讲解与歌单之间） -->
-      <div class="inputrow">
-        <div class="inputbox main-input">
-          <span class="p">&gt;</span>
-          <span class="ph">说点什么，或点歌…（Enter 发送）</span>
-          <span class="cur"></span>
-          <span class="send">➤</span>
-        </div>
-      </div>
+      <!-- ★ 对话输入：常驻底部（内容区滚动） -->
 
       <div class="pl">
         <div class="micro">本批歌单 · 探索度 100</div>
@@ -333,7 +335,18 @@
           <span class="tag ex">探索</span><span class="dur">04:05</span><div class="pl-btn">▶</div>
         </div>
       </div>
-    </main>
+    </div>
+
+    <!-- ★ 对话输入：常驻底部 -->
+    <div class="inputrow">
+      <div class="inputbox main-input">
+        <span class="p">&gt;</span>
+        <span class="ph">说点什么，或点歌…（Enter 发送）</span>
+        <span class="cur"></span>
+        <span class="send">➤</span>
+      </div>
+    </div>
+  </main>
   </div>
 
 </body>
