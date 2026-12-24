@@ -221,3 +221,14 @@ node ui-mockup/serve.mjs   # http://localhost:21371
 - [Google Magenta Lo-Fi Player](https://experiments.withgoogle.com/ai/lofi-player) — 虚拟像素房间，点击物件改变音乐
 - [lofi.cafe](https://www.lofi.cafe) — "选房间"式电台界面
 - [Cozy UI 素材包（奶油/午夜双调色板）](https://www.instagram.com/p/DhPTjP9kd65) 与 [Pixel Modern UI Bundle（458 sprites）](https://indigolay.itch.io/pixel-modern-ui-bundle) — 现代像素 UI 组件参考
+
+### 9.1 质感升级 v3 — 去「AI 化」手法（2026-12-24）
+
+用户反馈 D2 首版「布局与板块化类 AI 化，缺乏时尚与高级感」。根因：**统一圆角卡片纵向堆叠 = 最典型的 AI 生成布局**。v3 的四板斧：
+
+1. **场景全屏化**：像素夜景从「横幅条」改为全屏场景底（星空/月亮/城市剪影沉底/窗台猫/紫罗兰光晕斑），应用整个活在场景里
+2. **去卡片框**：消灭「■ 标签 + 圆角框」套路——分区靠留白/发丝线（1px rgba 7%）/对齐；DJ 讲解用「无框纱罩」（backdrop-blur 14px 半透明，只保证可读性不画框）
+3. **非对称双栏**：左侧 330px 玻璃信息柱（品牌/像素时钟 30px/Now Playing mini/参数 chips/输入框）+ 右侧沉浸主区，打破单列堆叠
+4. **质感细节层**：SVG feTurbulence 噪点颗粒（opacity .05 overlay）+ 径向渐晕 + 30px 大字阶歌名 vs 10px 微标签的字阶对比 + 光晕斑（blur 70px 渐变圆）
+
+原型：`ui-mockup/pixel-radio-v3.html`（1440×900 沉浸式单屏，无滚动设计）。真机截图确认：层次/氛围/辨识度显著优于 v2 堆叠卡片版。
