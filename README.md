@@ -29,7 +29,10 @@ npm start
 
 浏览器会自动打开 `http://localhost:21370`，登录网易云后即可使用。当前仅提供桌面 GUI 模式（CLI 版本已按规划移除）。
 
-- **文字对话**：底部输入框输入自然语言；右下角可选择本次推荐数量（3 / 6 / 9 首）、**场景/心情模板**（🎵 默认 / 🚇 通勤 / 🌙 深夜 / 🌧️ 雨天 / 🏃 运动 / 📚 学习）与**探索度**（0 只听熟悉 → 100 大胆探索新音乐），选择会被记住并影响候选池构成与推荐风格
+- **文字对话**：底部输入框输入自然语言；可选择本次推荐数量（3 / 6 / 9 首）、**场景/心情模板**（自由台 / 通勤台 / 深夜台 / 雨天台 / 燃动台 / 专注台）与**探索度**（0 只听熟悉 → 100 大胆探索新音乐），选择会被记住并影响候选池构成与推荐风格
+- **v2 电台台面（v3.12.0 界面大改版）**：左侧触感模拟 Hi-Fi 电台机箱（显示舱 / ON AIR 三态 / 调谐刻度旋钮 / 机械开关 / 场景预设 / 播放控制 / 歌词屏）+ 右侧节目手记，两者始终同时展示；顶栏频道按钮悬停/点击切换场景电台
+- **歌词屏「词幕」**：真实 LRC 歌词同步，三种呈现（流式卡拉OK走带 / 台阶居中三行 / 族群短语旗群）；单键词幕支持菜单、滚轮、键盘循环切换并记忆；支持点击/拖拽歌词 seek
+- **播放控制增强**：进度条点击与拖动 seek、上一首、单曲循环、随机播放（当前曲属于推荐批次时在批次内随机）、静音模式（同步 TTS/朗读与音量旋钮）
 - **语音对话**：点击 🎤 开始说话，再次点击结束 → DeepSeek ASR 识别并自动发送 → AI 回答自动通过 DeepSeek TTS 朗读（🔊 可开关）
 - **推荐卡片**：每首带推荐理由、赏析与来源标签（收藏 / 每日推荐 / 探索）；支持 ♡ 直接喜欢、单曲 ▶ 与「▶ 播放全部」，优先用真实 `song_id` 直连播放，失败回退搜索/同名版本替代
 - **电台自动续播**：📻 开关默认开启，队列播完自动延续氛围生成下一批并追加播放；支持语音「播放第 N 首 / 播放全部 / 暂停 / 下一首 / 换一批 / 播放类似的 / 播放常听的」
@@ -115,11 +118,14 @@ DeepAudio：深夜的雨天来点情绪流淌的音乐吧～ 为你挑选了三�
 - "全部歌曲"（网易云 `liked`）与"我喜爱的"（平台内 `local_likes`）数据物理隔离，历史非 `liked` 来源迁移时自动清理
 - `ncm_sync_state` 按 uid 隔离；sql.js 原子写盘（tmp + rename）+ 退出/定时 flush
 
-### 🎨 桌面 GUI
-- 深色 Spotify 风格主题、LED 时钟
-- Tab 标签页（聊天 / 歌曲库）、实时搜索
-- SSE 实时推送：播放状态每秒 + 流式 DJ 播报 + 推荐卡片 + 登录状态
-- Web Audio API 淡入淡出
+### 🎨 桌面 GUI（v3.12.0 电台台面 × 节目手记）
+- **视觉语言**：暖陶瓷 / 亚麻 / 拉丝铝 / 石板显示舱 / 信号橙 / 琥珀 / 森林绿；自托管 Space Grotesk / Inter / JetBrains Mono 字体（离线可用）
+- **电台机箱**：曲目优先显示舱、ON AIR 三态（STANDBY / ON AIR / TUNING）、五旋钮带量程、机械自锁开关（TTS / 连播 / 静音）、场景预设键、机箱队列条
+- **节目手记**：对话流 / 推荐卡片 / 歌曲库 / 实时搜索；场景电台收进顶栏频道按钮（悬停展开浮层）；顶栏控件统一胶囊规格
+- **歌词屏**：替换旧示波器/VU 表，真实 LRC 同步 + 流式/台阶/族群三渲染器 + 单键「词幕」契约（注册表可扩展）
+- **播放**：HTML5 Audio + Web Audio 淡入淡出 / 静音 gain / TTS ducking；进度拖动 seek、上一首、单曲循环、随机播放
+- **响应式**：≥1020px 双栏并排，≤1020px 上下堆叠；导航跳转只滚动定位，不隐藏任何一栏
+- SSE 实时推送：播放状态、流式 DJ 播报、推荐卡片、同步与登录状态
 
 ### 🔒 安全（v3.10.5 加固）
 - 服务仅绑定 `127.0.0.1:21370`，不暴露局域网
@@ -152,22 +158,26 @@ DeepAudio：深夜的雨天来点情绪流淌的音乐吧～ 为你挑选了三�
 
 ```
 deepaudio/
-├── docs/                      # 需求与开发文档
-│   ├── REQUIREMENTS.md        # 需求文档（v3.11.0）
-│   ├── DEVELOPMENT.md         # 开发文档（v3.11.0，含完整版本演进史）
-│   └── ...
+├── docs/                      # 文档（索引 docs/README.md）
+│   ├── product/               #   需求（REQUIREMENTS.md）与迭代规约（UPDATE-LOOP.md）
+│   ├── development/           #   开发文档（DEVELOPMENT.md）与登录指南（LOGIN-GUIDE.md）
+│   ├── design/                #   界面调研与台面评审记录
+│   ├── handoffs/              #   交接文档（当前：HANDOFF-2026-12-24-v3.12.0.md）
+│   └── archive/               #   历史方案/分析/旧交接
 ├── config/
 │   ├── secrets.json           # DeepSeek API Key（gitignore，不进仓库）
 │   └── secrets.example.json
 ├── electron/                  # 桌面 GUI
-│   ├── main.js                # Node HTTP 服务（仅绑定 127.0.0.1）+ REST API + SSE
+│   ├── main.js                # Node HTTP 服务（仅绑定 127.0.0.1）+ REST API + SSE + 字体/静态路由
 │   ├── audio-proxy.js         # ★ 音频代理（域名白名单防 SSRF，纯逻辑可单测）
 │   └── renderer/
-│       ├── index.html         # 主界面（含语音输入/播报、推荐数量选择）
+│       ├── index.html         # 电台台面 + 节目手记（v3.12.0）
+│       ├── console-ui.js      # ★ 台面状态机 / 场景频道 / 静音 / 队列条 / 歌词引擎 /「词幕」
 │       ├── playback-intent.js # ★ 播放意图解析（纯逻辑，可单测）
 │       ├── renderer.js        # 前端逻辑（fetch + SSE + HTML5 Audio + 流式播报气泡 + 语音对话）
-│       └── style.css          # 深色主题样式
-├── tests/                     # vitest 单元测试（12 文件/58 用例）+ tests/e2e 可重复浏览器回归脚本
+│       ├── style.css          # v2 视觉体系 + 歌词三渲染器 + 响应式
+│       └── fonts/             # 自托管 woff2 字体（Space Grotesk / Inter / JetBrains Mono）
+├── tests/                     # vitest 单元测试（14 文件/81 用例）+ tests/e2e 可重复浏览器回归脚本
 ├── layer1-external/           # 第一层：外部上下文
 │   ├── ncm/                   # 网易云账号对接（登录/同步/单飞同步服务/每日推荐/cookie）
 │   ├── brain/                 # DeepSeek API 封装（对话 chatStream 流式/整包 / ASR / TTS）
@@ -216,10 +226,12 @@ deepaudio/
 ## 测试
 
 ```bash
-npm run test:run      # 单元测试（vitest，14 文件 / 72 用例）
-npm run test:e2e      # 可重复浏览器 E2E（自动启停服务/备份恢复 state.db/真实点击/截图）
-npm run test:e2e:v3   # v3.11.0/1/2 专项 E2E（假登录+种子数据，无需真实账号与 API Key）
+npm run test:run      # 单元测试（vitest，14 文件 / 81 用例）
+npm run test:e2e      # 可重复浏览器 E2E（20 用例，自动启停服务/备份恢复 state.db/真实点击/截图）
+npm run test:e2e:v3   # v3 专项 E2E（9 用例，假登录+种子数据，无需真实账号与 API Key）
 ```
+
+> ⚠️ v3.12.0 新增的歌词引擎、词幕菜单、歌词三渲染器、频道浮层、上一首/循环/随机/静音/进度拖动等界面逻辑**尚未补齐自动化测试**（现有测试回归旧功能与通用守卫）；已在交接文档中列为 v3.12.x 优先事项。
 
 E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifacts/`（已 gitignore）。
 
@@ -227,7 +239,7 @@ E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifac
 
 工作流：`.github/workflows/ci.yml`
 
-- **push / pull_request**：自动运行 `npm ci` + `npm run test:run`（72 个单测用例）。
+- **push / pull_request**：自动运行 `npm ci` + `npm run test:run`（81 个单测用例）。
 - **可选 E2E**：手动触发 `workflow_dispatch` 并勾选 `run_e2e=true`，需在仓库 Secrets 配置：
   - `DEEPSEEK_SECRETS_JSON`：`config/secrets.json` 的完整 JSON 内容（DeepSeek API Key / Base URL / Model）
   - `E2E_STATE_DB_B64`：本机已登录 `layer2-local-brain/state.db` 的 base64（⚠️ 含网易云 Cookie 明文，仅用于自动登录与同步；请仅在私有仓库配置）
@@ -238,15 +250,17 @@ E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifac
 
 ## 版本
 
-当前版本：**v3.11.3**（2026-12-22）
+当前版本：**v3.12.0**（2026-12-24）
 
+- **v3.12.0** 电台界面大改版：v2「触感模拟 Hi-Fi 电台台面 × 节目手记」、歌词屏与单键「词幕」（流式/台阶/族群）、静音、上一首/单曲循环/随机播放、进度拖动、场景频道浮层、顶栏胶囊统一（⚠️ 新界面自动化测试待补）
+- **v3.11.4** 体验补课：讲解长度三档（短/标/详）、流式 TTS 句子队列、playNow 播放中确认流
 - **v3.11.3** 讲解增强 + 歌名点播：提问/闲聊时 AI 完整讲解流式上屏；消息里提到歌名自动点播
 - **v3.11.2** 电台统计面板：顶栏 📊 查看推荐历史/喜爱/反馈/Top 艺人/每日推荐新鲜度（纯即时 SQL）
-- **v3.11.1** 场景/心情模板（通勤/深夜/雨天/运动/学习）+ 探索度 0/30/60/100（候选池构成 + 推荐风格）
+- **v3.11.1** 场景/心情模板（自由/通勤/深夜/雨天/燃动/专注）+ 探索度 0/30/60/100（候选池构成 + 推荐风格）
 - **v3.11.0** 流式输出：DJ 播报首句 <1.5s 上屏，流式失败自动回退整包模式
 - **v3.10.5** 安全加固：回环绑定、音频代理白名单（SSRF）、注入转义、备份事务化、死代码清理
 
-详见 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) 完整版本演进史。
+详见 [`docs/development/DEVELOPMENT.md`](docs/development/DEVELOPMENT.md) 完整版本演进史，以及 [`docs/handoffs/HANDOFF-2026-12-24-v3.12.0.md`](docs/handoffs/HANDOFF-2026-12-24-v3.12.0.md) 最新交接与任务池；文档总索引见 [`docs/README.md`](docs/README.md)。
 
 ---
 

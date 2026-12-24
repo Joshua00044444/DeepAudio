@@ -1,0 +1,2231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DEEPAUDIO R-01 · 触感模拟 Hi-Fi 电台台面（v2 设计系统适配）</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════
+   DEEPAUDIO R-01 · 触感模拟 Hi-Fi 电台台面 × 节目手记（v2）
+   设计系统适配：warm ceramic / studio linen / brushed aluminum /
+   slate dial ink / signal orange / dial amber / power forest green
+   ═══════════════════════════════════════════════════════════════ */
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('fonts/space-grotesk-latin.woff2') format('woff2');
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('fonts/inter-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('fonts/jetbrains-mono-latin.woff2') format('woff2');
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* ── design system palette ── */
+  --ceramic: #EAE7DF;
+  --linen: #DDD9CE;
+  --aluminum: #CFD0CB;
+  --slate: #1C1E21;
+  --signal: #E84E1B;
+  --amber: #FFB649;
+  --green: #2A8C56;
+
+  /* ── derived surfaces / inks ── */
+  --ceramic-hi: #F7F5F0;
+  --ceramic-mid: #EFECE5;
+  --ceramic-lo: #D8D4C9;
+  --paper: #F3F1EA;
+  --paper-lo: #ECE9E1;
+  --aluminum-hi: #F1F2ED;
+  --aluminum-lo: #9B9D98;
+  --ink: #1C1E21;
+  --ink-soft: #42464A;
+  --muted: #736F67;
+  --faint: #9E9A90;
+  --signal-ink: #BF4317;
+  --green-ink: #1F6F45;
+  --hair: rgba(28, 30, 33, .11);
+  --hair-strong: rgba(28, 30, 33, .21);
+
+  --font-display: "Space Grotesk", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-ui: "Inter", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-mono: "JetBrains Mono", "Consolas", "SFMono-Regular", monospace;
+
+  --ease-mech: cubic-bezier(.2, .8, .25, 1.08);
+  --ease-flywheel: cubic-bezier(.22, .84, .28, 1.06);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  color: var(--ink);
+  background-color: var(--linen);
+  background-image:
+    radial-gradient(1100px 700px at 16% 2%, rgba(255, 255, 255, .52) 0%, transparent 58%),
+    radial-gradient(950px 650px at 92% 102%, rgba(112, 105, 88, .24) 0%, transparent 60%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .07) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(28, 30, 33, .026) 0 1px, transparent 1px 3px),
+    linear-gradient(135deg, #E4E0D5 0%, #DDD9CE 55%, #D2CEC1 100%);
+  height: 100vh;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+button { font-family: inherit; color: inherit; border: none; background: none; cursor: pointer; }
+input { font-family: inherit; color: inherit; }
+button:focus-visible, input:focus-visible, [role="slider"]:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+.hidden { display: none !important; }
+.svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.ic {
+  width: 16px; height: 16px; display: block;
+  fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.ic.fill { fill: currentColor; stroke: none; }
+
+.grain {
+  position: fixed; inset: 0; z-index: 90; pointer-events: none;
+  opacity: .18; mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.42'/%3E%3C/svg%3E");
+}
+.vignette {
+  position: fixed; inset: 0; z-index: 89; pointer-events: none;
+  background: radial-gradient(ellipse at 45% 38%, transparent 55%, rgba(52, 47, 36, .17) 100%);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   布局：左＝桌面收音机台面 / 右＝节目手记
+   ═══════════════════════════════════════════════════════════════ */
+.app {
+  position: relative; z-index: 10;
+  height: 100vh;
+  max-width: 1760px;
+  margin: 0 auto;
+  padding: 20px;
+  display: grid;
+  grid-template-columns: 400px minmax(0, 1fr);
+  gap: 20px;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   左栏 · DeepAudio R-01 电台台面
+   ═══════════════════════════════════════════════════════════════ */
+.console {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 21px 14px;
+  border-radius: 20px;
+  background:
+    linear-gradient(152deg, rgba(255, 255, 255, .85) 0%, rgba(255, 255, 255, 0) 33%),
+    linear-gradient(180deg, #F3F1EA 0%, var(--ceramic) 52%, #DAD6CB 100%);
+  border: 1px solid rgba(255, 255, 255, .62);
+  box-shadow:
+    0 30px 55px -16px rgba(46, 42, 32, .40),
+    0 10px 22px rgba(46, 42, 32, .14),
+    0 2px 3px rgba(46, 42, 32, .10),
+    inset 0 1px 0 rgba(255, 255, 255, .96),
+    inset 0 -2px 3px rgba(84, 78, 64, .18),
+    inset 1px 0 0 rgba(255, 255, 255, .46),
+    inset -1px 0 0 rgba(120, 114, 100, .12);
+}
+.console::before {
+  content: ""; position: absolute; inset: 5px;
+  border-radius: 15px;
+  border: 1px solid rgba(28, 30, 33, .085);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, .55), inset 0 0 0 1px rgba(255, 255, 255, .22);
+  pointer-events: none;
+}
+.screw {
+  position: absolute; width: 10px; height: 10px; border-radius: 999px;
+  background:
+    radial-gradient(circle at 35% 30%, #FBFBF8 0%, #D4D5D0 42%, #A7A9A4 70%, #84867F 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, .85), 0 1px 2px rgba(40, 38, 30, .38);
+  z-index: 3;
+}
+.screw::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  width: 6px; height: 1.2px; border-radius: 1px;
+  background: rgba(40, 42, 38, .58);
+  transform: translate(-50%, -50%) rotate(35deg);
+}
+.screw.s1 { top: 10px; left: 10px; }
+.screw.s2 { top: 10px; right: 10px; }
+.screw.s3 { bottom: 10px; left: 10px; }
+.screw.s4 { bottom: 10px; right: 10px; }
+
+.brandbar {
+  display: flex; align-items: center; gap: 14px;
+  padding: 2px 4px 0;
+  flex-shrink: 0;
+}
+.grille {
+  width: 86px; height: 86px; border-radius: 999px;
+  flex-shrink: 0; position: relative;
+  background: conic-gradient(from 205deg, #B6B8B3, #EFF0EB 17%, #C7C9C4 34%, #F2F3EE 52%, #B8BAB5 70%, #E4E5E0 86%, #B6B8B3);
+  box-shadow:
+    0 4px 9px rgba(45, 42, 34, .30),
+    inset 0 0 0 1px rgba(255, 255, 255, .55),
+    inset 0 2px 4px rgba(36, 34, 28, .32);
+}
+.grille::before {
+  content: ""; position: absolute; inset: 6px; border-radius: 999px;
+  background-color: #DBD9D1;
+  background-image:
+    radial-gradient(circle at 40% 28%, rgba(255, 255, 255, .55), transparent 54%),
+    radial-gradient(circle, #55564F 1.05px, transparent 1.32px);
+  background-size: auto, 5.2px 5.2px;
+  background-position: 0 0, 2.4px 2.4px;
+  box-shadow: inset 0 3px 8px rgba(24, 24, 20, .42);
+}
+.brandtext { min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+.brand-line { display: flex; align-items: center; gap: 7px; }
+.logo-mark { width: 38px; height: 25px; flex-shrink: 0; }
+.brand-name {
+  font-family: var(--font-display);
+  font-size: 21px; font-weight: 700; letter-spacing: 2.5px;
+  color: #2B2B28; white-space: nowrap;
+}
+.brand-sub {
+  margin-top: 5px;
+  font-family: var(--font-display);
+  font-size: 8.5px; font-weight: 600; letter-spacing: 1.55px; color: #7B786F;
+  white-space: nowrap;
+}
+.brand-cn {
+  margin-top: 4px;
+  font-size: 10px; color: #8A877E; letter-spacing: .25px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ── 内嵌玻璃显示窗 (slate dial ink + warm amber) ── */
+.display {
+  position: relative;
+  flex-shrink: 0;
+  display: flex; flex-direction: column; gap: 7px;
+  padding: 12px 14px 10px;
+  border-radius: 10px;
+  color: var(--amber);
+  background:
+    radial-gradient(125% 150% at 50% 0%, #2D3034 0%, var(--slate) 48%, #131517 100%);
+  border: 1px solid #101113;
+  box-shadow:
+    0 0 0 3px var(--aluminum),
+    0 0 0 4px #9A9C97,
+    0 8px 18px rgba(40, 37, 30, .26),
+    inset 0 2px 12px rgba(0, 0, 0, .88),
+    inset 0 0 42px rgba(255, 182, 73, .06);
+  overflow: hidden;
+  font-family: var(--font-mono);
+}
+.display::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 2;
+  background: linear-gradient(156deg, rgba(255, 255, 255, .075) 0%, transparent 31%);
+}
+.display::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 2; opacity: .16;
+  background: repeating-linear-gradient(180deg, rgba(0, 0, 0, .45) 0 1px, transparent 1px 3px);
+}
+.display > * { position: relative; z-index: 1; }
+
+.disp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.freq-block { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.fm-pill {
+  align-self: center;
+  font-family: var(--font-mono);
+  font-size: 8.5px; font-weight: 500; letter-spacing: 1px;
+  color: #1B1A14; background: var(--amber);
+  padding: 2px 5px; border-radius: 3px;
+  box-shadow: 0 0 10px rgba(255, 182, 73, .30);
+}
+#dispFreq {
+  font-family: var(--font-mono);
+  font-size: 32px; line-height: .95; font-weight: 500; letter-spacing: .5px;
+  color: #FFBE5C;
+  text-shadow: 0 0 16px rgba(255, 170, 58, .48);
+}
+.mhz { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .8px; color: rgba(255, 195, 110, .66); }
+.disp-right { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+.station-pill {
+  font-family: var(--font-ui);
+  font-size: 10px; letter-spacing: .8px; padding: 2px 7px; border-radius: 999px;
+  color: #F1E6D0; background: rgba(255, 182, 73, .10);
+  border: 1px solid rgba(255, 182, 73, .30);
+  white-space: nowrap;
+}
+.onair { display: inline-flex; align-items: center; gap: 5px; }
+.onair i {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: #3AA56C;
+  box-shadow: 0 0 8px rgba(42, 140, 86, .95);
+  animation: lampPulse 1.8s ease-in-out infinite;
+}
+.onair b {
+  font-family: var(--font-mono);
+  font-size: 8px; letter-spacing: 1.3px; font-weight: 500;
+  color: #D9E8DD;
+}
+.onair.off i { background: #4A4D4B; box-shadow: none; animation: none; }
+.onair.off b { color: rgba(255, 195, 110, .32); }
+@keyframes lampPulse { 50% { opacity: .46; } }
+
+.track-line {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  font-family: var(--font-ui);
+  font-size: 11px; color: rgba(245, 241, 232, .90); letter-spacing: .25px;
+}
+.track-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.track-len { font-family: var(--font-mono); font-size: 9.5px; color: rgba(255, 195, 110, .64); flex-shrink: 0; }
+
+/* 调谐刻度：指针 = 当前频道频率，signal orange */
+.tuner {
+  position: relative; height: 56px; padding: 0 6px;
+  cursor: pointer; user-select: none; touch-action: none;
+}
+.tuner-scale { position: relative; height: 39px; }
+.tuner-ticks {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 22px;
+  pointer-events: none;
+}
+.tuner-ticks::before, .tuner-ticks::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+}
+.tuner-ticks::before {
+  height: 17px;
+  background: repeating-linear-gradient(90deg, rgba(255, 182, 73, .48) 0 1px, transparent 1px 5%);
+}
+.tuner-ticks::after {
+  height: 9px;
+  background: repeating-linear-gradient(90deg, rgba(255, 182, 73, .24) 0 1px, transparent 1px 1%);
+}
+.tuner-marks { position: absolute; inset: 0; pointer-events: none; }
+.tuner-mark {
+  position: absolute; top: 0; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  pointer-events: auto; padding: 0 2px;
+}
+.tuner-mark span {
+  font-family: var(--font-ui);
+  font-size: 8px; line-height: 1.1; letter-spacing: .3px;
+  color: rgba(255, 196, 116, .54);
+  transition: color .15s;
+}
+.tuner-mark i { width: 1px; height: 5px; background: rgba(255, 182, 73, .48); }
+.tuner-mark:hover span { color: rgba(255, 214, 155, .92); }
+.tuner-mark.active span { color: #FFD58F; font-weight: 600; }
+.tuner-mark.active i { background: var(--amber); box-shadow: 0 0 6px rgba(255, 182, 73, .8); height: 7px; }
+.tuner-needle {
+  position: absolute; top: 11px; bottom: 1px; width: 2px; margin-left: -1px;
+  background: linear-gradient(180deg, #FF8A57, var(--signal));
+  box-shadow: 0 0 9px rgba(232, 78, 27, .78);
+  transition: left .46s var(--ease-flywheel);
+  pointer-events: none;
+}
+.tuner-needle::before {
+  content: ""; position: absolute; top: -3px; left: 50%; transform: translateX(-50%);
+  border-left: 3.5px solid transparent; border-right: 3.5px solid transparent;
+  border-top: 5px solid #FF8A57;
+}
+.tuner-labels {
+  display: flex; justify-content: space-between;
+  font-family: var(--font-mono); font-size: 8.5px;
+  color: rgba(255, 190, 105, .50);
+  padding-top: 1px;
+}
+
+.progress-line { display: flex; align-items: center; gap: 8px; }
+.progress-track {
+  position: relative; flex: 1; height: 4px; border-radius: 999px;
+  background: rgba(255, 182, 73, .15); cursor: pointer;
+}
+.progress-track::before { content: ""; position: absolute; inset: -7px 0; }
+#progressFill {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 44%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--amber), #FFD88F);
+  box-shadow: 0 0 8px rgba(255, 182, 73, .36);
+}
+#progressKnob {
+  position: absolute; top: 50%; left: 44%;
+  width: 7px; height: 7px; border-radius: 50%;
+  background: #FFF0D2;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 8px rgba(255, 182, 73, .8);
+}
+.progress-time {
+  font-family: var(--font-mono); font-size: 9px;
+  color: rgba(255, 195, 110, .72); white-space: nowrap;
+}
+
+.meters {
+  height: 64px;
+  display: grid; grid-template-columns: 88px 88px minmax(0, 1fr); gap: 7px;
+  align-items: stretch;
+}
+.vu { min-width: 0; }
+.vu svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .35)); }
+.scope {
+  position: relative; min-width: 0; border-radius: 6px; overflow: hidden;
+  background: #121416;
+  border: 1px solid rgba(255, 182, 73, .20);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, .60);
+}
+.scope canvas { width: 100%; height: 100%; display: block; }
+.scope span {
+  position: absolute; top: 3px; right: 5px;
+  font-family: var(--font-mono); font-size: 7px; letter-spacing: 1px;
+  color: rgba(255, 190, 105, .52);
+}
+.disp-sub {
+  font-family: var(--font-ui);
+  font-size: 9.5px; letter-spacing: .15px;
+  color: rgba(255, 198, 128, .60);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ── 机械运输键（2px 内陷键程） ── */
+.transport {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 2px 0 0;
+  flex-shrink: 0;
+}
+.key {
+  width: 48px; height: 42px; border-radius: 9px;
+  display: flex; align-items: center; justify-content: center;
+  color: #35383A;
+  border: 1px solid rgba(28, 30, 33, .22);
+  background: linear-gradient(180deg, #F9F7F2 0%, #E8E4DA 72%, #D8D3C7 100%);
+  box-shadow:
+    0 3px 0 #B6B2A6,
+    0 5px 10px rgba(45, 42, 34, .13),
+    inset 0 1px 0 rgba(255, 255, 255, .96);
+  transition: transform .06s, box-shadow .06s, color .15s;
+}
+.key:hover { color: var(--green-ink); }
+.key:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #B6B2A6, inset 0 2px 4px rgba(45, 42, 34, .18);
+}
+.key.power {
+  width: 58px; height: 46px;
+  color: #FFF8F1;
+  background: linear-gradient(180deg, #F4622C 0%, var(--signal) 56%, #CE3F11 100%);
+  border-color: #A6340E;
+  box-shadow:
+    0 3px 0 #A6340E,
+    0 8px 16px rgba(232, 78, 27, .32),
+    inset 0 1px 0 rgba(255, 255, 255, .40);
+}
+.key.power:hover { color: #fff; }
+.key.power:active {
+  box-shadow: 0 1px 0 #A6340E, inset 0 2px 4px rgba(120, 30, 5, .30);
+}
+.key.liked { color: var(--signal); }
+.key.liked .ic { fill: currentColor; }
+.key .ic { width: 17px; height: 17px; }
+.key.power .ic { width: 19px; height: 19px; }
+
+/* ── 调音旋钮组（conic 拉丝铝） ── */
+.controls {
+  display: grid; grid-template-columns: 84px minmax(0, 1fr);
+  gap: 8px; align-items: center;
+  padding: 2px 2px 0;
+  flex-shrink: 0;
+}
+.knob-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.knob-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px; align-items: start;
+}
+.knob {
+  position: relative;
+  width: 44px; height: 44px; border-radius: 999px;
+  flex-shrink: 0;
+  cursor: grab; touch-action: none;
+  --angle: 0deg;
+  background:
+    radial-gradient(circle at 34% 27%, rgba(255, 255, 255, .86) 0%, rgba(255, 255, 255, 0) 34%),
+    conic-gradient(from 205deg, #B6B8B3 0deg, #ECEDE8 55deg, #C5C7C2 115deg, #F1F2ED 180deg, #B8BAB5 245deg, #E3E4DF 310deg, #B6B8B3 360deg);
+  box-shadow:
+    0 5px 9px rgba(42, 40, 32, .30),
+    0 1px 0 rgba(255, 255, 255, .86) inset,
+    0 -2px 4px rgba(36, 35, 30, .26) inset;
+}
+.knob.grabbing { cursor: grabbing; }
+.knob::before {
+  content: ""; position: absolute; inset: -5px; border-radius: 999px;
+  background: repeating-conic-gradient(from 0deg, rgba(28, 30, 33, .42) 0deg 1.4deg, transparent 1.4deg 12deg);
+  -webkit-mask: radial-gradient(circle, transparent 65%, #000 66% 72%, transparent 73%);
+  mask: radial-gradient(circle, transparent 65%, #000 66% 72%, transparent 73%);
+  pointer-events: none;
+}
+.knob::after {
+  content: ""; position: absolute; inset: 10px; border-radius: 999px;
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 52%),
+    radial-gradient(circle at 42% 36%, #F0F1EC 0%, #CFD0CB 48%, #A3A5A0 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, .86), 0 1px 2px rgba(28, 30, 33, .32);
+  pointer-events: none;
+}
+.knob .indicator {
+  position: absolute; left: calc(50% - 1.5px); top: 5px;
+  width: 3px; height: 18px; border-radius: 2px; z-index: 1;
+  background: linear-gradient(180deg, #363B3E, var(--slate));
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .35);
+  transform-origin: 50% 100%;
+  transform: rotate(var(--angle));
+  transition: transform .28s var(--ease-mech);
+  pointer-events: none;
+}
+.knob.big {
+  width: 72px; height: 72px;
+  box-shadow:
+    0 8px 14px rgba(42, 40, 32, .34),
+    0 1px 0 rgba(255, 255, 255, .88) inset,
+    0 -3px 6px rgba(36, 35, 30, .28) inset;
+}
+.knob.big::before { inset: -6px; }
+.knob.big::after { inset: 17px; }
+.knob.big .indicator {
+  left: calc(50% - 1.5px); top: 7px; width: 3px; height: 30px;
+  background: var(--signal);
+  box-shadow: 0 0 7px rgba(232, 78, 27, .45);
+  transition: transform .44s var(--ease-flywheel);
+}
+.knob-cap {
+  font-family: var(--font-ui);
+  font-size: 9.5px; letter-spacing: .7px; color: #7A766D;
+  text-align: center; line-height: 1.25; white-space: nowrap;
+}
+.knob-cap b {
+  display: block; margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 10px; font-weight: 500; letter-spacing: 0;
+  color: #2F3A34;
+}
+
+/* ── 拨杆开关 ── */
+.switches { display: flex; gap: 7px; flex-shrink: 0; }
+.switch {
+  flex: 1; min-width: 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 6px 5px;
+  border-radius: 9px;
+  font-size: 10px; letter-spacing: .2px;
+  color: #68655D;
+  background: linear-gradient(180deg, #F1EFE8, #E2DED4);
+  border: 1px solid rgba(28, 30, 33, .17);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .70), 0 1px 2px rgba(45, 42, 34, .10);
+  transition: color .15s, border-color .15s;
+  white-space: nowrap;
+}
+.switch i {
+  width: 22px; height: 12px; border-radius: 999px; position: relative;
+  background: #BFC1BC;
+  box-shadow: inset 0 1px 2px rgba(28, 30, 33, .22);
+  transition: background .15s;
+  flex-shrink: 0;
+}
+.switch i::after {
+  content: ""; position: absolute; left: 2px; top: 2px;
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #F7F6F1;
+  box-shadow: 0 1px 1px rgba(28, 30, 33, .32);
+  transition: transform .15s;
+}
+.switch.on { color: var(--green-ink); border-color: rgba(42, 140, 86, .42); }
+.switch.on i { background: var(--green); }
+.switch.on i::after { transform: translateX(10px); }
+
+/* ── 频道预设键 ── */
+.preset-bar { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.preset-cap {
+  font-family: var(--font-display);
+  font-size: 8px; font-weight: 600; letter-spacing: 1.35px; color: #848077;
+  white-space: nowrap; width: 54px; line-height: 1.25;
+}
+.presets { flex: 1; display: flex; gap: 6px; }
+.pkey {
+  flex: 1; height: 34px; border-radius: 8px; position: relative;
+  border: 1px solid rgba(28, 30, 33, .23);
+  background: linear-gradient(180deg, #F9F7F2 0%, #E7E3D9 72%, #D8D3C7 100%);
+  box-shadow:
+    0 2px 0 #B6B2A6,
+    inset 0 1px 0 rgba(255, 255, 255, .94);
+  font-family: var(--font-mono);
+  font-size: 12px; font-weight: 500; color: #383A3C;
+  transition: transform .06s, box-shadow .06s, color .15s;
+}
+.pkey::after {
+  content: ""; position: absolute; top: 5px; right: 5px;
+  width: 4px; height: 4px; border-radius: 50%;
+  background: #B4B1A7;
+  box-shadow: inset 0 1px 1px rgba(28, 30, 33, .20);
+}
+.pkey:hover { color: var(--green-ink); }
+.pkey:active { transform: translateY(2px); box-shadow: 0 1px 0 #B6B2A6; }
+.pkey.active {
+  color: #F8F6F1;
+  background: linear-gradient(180deg, #339D63 0%, var(--green) 56%, #237A4A 100%);
+  border-color: #1C6540;
+  box-shadow:
+    0 2px 0 #185537,
+    0 0 12px rgba(42, 140, 86, .30),
+    inset 0 1px 0 rgba(255, 255, 255, .26);
+}
+.pkey.active::after {
+  background: #FFD58F;
+  box-shadow: 0 0 6px rgba(255, 182, 73, .9);
+}
+
+/* ── UP NEXT：播放队列凹槽 ── */
+.queue-strip {
+  margin-top: 2px;
+  padding: 8px 10px 5px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(221, 217, 206, .76), rgba(212, 207, 195, .55));
+  border: 1px solid rgba(28, 30, 33, .14);
+  box-shadow: inset 0 2px 5px rgba(52, 47, 36, .12), inset 0 1px 0 rgba(255, 255, 255, .55);
+  flex-shrink: 0;
+}
+.queue-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-bottom: 2px;
+  font-family: var(--font-display);
+  font-size: 8px; font-weight: 600; letter-spacing: 1.35px; color: #7E7A70;
+}
+.queue-head #queueMeta {
+  font-family: var(--font-ui); font-weight: 400; letter-spacing: .2px; font-size: 8.5px; color: #918D83;
+}
+.queue-list { display: flex; flex-direction: column; }
+.q-row {
+  width: 100%; text-align: left;
+  display: grid; grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 7px; align-items: center;
+  padding: 4px 2px;
+  border-top: 1px solid rgba(28, 30, 33, .09);
+  font-size: 10.5px; color: #5B5952; cursor: pointer;
+}
+.q-row:first-child { border-top: none; }
+.q-row:hover { color: var(--green-ink); }
+.q-row .q-num { font-family: var(--font-mono); font-size: 9px; color: #8C887E; }
+.q-row .q-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.q-row .q-title b { font-weight: 600; color: #2E3230; }
+.q-row .q-dur { font-family: var(--font-mono); font-size: 9px; color: #8C887E; }
+.q-row.playing .q-num,
+.q-row.playing .q-title b { color: var(--signal-ink); }
+.q-row.playing .q-num::before { content: "▸ "; }
+
+.console-foot {
+  margin-top: auto;
+  padding-top: 9px;
+  border-top: 1px solid var(--hair);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 9.5px; color: #848077; letter-spacing: .15px;
+  flex-shrink: 0;
+}
+.console-foot b { font-family: var(--font-mono); color: var(--green-ink); font-weight: 500; }
+.foot-demo {
+  font-family: var(--font-display); font-size: 8px; font-weight: 500;
+  letter-spacing: 1px; color: #969287;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   右栏 · 节目手记 / 播出单 / 点播热线
+   ═══════════════════════════════════════════════════════════════ */
+.main {
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 20px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .55) 0%, rgba(255, 255, 255, 0) 16%),
+    linear-gradient(180deg, #F7F5F0 0%, #F0EEE7 100%);
+  border: 1px solid rgba(255, 255, 255, .78);
+  box-shadow:
+    0 24px 48px -16px rgba(46, 42, 32, .34),
+    0 4px 12px rgba(46, 42, 32, .08),
+    inset 0 1px 0 rgba(255, 255, 255, .92);
+}
+
+.main-head {
+  height: 60px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--hair);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .42), rgba(255, 255, 255, 0));
+}
+.head-title { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.kicker {
+  font-family: var(--font-display);
+  font-size: 8px; font-weight: 600; letter-spacing: 1.9px;
+  color: var(--signal-ink);
+  white-space: nowrap;
+}
+.head-title h1 {
+  font-size: 17px; font-weight: 600; letter-spacing: 1.5px;
+  color: #24272A; white-space: nowrap;
+}
+.date { font-size: 10.5px; color: #8A877E; white-space: nowrap; }
+.head-tools { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.search {
+  display: flex; align-items: center; gap: 6px;
+  width: 186px; height: 32px; padding: 0 11px;
+  border-radius: 999px;
+  background: rgba(247, 245, 240, .78);
+  border: 1px solid rgba(28, 30, 33, .14);
+  box-shadow: inset 0 1px 2px rgba(28, 30, 33, .05);
+  color: #7F7C74;
+  transition: border-color .15s, background .15s;
+}
+.search:focus-within {
+  border-color: rgba(42, 140, 86, .55);
+  background: #FBF9F4;
+}
+.search .ic { width: 14px; height: 14px; flex-shrink: 0; }
+.search input {
+  width: 100%; min-width: 0; border: none; background: transparent; outline: none;
+  font-size: 11.5px; color: var(--ink);
+}
+.search input::placeholder { color: #9D9A90; }
+.head-clock {
+  font-family: var(--font-mono);
+  font-size: 14px; font-weight: 500; letter-spacing: .5px; color: #3E4245;
+  padding: 0 1px; white-space: nowrap;
+}
+.owner {
+  display: flex; align-items: center; gap: 6px;
+  height: 32px; padding: 0 10px 0 4px;
+  border-radius: 999px;
+  background: rgba(247, 245, 240, .66);
+  border: 1px solid rgba(28, 30, 33, .13);
+  min-width: 0;
+}
+.owner-avatar {
+  width: 24px; height: 24px; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 32% 28%, #F58B55, var(--signal) 72%);
+  color: #FFF8F0; font-size: 11px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4);
+  flex-shrink: 0;
+}
+.owner-name {
+  font-size: 10.5px; color: #4A4D4E;
+  max-width: 118px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.gear {
+  width: 32px; height: 32px; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center;
+  color: #62645F;
+  border: 1px solid rgba(28, 30, 33, .13);
+  background: rgba(247, 245, 240, .58);
+  transition: color .15s, transform .2s;
+}
+.gear:hover { color: var(--green-ink); transform: rotate(22deg); }
+.gear .ic { width: 15px; height: 15px; }
+
+.service-menu {
+  position: absolute; top: 58px; right: 22px; z-index: 30;
+  width: 176px; padding: 6px;
+  border-radius: 12px;
+  background: #F8F6F1;
+  border: 1px solid rgba(28, 30, 33, .16);
+  box-shadow: 0 16px 36px rgba(45, 42, 34, .24), 0 2px 6px rgba(45, 42, 34, .10);
+  display: flex; flex-direction: column;
+}
+.service-menu::before {
+  content: ""; position: absolute; top: -5px; right: 12px;
+  width: 9px; height: 9px; transform: rotate(45deg);
+  background: #F8F6F1;
+  border-left: 1px solid rgba(28, 30, 33, .16);
+  border-top: 1px solid rgba(28, 30, 33, .16);
+}
+.service-menu .menu-cap {
+  font-family: var(--font-display); font-size: 8px; font-weight: 600; letter-spacing: 1.5px;
+  color: #928E84; padding: 5px 9px 4px;
+}
+.service-menu button {
+  text-align: left; padding: 7px 9px; border-radius: 7px;
+  font-size: 12px; color: #35383A;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.service-menu button small { font-family: var(--font-mono); font-size: 8px; color: #9A968C; letter-spacing: .4px; }
+.service-menu button:hover { background: rgba(42, 140, 86, .09); color: var(--green-ink); }
+.service-menu .sep { height: 1px; background: var(--hair); margin: 4px 6px; }
+
+.log-scroll {
+  flex: 1; min-height: 0; overflow-y: auto;
+  padding: 16px 28px 8px;
+  scrollbar-width: thin; scrollbar-color: rgba(28, 30, 33, .20) transparent;
+}
+.log-scroll::-webkit-scrollbar { width: 8px; }
+.log-scroll::-webkit-scrollbar-thumb {
+  background: rgba(28, 30, 33, .17); border-radius: 999px;
+  border: 2px solid transparent; background-clip: content-box;
+}
+.log {
+  max-width: 840px; margin: 0 auto;
+  display: flex; flex-direction: column; gap: 13px;
+  padding-bottom: 6px;
+}
+.day-sep {
+  display: flex; align-items: center; gap: 10px;
+  font-family: var(--font-display);
+  font-size: 8.5px; font-weight: 500; letter-spacing: 1.5px; color: #98948A;
+}
+.day-sep::before, .day-sep::after {
+  content: ""; flex: 1; height: 1px; background: var(--hair);
+}
+
+.entry.dj { color: var(--ink); }
+.entry-head {
+  display: flex; align-items: center; gap: 7px;
+  font-size: 10px; color: var(--muted); letter-spacing: .2px;
+}
+.dj-mark {
+  width: 20px; height: 20px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-family: var(--font-mono); font-size: 7px; font-weight: 500; letter-spacing: .2px;
+  color: var(--amber);
+  background: linear-gradient(160deg, #2E3134, var(--slate));
+  border: 1px solid rgba(207, 208, 203, .75);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 1px 3px rgba(28, 30, 33, .22);
+}
+.dj-name { font-size: 11px; font-weight: 600; color: #2F3437; letter-spacing: .3px; }
+.entry-meta { font-size: 9.5px; color: #9A968C; letter-spacing: .3px; }
+.eq-mini { display: inline-flex; align-items: flex-end; gap: 2px; height: 9px; margin-left: 2px; }
+.eq-mini i { width: 2px; border-radius: 1px; background: var(--signal); animation: eqBar 1.1s ease-in-out infinite; }
+.eq-mini i:nth-child(1) { height: 40%; }
+.eq-mini i:nth-child(2) { height: 85%; animation-delay: .18s; }
+.eq-mini i:nth-child(3) { height: 55%; animation-delay: .34s; }
+@keyframes eqBar { 0%, 100% { transform: scaleY(.45); } 50% { transform: scaleY(1); } }
+
+.entry-text {
+  margin-top: 7px;
+  font-size: 14.5px; line-height: 1.82; letter-spacing: .1px;
+  color: #22262A; max-width: 780px;
+}
+.entry-text .hl { color: var(--signal-ink); font-weight: 600; }
+.cursor {
+  display: inline-block; width: 6px; height: 14px; margin-left: 2px;
+  background: var(--signal); vertical-align: -2px;
+  animation: blink 1s steps(1) infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+
+.reason-box {
+  margin-top: 8px;
+  display: flex; align-items: baseline; gap: 9px;
+  padding-left: 10px;
+  border-left: 2px solid var(--amber);
+  font-size: 11.5px; color: #6F6A61; line-height: 1.6;
+  max-width: 780px;
+}
+.reason-label {
+  flex-shrink: 0;
+  font-family: var(--font-display);
+  font-size: 8.5px; font-weight: 600; letter-spacing: 1px; color: var(--signal-ink);
+}
+
+.entry.user { align-self: flex-end; max-width: 86%; }
+.user-slip {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 13px 8px 10px;
+  font-size: 13px; line-height: 1.5; color: #2F3234;
+  background: linear-gradient(180deg, #F5F2EC, #EEEBE3);
+  border: 1px solid rgba(28, 30, 33, .15);
+  border-left: 3px solid var(--signal);
+  border-radius: 4px 11px 11px 4px;
+  box-shadow: 0 2px 5px rgba(45, 42, 34, .07);
+}
+.slip-tag {
+  flex-shrink: 0;
+  font-size: 8.5px; letter-spacing: .8px; color: var(--signal-ink);
+  border: 1px solid rgba(232, 78, 27, .48);
+  padding: 1px 5px; border-radius: 3px; line-height: 1.4;
+  font-weight: 600;
+}
+
+/* ── 播出单 ── */
+.playlist { margin-top: 2px; }
+.pl-head {
+  display: flex; align-items: baseline; gap: 9px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--hair-strong);
+}
+.pl-kicker {
+  font-family: var(--font-display);
+  font-size: 8px; font-weight: 600; letter-spacing: 1.7px;
+  color: var(--signal-ink);
+}
+.pl-head h2 { font-size: 13px; font-weight: 600; letter-spacing: 1px; color: #272B2E; }
+.pl-head h2 em {
+  font-style: normal; font-weight: 400;
+  font-family: var(--font-mono); font-size: 9.5px; color: #908C82;
+  margin-left: 3px;
+}
+.pl-tip { margin-left: auto; font-size: 9.5px; color: #969287; white-space: nowrap; }
+.track-row {
+  display: grid;
+  grid-template-columns: 26px 44px minmax(0, 1fr) auto;
+  gap: 11px;
+  align-items: start;
+  padding: 10px 4px 10px 2px;
+  border-bottom: 1px solid var(--hair);
+  transition: background .15s;
+}
+.track-row:hover { background: rgba(255, 255, 255, .42); }
+.track-row .num {
+  font-family: var(--font-mono);
+  font-size: 10.5px; letter-spacing: .3px; color: #918D83;
+  padding-top: 5px;
+}
+.sleeve {
+  position: relative; width: 44px; height: 44px; border-radius: 6px;
+  box-shadow: 0 3px 7px rgba(45, 42, 34, .22), inset 0 1px 0 rgba(255, 255, 255, .28);
+  overflow: hidden;
+}
+.sleeve::before {
+  content: ""; position: absolute; inset: 0;
+  background: repeating-radial-gradient(circle at 50% 50%, rgba(28, 30, 33, .20) 0 1.5px, transparent 1.5px 4px);
+}
+.sleeve::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px;
+  transform: translate(-50%, -50%); border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 0 2px rgba(28, 30, 33, .36), inset 0 0 0 3px var(--slate);
+}
+.sleeve.s1 { background: linear-gradient(135deg, #E84E1B 0%, #B8441F 46%, #2E3134 100%); }
+.sleeve.s2 { background: linear-gradient(135deg, #FFB649 0%, #D68F2F 48%, #5F605B 100%); }
+.sleeve.s3 { background: linear-gradient(135deg, #4DB27C 0%, #2A8C56 46%, #2B2E31 100%); }
+.t-info { min-width: 0; }
+.t-title-line { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+.t-title { font-size: 13.5px; font-weight: 600; color: #23272A; letter-spacing: .1px; }
+.t-artist { font-size: 11.5px; color: #6B6860; }
+.tag {
+  font-size: 8.5px; letter-spacing: .4px;
+  padding: 1px 6px; border-radius: 3px;
+  align-self: center;
+  border: 1px solid transparent;
+}
+.tag.src-fav { color: var(--green-ink); background: rgba(42, 140, 86, .09); border-color: rgba(42, 140, 86, .28); }
+.tag.src-daily { color: #6A6D6C; background: rgba(207, 208, 203, .45); border-color: rgba(28, 30, 33, .15); }
+.tag.src-explore { color: var(--signal-ink); background: rgba(232, 78, 27, .09); border-color: rgba(232, 78, 27, .30); }
+.now-eq { display: none; align-items: flex-end; gap: 2px; height: 11px; margin-left: 1px; }
+.now-eq i { width: 2px; border-radius: 1px; background: var(--signal); animation: eqBar 1.1s ease-in-out infinite; }
+.now-eq i:nth-child(1) { height: 45%; }
+.now-eq i:nth-child(2) { height: 90%; animation-delay: .16s; }
+.now-eq i:nth-child(3) { height: 60%; animation-delay: .32s; }
+.track-row.playing .now-eq { display: inline-flex; }
+.track-row.playing .t-title { color: var(--green-ink); }
+.t-reason {
+  margin-top: 4px;
+  font-size: 11px; color: #6F6A61; line-height: 1.5;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.t-reason span {
+  font-family: var(--font-display);
+  font-size: 8px; font-weight: 600; letter-spacing: .8px; color: var(--signal-ink);
+  margin-right: 6px;
+}
+.t-intro {
+  margin-top: 2px;
+  font-size: 11px; color: #8D897F; line-height: 1.55;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.t-actions { display: flex; gap: 6px; padding-top: 3px; }
+.r-act {
+  width: 30px; height: 30px; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center;
+  color: #6C6962;
+  border: 1px solid rgba(28, 30, 33, .17);
+  background: rgba(247, 245, 240, .62);
+  transition: color .15s, background .15s, border-color .15s;
+}
+.r-act .ic { width: 13px; height: 13px; }
+.r-act:hover { color: var(--green-ink); border-color: rgba(42, 140, 86, .45); }
+.r-act.liked { color: var(--signal); border-color: rgba(232, 78, 27, .45); }
+.r-act.liked .ic { fill: currentColor; }
+.r-act.play-btn {
+  color: #F8F6F1; background: var(--green); border-color: #1E6B42;
+  box-shadow: 0 3px 8px rgba(42, 140, 86, .26);
+}
+.r-act.play-btn:hover { background: #23935C; color: #fff; }
+.track-row.playing .r-act.play-btn { background: var(--signal); border-color: #A6340E; box-shadow: 0 3px 8px rgba(232, 78, 27, .26); }
+.track-row.playing .r-act.play-btn:hover { background: #F4622C; }
+
+.sys-line {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 8px;
+  padding: 8px 11px;
+  font-size: 11.5px; color: #5A5851; line-height: 1.55;
+  border: 1px dashed rgba(28, 30, 33, .24);
+  border-radius: 8px;
+  background: rgba(247, 245, 240, .48);
+}
+.sys-kicker {
+  font-family: var(--font-display);
+  font-size: 8px; font-weight: 600; letter-spacing: 1.3px; color: var(--signal-ink);
+}
+.sys-line b { color: var(--green-ink); font-weight: 600; }
+.sys-muted { color: #8B877E; font-size: 10.5px; }
+
+/* ── 频道卡（5 个场景电台） ── */
+.stations-strip {
+  flex-shrink: 0;
+  padding: 9px 24px 11px;
+  border-top: 1px solid var(--hair);
+  background: linear-gradient(180deg, rgba(221, 217, 206, .44), rgba(216, 212, 201, .76));
+}
+.strip-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-bottom: 6px;
+  font-family: var(--font-display);
+  font-size: 8px; font-weight: 600; letter-spacing: 1.4px;
+  color: #817D74; text-transform: uppercase;
+}
+.strip-head span:last-child {
+  font-family: var(--font-ui); font-weight: 400; letter-spacing: .2px; font-size: 9px; color: #969287;
+}
+.station-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; }
+.station {
+  position: relative; min-width: 0;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: 9px;
+  display: flex; flex-direction: column; gap: 1px;
+  background: linear-gradient(180deg, #F8F6F1, #ECE9E1);
+  border: 1px solid rgba(28, 30, 33, .14);
+  box-shadow: 0 1px 2px rgba(45, 42, 34, .06), inset 0 1px 0 rgba(255, 255, 255, .82);
+  transition: transform .14s, border-color .15s, box-shadow .15s;
+}
+.station:hover { transform: translateY(-1px); border-color: rgba(42, 140, 86, .48); }
+.station.active {
+  border-color: var(--green);
+  background: linear-gradient(180deg, #F8F9F5, #EDF2EC);
+  box-shadow:
+    0 0 0 1px var(--green) inset,
+    0 5px 12px rgba(42, 140, 86, .15),
+    inset 0 1px 0 #fff;
+}
+.st-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.st-num {
+  width: 16px; height: 16px; border-radius: 4px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-family: var(--font-mono); font-size: 8.5px; color: #6C6A63;
+  border: 1px solid rgba(28, 30, 33, .20);
+  background: #F3F1EA;
+}
+.st-freq {
+  font-family: var(--font-mono); font-size: 12px; letter-spacing: 0;
+  color: #2F3437; font-weight: 500; white-space: nowrap;
+}
+.st-freq small { font-size: 7.5px; font-weight: 400; color: #8B877E; margin-left: 1px; letter-spacing: 0; }
+.st-name { font-size: 11.5px; font-weight: 600; color: #262A2D; letter-spacing: .3px; margin-top: 2px; }
+.st-desc {
+  font-size: 10px; color: #827E75; line-height: 1.35;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.station.active .st-num { background: var(--green); color: #F8F6F1; border-color: #1E6B42; }
+.station.active .st-name { color: var(--green-ink); }
+.station.active .st-freq { color: var(--green-ink); }
+.station.active::after {
+  content: ""; position: absolute; top: 6px; right: 6px;
+  width: 5px; height: 5px; border-radius: 999px;
+  background: var(--green); box-shadow: 0 0 6px rgba(42, 140, 86, .85);
+}
+
+/* ── 点播热线 ── */
+.callin {
+  flex-shrink: 0;
+  padding: 10px 24px 11px;
+  border-top: 1px solid var(--hair);
+  background: linear-gradient(180deg, #EFECE5, #EAE7DF);
+}
+.callin-box {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 8px 7px 14px;
+  border-radius: 14px;
+  background: #FAF8F3;
+  border: 1px solid rgba(28, 30, 33, .18);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -1px 2px rgba(45, 42, 34, .05),
+    0 4px 12px rgba(45, 42, 34, .08);
+  transition: border-color .15s, box-shadow .15s;
+}
+.callin-box:focus-within {
+  border-color: rgba(42, 140, 86, .55);
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 3px rgba(42, 140, 86, .10), 0 6px 16px rgba(45, 42, 34, .10);
+}
+.callin-tag {
+  flex-shrink: 0;
+  font-size: 10px; font-weight: 600; letter-spacing: .8px;
+  color: var(--signal-ink);
+  padding-right: 10px;
+  border-right: 1px solid rgba(28, 30, 33, .14);
+  white-space: nowrap;
+}
+#userInput {
+  flex: 1; min-width: 40px;
+  border: none; background: transparent; outline: none;
+  font-size: 12.5px; color: #2A2E31; letter-spacing: .1px;
+}
+#userInput::placeholder { color: #9B978D; }
+.callin-summary { flex-shrink: 0; font-family: var(--font-ui); font-size: 9.5px; color: #848077; letter-spacing: .1px; white-space: nowrap; }
+.icon-btn {
+  width: 32px; height: 32px; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center;
+  color: #555A58; flex-shrink: 0;
+  border: 1px solid rgba(28, 30, 33, .15);
+  background: #F2F0E9;
+  transition: color .15s, background .15s, border-color .15s;
+}
+.icon-btn:hover { color: var(--green-ink); border-color: rgba(42, 140, 86, .45); }
+.icon-btn.recording {
+  color: #fff; background: var(--signal); border-color: #A6340E;
+  animation: recPulse 1.1s ease-in-out infinite;
+}
+@keyframes recPulse { 50% { box-shadow: 0 0 0 5px rgba(232, 78, 27, .18); } }
+.send-btn {
+  width: 36px; height: 34px; border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  color: #F8F6F1; flex-shrink: 0;
+  background: linear-gradient(180deg, #33A066, var(--green) 58%, #237A4A);
+  border: 1px solid #1C6540;
+  box-shadow: 0 3px 0 #185537, 0 6px 12px rgba(42, 140, 86, .22);
+  transition: transform .06s, filter .15s;
+}
+.send-btn:hover { filter: brightness(1.06); }
+.send-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #185537; }
+.send-btn .ic { width: 15px; height: 15px; }
+
+/* ── 底部快捷键导引条 ── */
+.guide-strip {
+  flex-shrink: 0;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 6px 24px 8px;
+  border-top: 1px solid var(--hair);
+  background: rgba(234, 231, 223, .42);
+  font-size: 9.5px; color: #87837A;
+}
+.guide-keys { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 13px; }
+.guide-keys span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.guide-keys kbd {
+  font-family: var(--font-mono); font-size: 8.5px; line-height: 1;
+  padding: 3px 5px; border-radius: 4px; color: #4D4F4C;
+  background: linear-gradient(180deg, #F7F5F0, #E5E1D7);
+  border: 1px solid rgba(28, 30, 33, .16);
+  box-shadow: 0 1px 0 rgba(28, 30, 33, .16), inset 0 1px 0 #fff;
+}
+.guide-credit {
+  font-family: var(--font-mono);
+  font-size: 7.5px; letter-spacing: .7px; color: #99958B; white-space: nowrap;
+}
+
+.toast {
+  position: absolute; left: 50%; bottom: 96px; transform: translate(-50%, 8px);
+  z-index: 40; pointer-events: none;
+  padding: 7px 14px; border-radius: 999px;
+  font-size: 11px; letter-spacing: .3px;
+  color: #F8F6F1;
+  background: rgba(28, 30, 33, .93);
+  box-shadow: 0 8px 22px rgba(35, 32, 25, .30);
+  opacity: 0; transition: opacity .2s, transform .2s;
+  white-space: nowrap;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ═══════════════════════════════════════════════════════════════
+   响应式 / 矮屏 / 减弱动效
+   ═══════════════════════════════════════════════════════════════ */
+@media (max-width: 1280px) {
+  .app { padding: 12px; gap: 12px; grid-template-columns: 372px minmax(0, 1fr); }
+  .console { padding: 18px 18px 12px; gap: 10px; }
+  .grille { width: 74px; height: 74px; }
+  .brand-name { font-size: 19px; }
+  .brand-cn { display: none; }
+  .main-head { padding: 0 18px; gap: 8px; }
+  .search { width: 150px; }
+  .owner-name { max-width: 82px; }
+  .log-scroll { padding: 14px 20px 8px; }
+  .stations-strip { padding: 8px 18px 10px; }
+  .callin { padding: 9px 18px 10px; }
+  .guide-strip { padding: 6px 18px 7px; }
+  .callin-summary { display: none; }
+  .guide-credit { display: none; }
+}
+@media (max-width: 1020px) {
+  body { overflow: auto; height: auto; }
+  .app { height: auto; grid-template-columns: 1fr; }
+  .console { height: auto; }
+  .main { height: 760px; }
+  .brand-cn { display: block; }
+}
+@media (max-height: 850px) and (min-width: 1021px) {
+  .app { padding: 12px; gap: 12px; }
+  .console { padding: 16px 18px 10px; gap: 9px; }
+  .brand-cn { display: none; }
+  .grille { width: 70px; height: 70px; }
+  .brand-name { font-size: 19px; }
+  .display { gap: 5px; padding: 10px 12px 8px; }
+  #dispFreq { font-size: 28px; }
+  .meters { height: 56px; }
+  .tuner { height: 50px; }
+  .tuner-scale { height: 34px; }
+  .entry-text { font-size: 13.5px; line-height: 1.72; }
+  .main-head { height: 52px; }
+  .stations-strip { padding: 7px 20px 9px; }
+  .callin { padding: 8px 20px 9px; }
+  .guide-strip { padding: 5px 20px 6px; }
+  .log { gap: 10px; }
+  .track-row { padding: 8px 4px 8px 2px; }
+}
+@media (max-width: 520px) {
+  .app { padding: 10px; gap: 10px; }
+  .console { padding: 16px 14px 10px; border-radius: 16px; }
+  .grille { width: 60px; height: 60px; }
+  .brand-name { font-size: 17px; letter-spacing: 1.8px; }
+  .brand-sub { font-size: 7.5px; }
+  .controls { grid-template-columns: 80px minmax(0, 1fr); gap: 4px; }
+  .knob { width: 44px; height: 44px; }
+  .knob.big { width: 68px; height: 68px; }
+  .key { height: 44px; }
+  .key.power { height: 46px; }
+  .pkey { height: 42px; }
+  .switch { min-height: 36px; }
+  .main { height: auto; border-radius: 16px; }
+  .main-head { height: auto; min-height: 52px; padding: 9px 14px; flex-wrap: wrap; }
+  .date, .owner-name { display: none; }
+  .search { width: 120px; }
+  .log-scroll { max-height: none; padding: 14px 14px 8px; }
+  .stations-strip { padding: 8px 14px 10px; }
+  .station-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .station:last-child { grid-column: span 2; }
+  .callin { padding: 8px 14px 10px; }
+  .callin-tag { display: none; }
+  .guide-strip { display: none; }
+  .track-row { grid-template-columns: 22px 38px minmax(0, 1fr); gap: 8px; }
+  .sleeve { width: 38px; height: 38px; }
+  .t-actions { grid-column: 2 / -1; padding-top: 0; }
+  .pl-tip { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+</style>
+</head>
+<body>
+
+<svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.4-3.4"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01A1.7 1.7 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6L19 12z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.4v14H7zM13.6 5H17v14h-3.4z"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5.2h2.2v13.6H6zM18.5 5.6v12.8L8.6 12z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M15.8 5.2H18v13.6h-2.2zM5.5 5.6v12.8L15.4 12z"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.3s-7.1-4.3-7.1-9.5A4.05 4.05 0 0 1 12 8.2a4.05 4.05 0 0 1 7.1 2.6c0 5.2-7.1 9.5-7.1 9.5Z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12 20 4l-5.6 16-3.2-7.2L4 12Z"/><path d="m11.2 12.8 8.8-8.8"/></symbol>
+</svg>
+
+<div class="grain"></div>
+<div class="vignette"></div>
+
+<div class="app">
+
+  <!-- ═══════════ 左栏：电台台面 ═══════════ -->
+  <aside class="console" aria-label="DeepAudio R-01 电台控制台">
+    <div class="screw s1"></div><div class="screw s2"></div>
+    <div class="screw s3"></div><div class="screw s4"></div>
+
+    <header class="brandbar">
+      <div class="grille" aria-hidden="true"></div>
+      <div class="brandtext">
+        <div class="brand-line">
+          <svg class="logo-mark" viewBox="0 0 40 26" aria-hidden="true">
+            <path d="M4 21a16 16 0 0 1 32 0" fill="none" stroke="#c85a21" stroke-width="2.6" stroke-linecap="round"/>
+            <path d="M10 21a10 10 0 0 1 20 0" fill="none" stroke="#dc7a36" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="20" cy="20.4" r="2.2" fill="#c85a21"/>
+          </svg>
+          <span class="brand-name">DEEPAUDIO</span>
+        </div>
+        <div class="brand-sub">R-01 &nbsp;·&nbsp; PERSONAL AI RADIO</div>
+        <div class="brand-cn">个人 AI 电台 · 懂你的耳朵</div>
+      </div>
+    </header>
+
+    <section class="display" aria-label="电台显示屏">
+      <div class="disp-head">
+        <div class="freq-block">
+          <span class="fm-pill">FM</span>
+          <span id="dispFreq">97.8</span>
+          <span class="mhz">MHz</span>
+        </div>
+        <div class="disp-right">
+          <span class="station-pill" id="dispStation">深夜台</span>
+          <span class="onair" id="onAir"><i></i><b>ON AIR</b></span>
+        </div>
+      </div>
+
+      <div class="track-line">
+        <span class="track-name" id="dispTrack">Radiohead — No Surprises</span>
+        <span class="track-len" id="dispTrackLen">3:49</span>
+      </div>
+
+      <div class="tuner" id="tuner" title="点击刻度最近频道换台；也可旋转左侧调谐旋钮">
+        <div class="tuner-scale">
+          <div class="tuner-ticks"></div>
+          <div class="tuner-marks" id="tunerMarks"></div>
+          <div class="tuner-needle" id="tunerNeedle"></div>
+        </div>
+        <div class="tuner-labels">
+          <span>88</span><span>90</span><span>92</span><span>94</span><span>96</span><span>98</span><span>100</span><span>102</span><span>104</span><span>106</span><span>108</span>
+        </div>
+      </div>
+
+      <div class="progress-line">
+        <div class="progress-track" id="progressTrack" title="点击跳转进度">
+          <div id="progressFill"></div>
+          <i id="progressKnob"></i>
+        </div>
+        <span class="progress-time" id="progressTime">1:42 / 3:49</span>
+      </div>
+
+      <div class="meters">
+        <div class="vu" aria-hidden="true">
+          <svg viewBox="0 0 108 64">
+            <defs>
+              <radialGradient id="vuBg" cx="50%" cy="35%" r="80%">
+                <stop offset="0%" stop-color="#FFF3D6"/>
+                <stop offset="65%" stop-color="#F7D495"/>
+                <stop offset="100%" stop-color="#CDA35E"/>
+              </radialGradient>
+            </defs>
+            <rect x="1" y="1" width="106" height="62" rx="7" fill="url(#vuBg)" stroke="#9A9C97" stroke-width="1"/>
+            <path d="M 19 34 A 38 38 0 0 1 89 34" fill="none" stroke="#4C4436" stroke-width="1"/>
+            <path d="M 78.4 25.2 A 38 38 0 0 1 89 34" fill="none" stroke="#E84E1B" stroke-width="1.6"/>
+            <line x1="27.5" y1="31" x2="24.5" y2="28.4" stroke="#3C3428" stroke-width="1"/>
+            <line x1="39.5" y1="21.7" x2="37.7" y2="18.7" stroke="#3C3428" stroke-width="1"/>
+            <line x1="54" y1="18.2" x2="54" y2="14.8" stroke="#3C3428" stroke-width="1"/>
+            <line x1="68.5" y1="21.7" x2="70.3" y2="18.7" stroke="#3C3428" stroke-width="1"/>
+            <line x1="80.5" y1="31" x2="83.5" y2="28.4" stroke="#3C3428" stroke-width="1"/>
+            <text x="54" y="44" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8" letter-spacing="1.2" fill="#4C4436">VU</text>
+            <text x="92" y="54" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="7" fill="#6B5A3F">L</text>
+            <g id="vuL"><line x1="54" y1="58" x2="54" y2="20" stroke="#1C1E21" stroke-width="1.4" stroke-linecap="round"/></g>
+          </svg>
+        </div>
+        <div class="vu" aria-hidden="true">
+          <svg viewBox="0 0 108 64">
+            <rect x="1" y="1" width="106" height="62" rx="7" fill="url(#vuBg)" stroke="#9A9C97" stroke-width="1"/>
+            <path d="M 19 34 A 38 38 0 0 1 89 34" fill="none" stroke="#4C4436" stroke-width="1"/>
+            <path d="M 78.4 25.2 A 38 38 0 0 1 89 34" fill="none" stroke="#E84E1B" stroke-width="1.6"/>
+            <line x1="27.5" y1="31" x2="24.5" y2="28.4" stroke="#3C3428" stroke-width="1"/>
+            <line x1="39.5" y1="21.7" x2="37.7" y2="18.7" stroke="#3C3428" stroke-width="1"/>
+            <line x1="54" y1="18.2" x2="54" y2="14.8" stroke="#3C3428" stroke-width="1"/>
+            <line x1="68.5" y1="21.7" x2="70.3" y2="18.7" stroke="#3C3428" stroke-width="1"/>
+            <line x1="80.5" y1="31" x2="83.5" y2="28.4" stroke="#3C3428" stroke-width="1"/>
+            <text x="54" y="44" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8" letter-spacing="1.2" fill="#4C4436">VU</text>
+            <text x="92" y="54" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="7" fill="#6B5A3F">R</text>
+            <g id="vuR"><line x1="54" y1="58" x2="54" y2="20" stroke="#1C1E21" stroke-width="1.4" stroke-linecap="round"/></g>
+          </svg>
+        </div>
+        <div class="scope"><canvas id="scope" width="320" height="128"></canvas><span>SCOPE</span></div>
+      </div>
+
+      <div class="disp-sub" id="dispSub">♪ DJ 播报：雨还在窗边响，夜色也刚好…</div>
+    </section>
+
+    <section class="transport" aria-label="播放控制">
+      <button class="key" id="btnLike" title="喜欢当前歌曲" aria-label="喜欢当前歌曲"><svg class="ic"><use href="#i-heart"/></svg></button>
+      <button class="key" id="btnPrev" title="上一首" aria-label="上一首"><svg class="ic fill"><use href="#i-prev"/></svg></button>
+      <button class="key power" id="btnPlay" title="播放 / 暂停" aria-label="播放或暂停"><svg class="ic fill"><use id="playUse" href="#i-pause"/></svg></button>
+      <button class="key" id="btnNext" title="下一首" aria-label="下一首"><svg class="ic fill"><use href="#i-next"/></svg></button>
+      <button class="key" id="btnDislike" title="不喜欢，下一首" aria-label="不喜欢"><svg class="ic"><use href="#i-x"/></svg></button>
+    </section>
+
+    <section class="controls" aria-label="调音台">
+      <div class="knob-wrap">
+        <div class="knob big" id="knobTune" role="slider" tabindex="0" aria-label="调谐换台" aria-valuemin="88" aria-valuemax="108" aria-valuenow="97.8" title="拖拽 / 滚轮 / 点击换台">
+          <span class="indicator"></span>
+        </div>
+        <div class="knob-cap">调谐 · 换台<b id="tuneCap">97.8 MHz</b></div>
+      </div>
+      <div class="knob-grid">
+        <div class="knob-wrap">
+          <div class="knob" id="knobVol" role="slider" tabindex="0" aria-label="音量" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80" title="音量 · 拖拽 / 滚轮 / 点击">
+            <span class="indicator"></span>
+          </div>
+          <div class="knob-cap">音量<b id="capVol">80</b></div>
+        </div>
+        <div class="knob-wrap">
+          <div class="knob" id="knobExplore" role="slider" tabindex="0" aria-label="探索度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="30" title="探索度 · 0 熟悉 → 100 大胆">
+            <span class="indicator"></span>
+          </div>
+          <div class="knob-cap">探索<b id="capExplore">30</b></div>
+        </div>
+        <div class="knob-wrap">
+          <div class="knob" id="knobSay" role="slider" tabindex="0" aria-label="讲解长度" aria-valuemin="0" aria-valuemax="2" aria-valuenow="1" title="DJ 讲解长度 · 简短 / 标准 / 详细">
+            <span class="indicator"></span>
+          </div>
+          <div class="knob-cap">讲解<b id="capSay">标准</b></div>
+        </div>
+        <div class="knob-wrap">
+          <div class="knob" id="knobCount" role="slider" tabindex="0" aria-label="推荐数量" aria-valuemin="0" aria-valuemax="2" aria-valuenow="0" title="本次推荐数量 · 3 / 6 / 9 首">
+            <span class="indicator"></span>
+          </div>
+          <div class="knob-cap">数量<b id="capCount">3 首</b></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="switches" aria-label="功能拨杆">
+      <button class="switch on" id="swTts" aria-pressed="true" title="语音播报开关"><i></i><span>TTS 播报</span></button>
+      <button class="switch on" id="swAuto" aria-pressed="true" title="电台自动续播开关"><i></i><span>自动续播</span></button>
+      <button class="switch" id="swVoice" aria-pressed="false" title="按住说话"><i></i><span>按住说话</span></button>
+    </section>
+
+    <section class="preset-bar" aria-label="频道预设键">
+      <span class="preset-cap">STATION<br>PRESETS</span>
+      <div class="presets" id="presetKeys"></div>
+    </section>
+
+    <section class="queue-strip" aria-label="播放队列">
+      <div class="queue-head">
+        <span>UP NEXT · 播放队列</span>
+        <span id="queueMeta">3 首 · 自动续播 开</span>
+      </div>
+      <div class="queue-list" id="queueList"></div>
+    </section>
+
+    <footer class="console-foot">
+      <span>本地缓存 <b>3,341</b> 首 · 已连接网易云</span>
+      <span class="foot-demo">原型演示 · 示例数据</span>
+    </footer>
+  </aside>
+
+  <!-- ═══════════ 右栏：节目手记 ═══════════ -->
+  <main class="main">
+    <header class="main-head">
+      <div class="head-title">
+        <span class="kicker">PROGRAM LOG</span>
+        <h1>节目手记</h1>
+        <span class="date" id="headDate">12月24日 · 周四</span>
+      </div>
+      <div class="head-tools">
+        <label class="search" title="搜索歌曲、歌手">
+          <svg class="ic"><use href="#i-search"/></svg>
+          <input id="searchInput" type="text" placeholder="搜索歌曲、歌手…" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="head-clock" id="headClock">15:27</div>
+        <button class="owner" title="当前台长">
+          <span class="owner-avatar">♪</span>
+          <span class="owner-name">你说过给我纵容HL</span>
+        </button>
+        <button class="gear" id="btnService" title="检修口：日志 / 曲库 / 备份" aria-label="打开检修口">
+          <svg class="ic"><use href="#i-gear"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="service-menu hidden" id="serviceMenu">
+      <div class="menu-cap">SERVICE HATCH · 检修口</div>
+      <button data-item="stats">电台日志 <small>STATS</small></button>
+      <button data-item="queue">播出单 · 队列 <small>QUEUE</small></button>
+      <button data-item="songs">唱片架 · 曲库 <small>LIBRARY</small></button>
+      <div class="sep"></div>
+      <button data-item="backup">导出备份 <small>EXPORT</small></button>
+      <button data-item="login">重新登录 / 同步 <small>SYNC</small></button>
+    </div>
+
+    <div class="log-scroll" id="logScroll">
+      <div class="log">
+        <div class="day-sep"><span>今天 · 节目手记</span></div>
+
+        <article class="entry dj">
+          <div class="entry-head">
+            <span class="dj-mark">DA</span>
+            <span class="dj-name">DeepAudio</span>
+            <span class="entry-meta">开场问候 · 15:26</span>
+          </div>
+          <div class="entry-text">欢迎回来，<span class="hl">你说过给我纵容HL</span>，本地缓存 <span class="hl">3,341 首</span>！网易云每日推荐已经同步好，随时可以点歌。</div>
+        </article>
+
+        <article class="entry user">
+          <div class="user-slip"><span class="slip-tag">点播</span><span>来点下雨听的 emo 歌曲、适合深夜的</span></div>
+        </article>
+
+        <article class="entry dj">
+          <div class="entry-head">
+            <span class="dj-mark">DA</span>
+            <span class="dj-name">DeepAudio</span>
+            <span class="entry-meta">播音稿 · 15:27</span>
+            <span class="eq-mini" aria-hidden="true"><i></i><i></i><i></i></span>
+          </div>
+          <div class="entry-text">雨还在窗边响，夜色也刚好。我把声音放轻，给你留了三首慢一点的歌——先从 <span class="hl">Radiohead</span> 的钢琴接住情绪，再把 <span class="hl">张悬</span> 放进雨声里，最后交给 <span class="hl">Sigur Rós</span> 的星海。<span class="cursor" aria-hidden="true"></span></div>
+          <div class="reason-box">
+            <span class="reason-label">选曲理由</span>
+            <span>根据你收藏中大量出现的 emo / 后摇流派，结合深夜时段偏好和雨天氛围编排。</span>
+          </div>
+        </article>
+
+        <section class="playlist" aria-label="本批播出单">
+          <div class="pl-head">
+            <span class="pl-kicker">ON AIR PLAYLIST</span>
+            <h2>本批播出单<em>3 首</em></h2>
+            <span class="pl-tip">点 ▶ 直接播放 · ♡ 收藏</span>
+          </div>
+          <div class="track-rows" id="trackRows"></div>
+        </section>
+      </div>
+    </div>
+
+    <section class="stations-strip" aria-label="频道选择">
+      <div class="strip-head">
+        <span>CHANNELS · 场景电台</span>
+        <span>点击换台 · 或旋转左侧调谐旋钮</span>
+      </div>
+      <div class="station-cards" id="stationCards"></div>
+    </section>
+
+    <footer class="callin">
+      <div class="callin-box">
+        <span class="callin-tag">点播热线</span>
+        <input id="userInput" type="text" placeholder="输入歌名、艺人，或直接说「来点 Lo-Fi」…" autocomplete="off" spellcheck="false">
+        <span class="callin-summary" id="settingsSummary">3 首 · 深夜台 · 探索 30 · 标准</span>
+        <button class="icon-btn" id="btnVoice" title="按住说话（语音输入）" aria-label="语音输入">
+          <svg class="ic"><use href="#i-mic"/></svg>
+        </button>
+        <button class="send-btn" id="btnSend" title="发送点播" aria-label="发送">
+          <svg class="ic"><use href="#i-send"/></svg>
+        </button>
+      </div>
+    </footer>
+
+    <div class="guide-strip" aria-label="快捷键导引">
+      <div class="guide-keys">
+        <span><kbd>Space</kbd> 播放 / 暂停</span>
+        <span><kbd>←</kbd><kbd>→</kbd> 换台</span>
+        <span><kbd>1</kbd>–<kbd>5</kbd> 频道预设</span>
+        <span><kbd>M</kbd> 静音</span>
+        <span><kbd>Enter</kbd> 发送</span>
+      </div>
+      <span class="guide-credit">DEEPAUDIO R-01 · TACTILE ANALOG HI-FI</span>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </main>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+
+  // ── 数据：5 个场景频道 + 自由台（来自 layer3-context/scene-presets.js 的场景语义）
+  const STATIONS = [
+    { key: 'commute',  num: 1, freq: 89.4,  name: '通勤台', short: '通勤', desc: '节奏适中 · 耐听 · 适合放空或跟唱' },
+    { key: 'rainy',    num: 2, freq: 93.2,  name: '雨天台', short: '雨天', desc: '抒情 · 后摇 · Lo-Fi · 爵士，与雨声相融' },
+    { key: 'midnight', num: 3, freq: 97.8,  name: '深夜台', short: '深夜', desc: '安静 · 情绪化 · 适合独处，避免嘈杂 EDM' },
+    { key: 'workout',  num: 4, freq: 101.6, name: '燃动台', short: '运动', desc: '高能量 · 强节奏 · BPM 偏高' },
+    { key: 'study',    num: 5, freq: 105.8, name: '专注台', short: '学习', desc: '无人声 · 轻音乐 · 器乐为主，不易分心' },
+    { key: 'default',  num: 0, freq: 88.0,  name: '自由台', short: '自由', desc: '不预设场景，按你的原话自由点播' },
+  ];
+  const BY_KEY = Object.fromEntries(STATIONS.map(s => [s.key, s]));
+  const BY_FREQ = [...STATIONS].sort((a, b) => a.freq - b.freq);
+
+  const TRACKS = [
+    {
+      artist: 'Radiohead', title: 'No Surprises', album: 'OK Computer', dur: 229,
+      source: '收藏', sleeve: 's1',
+      reason: '你常听的 Radiohead 是 emo 先驱',
+      intro: '收录于《OK Computer》，钢琴与钟琴铺出安静又克制的情绪底色，适合雨夜慢慢听。',
+    },
+    {
+      artist: '张悬', title: '宝贝', album: '亲爱的…我还不知道', dur: 266,
+      source: '收藏', sleeve: 's2',
+      reason: '你收藏的 20 首张悬中有这首',
+      intro: '温暖嗓音配简单木吉他，像雨夜里留的一盏小灯，越听越安心。',
+    },
+    {
+      artist: 'Sigur Rós', title: 'Hoppípolla', album: 'Takk…', dur: 268,
+      source: '探索', sleeve: 's3',
+      reason: '后摇是你的 top 3 流派',
+      intro: '冰岛后摇名团的代表作，弦乐与钢琴把夜色慢慢推开，留有呼吸感。',
+    },
+  ];
+
+  const EXPLORES = [0, 30, 60, 100];
+  const SAYLEN = ['brief', 'standard', 'detailed'];
+  const SAYLEN_CN = { brief: '简短', standard: '标准', detailed: '详细' };
+  const COUNTS = [3, 6, 9];
+  let lastNonZeroVolume = 80;
+
+  const state = {
+    stationKey: 'midnight',
+    playing: true,
+    trackIndex: 0,
+    progress: 102,
+    volume: 80,
+    exploreIdx: 1,
+    sayIdx: 1,
+    countIdx: 0,
+    tts: true,
+    auto: true,
+    liked: new Set(),
+  };
+
+  const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const srcClass = s => s === '收藏' ? 'fav' : s === '每日推荐' ? 'daily' : 'explore';
+  const station = () => BY_KEY[state.stationKey];
+
+  // ── 构建频道卡 / 预设键 / 调谐刻度 / 播出单行 ──
+  function buildChannels() {
+    $('#stationCards').innerHTML = STATIONS.filter(s => s.num).map(s => `
+      <button class="station" data-key="${s.key}" title="调至 ${s.name} · ${s.freq.toFixed(1)} MHz · ${s.desc}">
+        <span class="st-top">
+          <span class="st-num">${s.num}</span>
+          <span class="st-freq">${s.freq.toFixed(1)}<small>MHz</small></span>
+        </span>
+        <span class="st-name">${s.name}</span>
+        <span class="st-desc">${s.desc}</span>
+      </button>`).join('');
+
+    $('#presetKeys').innerHTML = STATIONS.filter(s => s.num).map(s => `
+      <button class="pkey" data-key="${s.key}" title="${s.name} · ${s.freq.toFixed(1)} MHz" aria-label="预设 ${s.num}：${s.name}">${s.num}</button>`).join('');
+
+    $('#tunerMarks').innerHTML = STATIONS.filter(s => s.num).map(s => {
+      const pct = ((s.freq - 88) / 20) * 100;
+      return `<button class="tuner-mark" data-key="${s.key}" style="left:${pct.toFixed(2)}%" title="${s.name} · ${s.freq.toFixed(1)} MHz"><span>${s.short}</span><i></i></button>`;
+    }).join('');
+  }
+
+  function buildTracks() {
+    $('#trackRows').innerHTML = TRACKS.map((t, i) => `
+      <article class="track-row" data-index="${i}">
+        <div class="num">${String(i + 1).padStart(2, '0')}</div>
+        <div class="sleeve ${t.sleeve}" aria-hidden="true"></div>
+        <div class="t-info">
+          <div class="t-title-line">
+            <span class="t-title">${esc(t.title)}</span>
+            <span class="t-artist">${esc(t.artist)}</span>
+            <span class="tag src-${srcClass(t.source)}">${esc(t.source)}</span>
+            <span class="now-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+          </div>
+          <div class="t-reason"><span>推荐理由</span>${esc(t.reason)}</div>
+          <div class="t-intro">${esc(t.intro)}</div>
+        </div>
+        <div class="t-actions">
+          <button class="r-act like-btn" data-act="like" title="喜欢 / 取消喜欢" aria-label="喜欢 ${esc(t.title)}">
+            <svg class="ic"><use href="#i-heart"/></svg>
+          </button>
+          <button class="r-act play-btn" data-act="play" title="播放" aria-label="播放 ${esc(t.title)}">
+            <svg class="ic fill"><use href="#i-play"/></svg>
+          </button>
+        </div>
+      </article>`).join('');
+  }
+
+  function buildQueue() {
+    $('#queueList').innerHTML = TRACKS.map((t, i) => `
+      <button class="q-row" data-index="${i}" title="播放 ${esc(t.artist)} — ${esc(t.title)}">
+        <span class="q-num">${String(i + 1).padStart(2, '0')}</span>
+        <span class="q-title"><b>${esc(t.title)}</b> — ${esc(t.artist)}</span>
+        <span class="q-dur">${fmt(t.dur)}</span>
+      </button>`).join('');
+  }
+
+  // ── 旋钮角度 ──
+  function setKnobAngle(el, angle) {
+    el.style.setProperty('--angle', `${angle.toFixed(1)}deg`);
+  }
+  function knobAngleFromFrac(frac) {
+    return -132 + Math.max(0, Math.min(1, frac)) * 264;
+  }
+
+  // ── 调台 ──
+  let channelNoteEl = null;
+  const DEFAULT_DISP_SUB = '♪ DJ 播报：雨还在窗边响，夜色也刚好…';
+  let dispSubTimer = null;
+  function flashDispSub(text, ms = 2600) {
+    const el = $('#dispSub');
+    if (!el) return;
+    el.textContent = text;
+    clearTimeout(dispSubTimer);
+    dispSubTimer = setTimeout(() => { el.textContent = DEFAULT_DISP_SUB; }, ms);
+  }
+  function tuneTo(key, { user = true } = {}) {
+    if (!BY_KEY[key] || key === state.stationKey) return;
+    state.stationKey = key;
+    syncStationUI();
+    if (user) {
+      const st = station();
+      updateChannelNote(st);
+      flashDispSub(`已调至 FM ${st.freq.toFixed(1)} · ${st.name} — 场景「${st.short}」就绪`);
+      showToast(`已调至 FM ${st.freq.toFixed(1)} · ${st.name}`);
+    }
+  }
+  function tuneStep(dir) {
+    const cur = BY_FREQ.findIndex(s => s.key === state.stationKey);
+    const next = (cur + dir + BY_FREQ.length) % BY_FREQ.length;
+    tuneTo(BY_FREQ[next].key);
+  }
+
+  function syncStationUI() {
+    const st = station();
+    $('#dispFreq').textContent = st.freq.toFixed(1);
+    $('#dispStation').textContent = st.name;
+    $('#tuneCap').textContent = `${st.freq.toFixed(1)} MHz`;
+    const knob = $('#knobTune');
+    knob.setAttribute('aria-valuenow', st.freq.toFixed(1));
+    knob.setAttribute('aria-valuetext', `${st.name} ${st.freq.toFixed(1)} MHz`);
+    setKnobAngle(knob, knobAngleFromFrac((st.freq - 88) / 20));
+    $('#tunerNeedle').style.left = `${((st.freq - 88) / 20) * 100}%`;
+
+    $$('.station').forEach(el => el.classList.toggle('active', el.dataset.key === st.key));
+    $$('.pkey').forEach(el => el.classList.toggle('active', el.dataset.key === st.key));
+    $$('.tuner-mark').forEach(el => el.classList.toggle('active', el.dataset.key === st.key));
+
+    $('#settingsSummary').textContent =
+      `${COUNTS[state.countIdx]} 首 · ${st.name} · 探索 ${EXPLORES[state.exploreIdx]} · ${SAYLEN_CN[SAYLEN[state.sayIdx]]}`;
+  }
+
+  function updateChannelNote(st) {
+    const log = $('.log');
+    if (!channelNoteEl) {
+      channelNoteEl = document.createElement('article');
+      channelNoteEl.className = 'entry system';
+    }
+    channelNoteEl.innerHTML = `
+      <div class="sys-line">
+        <span class="sys-kicker">TUNED</span>
+        <span>已调至 <b>FM ${st.freq.toFixed(1)} · ${st.name}</b></span>
+        <span class="sys-muted">场景「${st.short}」就绪 · 当前播放不中断，发送一句话即可准备新一批节目</span>
+      </div>`;
+    log.appendChild(channelNoteEl);
+    scrollLog();
+  }
+
+  let toastTimer = null;
+  function showToast(text) {
+    const el = $('#toast');
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+  }
+
+  // ── 曲目 / 播放状态 ──
+  function syncTrackUI() {
+    const t = TRACKS[state.trackIndex];
+    $('#dispTrack').textContent = `${t.artist} — ${t.title}`;
+    $('#dispTrackLen').textContent = fmt(t.dur);
+    $$('.track-row').forEach((row, i) => {
+      const playing = i === state.trackIndex && state.playing;
+      row.classList.toggle('playing', playing);
+      const playBtn = row.querySelector('.play-btn');
+      playBtn.querySelector('use').setAttribute('href', playing ? '#i-pause' : '#i-play');
+      playBtn.setAttribute('aria-label', playing ? `暂停 ${t.title}` : `播放 ${TRACKS[i].title}`);
+      const likeBtn = row.querySelector('.like-btn');
+      likeBtn.classList.toggle('liked', state.liked.has(i));
+    });
+    $$('#queueList .q-row').forEach((row, i) => {
+      row.classList.toggle('playing', i === state.trackIndex && state.playing);
+    });
+    updateLikeButton();
+  }
+
+  function updateLikeButton() {
+    $('#btnLike').classList.toggle('liked', state.liked.has(state.trackIndex));
+  }
+
+  function updateTransportUI() {
+    $('#playUse').setAttribute('href', state.playing ? '#i-pause' : '#i-play');
+    $('#onAir').classList.toggle('off', !state.playing);
+    syncTrackUI();
+  }
+
+  function setTrack(i, play = true) {
+    state.trackIndex = (i + TRACKS.length) % TRACKS.length;
+    state.progress = 0;
+    state.playing = play;
+    updateTransportUI();
+    updateProgressUI();
+    flashDispSub(DEFAULT_DISP_SUB, 1800);
+  }
+
+  function togglePlay() {
+    state.playing = !state.playing;
+    updateTransportUI();
+  }
+
+  function updateProgressUI() {
+    const t = TRACKS[state.trackIndex];
+    const pct = Math.max(0, Math.min(100, (state.progress / t.dur) * 100));
+    $('#progressFill').style.width = `${pct}%`;
+    $('#progressKnob').style.left = `${pct}%`;
+    $('#progressTime').textContent = `${fmt(state.progress)} / ${fmt(t.dur)}`;
+  }
+
+  // ── 模拟 VU + 示波器（原型演示；正式实现走 Web Audio AnalyserNode） ──
+  const canvas = $('#scope');
+  const ctx = canvas.getContext('2d');
+  const vuL = $('#vuL');
+  const vuR = $('#vuR');
+  let metL = 0.35, metR = 0.35;
+
+  function drawScope(t, amp) {
+    const W = canvas.width, H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    // 网格
+    ctx.strokeStyle = 'rgba(255, 182, 73, .14)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= W; x += W / 10) {
+      ctx.beginPath(); ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, H); ctx.stroke();
+    }
+    for (let y = 0; y <= H; y += H / 4) {
+      ctx.beginPath(); ctx.moveTo(0, y + .5); ctx.lineTo(W, y + .5); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255, 182, 73, .24)';
+    ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
+
+    // 波形
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 2) {
+      const nx = x / W;
+      const y = H / 2
+        + Math.sin(nx * 17 + t * 3.4) * H * 0.20 * amp
+        + Math.sin(nx * 43 - t * 5.2) * H * 0.09 * amp
+        + Math.sin(nx * 7 + t * 1.2) * H * 0.12 * amp;
+      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = '#FFB649';
+    ctx.lineWidth = 1.6;
+    ctx.shadowColor = 'rgba(255, 182, 73, .72)';
+    ctx.shadowBlur = 6;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
+  function animateMeters(now) {
+    const t = reduceMotion ? 0 : now / 1000;
+    let targetL = 0, targetR = 0;
+    if (state.playing) {
+      if (reduceMotion) {
+        targetL = 0.55; targetR = 0.55;
+      } else {
+        targetL = Math.max(0.06, Math.min(0.96,
+          0.52 + 0.25 * Math.sin(t * 3.1) + 0.13 * Math.sin(t * 7.3 + 1.1) + 0.07 * Math.sin(t * 13.7 + 0.4)));
+        targetR = Math.max(0.06, Math.min(0.96,
+          0.50 + 0.24 * Math.sin(t * 2.85 + 0.8) + 0.14 * Math.sin(t * 6.6 + 2.0) + 0.07 * Math.sin(t * 11.9 + 1.7)));
+      }
+    }
+    const damp = reduceMotion ? 0.5 : 0.16;
+    metL += (targetL - metL) * damp;
+    metR += (targetR - metR) * damp;
+    const aL = -46 + metL * 92;
+    const aR = -46 + metR * 92;
+    vuL.setAttribute('transform', `rotate(${aL.toFixed(1)} 54 58)`);
+    vuR.setAttribute('transform', `rotate(${aR.toFixed(1)} 54 58)`);
+    drawScope(t, state.playing ? (metL + metR) / 2 : Math.max(0.012, metL * 0.25));
+    requestAnimationFrame(animateMeters);
+  }
+
+  // ── 旋钮交互（拖拽 / 滚轮 / 点击 / 键盘） ──
+  function bindKnob(el, { step, click, threshold = 16 }) {
+    let drag = null;
+    el.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      drag = { lastY: e.clientY, acc: 0, moved: false };
+      el.classList.add('grabbing');
+    });
+    el.addEventListener('pointermove', e => {
+      if (!drag) return;
+      const dy = drag.lastY - e.clientY;
+      drag.lastY = e.clientY;
+      drag.acc += dy;
+      if (Math.abs(dy) > 0.5) drag.moved = true;
+      while (Math.abs(drag.acc) >= threshold) {
+        const dir = drag.acc > 0 ? 1 : -1;
+        drag.acc -= dir * threshold;
+        step(dir);
+      }
+    });
+    const endDrag = () => {
+      if (!drag) return;
+      el.classList.remove('grabbing');
+      if (!drag.moved) click();
+      drag = null;
+    };
+    el.addEventListener('pointerup', endDrag);
+    el.addEventListener('pointercancel', endDrag);
+    el.addEventListener('wheel', e => {
+      e.preventDefault();
+      step(e.deltaY < 0 ? 1 : -1);
+    }, { passive: false });
+    el.addEventListener('keydown', e => {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); click(); }
+    });
+  }
+
+  function syncSmallKnobs() {
+    setKnobAngle($('#knobVol'), knobAngleFromFrac(state.volume / 100));
+    $('#capVol').textContent = String(state.volume);
+    $('#knobVol').setAttribute('aria-valuenow', String(state.volume));
+    $('#knobVol').setAttribute('aria-valuetext', `音量 ${state.volume}`);
+
+    const ex = EXPLORES[state.exploreIdx];
+    setKnobAngle($('#knobExplore'), knobAngleFromFrac(ex / 100));
+    $('#capExplore').textContent = String(ex);
+    $('#knobExplore').setAttribute('aria-valuenow', String(ex));
+    $('#knobExplore').setAttribute('aria-valuetext', `探索度 ${ex}`);
+
+    const say = SAYLEN[state.sayIdx];
+    setKnobAngle($('#knobSay'), knobAngleFromFrac(state.sayIdx / 2));
+    $('#capSay').textContent = SAYLEN_CN[say];
+    $('#knobSay').setAttribute('aria-valuenow', String(state.sayIdx));
+    $('#knobSay').setAttribute('aria-valuetext', `讲解长度 ${SAYLEN_CN[say]}`);
+
+    const cnt = COUNTS[state.countIdx];
+    setKnobAngle($('#knobCount'), knobAngleFromFrac(state.countIdx / 2));
+    $('#capCount').textContent = `${cnt} 首`;
+    $('#knobCount').setAttribute('aria-valuenow', String(state.countIdx));
+    $('#knobCount').setAttribute('aria-valuetext', `推荐数量 ${cnt} 首`);
+
+    if (BY_KEY[state.stationKey]) syncStationUI();
+  }
+
+  function setVolume(v) {
+    state.volume = Math.max(0, Math.min(100, Math.round(v)));
+    if (state.volume > 0) lastNonZeroVolume = state.volume;
+    syncSmallKnobs();
+  }
+  function toggleMute() {
+    if (state.volume > 0) { lastNonZeroVolume = state.volume; state.volume = 0; showToast('已静音'); }
+    else { state.volume = lastNonZeroVolume || 80; showToast('已取消静音'); }
+    syncSmallKnobs();
+  }
+
+  function bindControls() {
+    // 调谐大旋钮：按频率顺序循环换台
+    bindKnob($('#knobTune'), {
+      threshold: 22,
+      step: dir => tuneStep(dir),
+      click: () => tuneStep(1),
+    });
+
+    // 音量
+    bindKnob($('#knobVol'), {
+      threshold: 8,
+      step: dir => setVolume(state.volume + dir * 5),
+      click: () => setVolume(state.volume + 10),
+    });
+
+    // 探索度 0 / 30 / 60 / 100
+    bindKnob($('#knobExplore'), {
+      threshold: 18,
+      step: dir => { state.exploreIdx = (state.exploreIdx + dir + EXPLORES.length) % EXPLORES.length; syncSmallKnobs(); },
+      click: () => { state.exploreIdx = (state.exploreIdx + 1) % EXPLORES.length; syncSmallKnobs(); },
+    });
+
+    // 讲解长度
+    bindKnob($('#knobSay'), {
+      threshold: 18,
+      step: dir => { state.sayIdx = (state.sayIdx + dir + SAYLEN.length) % SAYLEN.length; syncSmallKnobs(); },
+      click: () => { state.sayIdx = (state.sayIdx + 1) % SAYLEN.length; syncSmallKnobs(); },
+    });
+
+    // 推荐数量
+    bindKnob($('#knobCount'), {
+      threshold: 18,
+      step: dir => { state.countIdx = (state.countIdx + dir + COUNTS.length) % COUNTS.length; syncSmallKnobs(); },
+      click: () => { state.countIdx = (state.countIdx + 1) % COUNTS.length; syncSmallKnobs(); },
+    });
+
+    // 频道卡 / 预设键 / 刻度标记
+    $('#stationCards').addEventListener('click', e => {
+      const btn = e.target.closest('.station');
+      if (btn) tuneTo(btn.dataset.key);
+    });
+    $('#presetKeys').addEventListener('click', e => {
+      const btn = e.target.closest('.pkey');
+      if (btn) tuneTo(btn.dataset.key);
+    });
+    $('#tunerMarks').addEventListener('click', e => {
+      const btn = e.target.closest('.tuner-mark');
+      if (!btn) return;
+      e.stopPropagation();
+      tuneTo(btn.dataset.key);
+    });
+    $('#tuner').addEventListener('click', e => {
+      if (e.target.closest('.tuner-mark')) return;
+      const rect = e.currentTarget.querySelector('.tuner-scale').getBoundingClientRect();
+      const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const freq = 88 + frac * 20;
+      let nearest = STATIONS[0];
+      let best = Infinity;
+      for (const s of STATIONS) {
+        const d = Math.abs(s.freq - freq);
+        if (d < best) { best = d; nearest = s; }
+      }
+      tuneTo(nearest.key);
+    });
+
+    // 运输键
+    $('#btnPlay').addEventListener('click', togglePlay);
+    $('#btnNext').addEventListener('click', () => setTrack(state.trackIndex + 1, true));
+    $('#btnPrev').addEventListener('click', () => setTrack(state.trackIndex - 1, true));
+    $('#btnLike').addEventListener('click', () => {
+      const i = state.trackIndex;
+      if (state.liked.has(i)) state.liked.delete(i); else state.liked.add(i);
+      syncTrackUI();
+      showToast(state.liked.has(i) ? '♥ 已加入「我喜爱的」' : '已取消喜欢');
+    });
+    $('#btnDislike').addEventListener('click', () => {
+      showToast('已标记不喜欢 · 换下一首');
+      setTrack(state.trackIndex + 1, true);
+    });
+
+    // 进度点击跳转
+    $('#progressTrack').addEventListener('click', e => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      state.progress = frac * TRACKS[state.trackIndex].dur;
+      updateProgressUI();
+    });
+
+    // UP NEXT 队列行
+    $('#queueList').addEventListener('click', e => {
+      const row = e.target.closest('.q-row');
+      if (!row) return;
+      const i = Number(row.dataset.index);
+      if (i === state.trackIndex) togglePlay();
+      else setTrack(i, true);
+    });
+
+    // 播出单行交互
+    $('#trackRows').addEventListener('click', e => {
+      const row = e.target.closest('.track-row');
+      if (!row) return;
+      const i = Number(row.dataset.index);
+      const btn = e.target.closest('button');
+      if (btn?.dataset.act === 'like') {
+        if (state.liked.has(i)) state.liked.delete(i); else state.liked.add(i);
+        syncTrackUI();
+        return;
+      }
+      if (btn?.dataset.act === 'play') {
+        if (i === state.trackIndex) togglePlay();
+        else setTrack(i, true);
+      }
+    });
+
+    // 功能拨杆
+    [['#swTts', 'tts'], ['#swAuto', 'auto']].forEach(([sel, key]) => {
+      const el = $(sel);
+      el.addEventListener('click', () => {
+        state[key] = !state[key];
+        el.classList.toggle('on', state[key]);
+        el.setAttribute('aria-pressed', String(state[key]));
+        if (key === 'auto') {
+          $('#queueMeta').textContent = `3 首 · 自动续播 ${state.auto ? '开' : '关'}`;
+        }
+      });
+    });
+
+    // 语音：按住说话（原型演示松手填入示例）
+    const voiceBtn = $('#btnVoice');
+    const voiceSw = $('#swVoice');
+    const input = $('#userInput');
+    const originalPlaceholder = input.placeholder;
+    let voiceTimer = null;
+    const startVoice = () => {
+      voiceBtn.classList.add('recording');
+      voiceSw.classList.add('on');
+      voiceSw.setAttribute('aria-pressed', 'true');
+      input.placeholder = '正在聆听…（松开结束）';
+      clearTimeout(voiceTimer);
+      voiceTimer = setTimeout(() => {}, 10);
+    };
+    const stopVoice = () => {
+      if (!voiceBtn.classList.contains('recording')) return;
+      voiceBtn.classList.remove('recording');
+      voiceSw.classList.remove('on');
+      voiceSw.setAttribute('aria-pressed', 'false');
+      input.placeholder = originalPlaceholder;
+      if (!input.value.trim()) input.value = '来点下雨听的 emo 歌曲、适合深夜的';
+      input.focus();
+      showToast('已识别语音 · 可直接发送');
+    };
+    [voiceBtn, voiceSw].forEach(btn => {
+      btn.addEventListener('pointerdown', e => { e.preventDefault(); startVoice(); });
+    });
+    window.addEventListener('pointerup', stopVoice);
+    window.addEventListener('pointercancel', stopVoice);
+
+    // 发送点播
+    const send = () => {
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      appendUser(text);
+      scrollLog(true);
+      const st = station();
+      setTimeout(() => {
+        appendDJTypewriter(
+          `收到，「${text}」这句我记下了。调谐已经停在 ${st.name}（FM ${st.freq.toFixed(1)}），我先按这个想法为你编排下一批节目，再把最合适的三首放进播出单。`
+        );
+      }, 320);
+    };
+    $('#btnSend').addEventListener('click', send);
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+
+    // 键盘快捷键：Space 播放/暂停 · ←/→ 换台 · 1–5 频道预设 · M 静音
+    window.addEventListener('keydown', e => {
+      const target = e.target;
+      if (target && target.closest && target.closest('input, textarea, select, button, a, [role="slider"], [contenteditable="true"]')) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+      else if (e.code === 'ArrowLeft') { e.preventDefault(); tuneStep(-1); }
+      else if (e.code === 'ArrowRight') { e.preventDefault(); tuneStep(1); }
+      else if (e.code === 'KeyM') { e.preventDefault(); toggleMute(); }
+      else if (/^Digit[1-5]$/.test(e.code)) {
+        e.preventDefault();
+        const st = STATIONS.find(s => s.num === Number(e.code.slice(-1)));
+        if (st) tuneTo(st.key);
+      }
+    });
+
+    // 检修口
+    const gear = $('#btnService');
+    const menu = $('#serviceMenu');
+    gear.addEventListener('click', e => {
+      e.stopPropagation();
+      menu.classList.toggle('hidden');
+    });
+    menu.addEventListener('click', e => {
+      const item = e.target.closest('button');
+      if (!item) return;
+      menu.classList.add('hidden');
+      showToast(`（原型）检修口 · ${item.dataset.item}`);
+    });
+    document.addEventListener('click', e => {
+      if (!menu.classList.contains('hidden') && !e.target.closest('#serviceMenu') && !e.target.closest('#btnService')) {
+        menu.classList.add('hidden');
+      }
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') menu.classList.add('hidden');
+    });
+  }
+
+  // ── 聊天手记交互 ──
+  function scrollLog(force = false) {
+    const scroller = $('#logScroll');
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: force ? 'smooth' : 'auto' });
+  }
+  function appendUser(text) {
+    const el = document.createElement('article');
+    el.className = 'entry user';
+    el.innerHTML = `<div class="user-slip"><span class="slip-tag">点播</span><span>${esc(text)}</span></div>`;
+    $('.log').appendChild(el);
+  }
+  function appendDJTypewriter(text) {
+    const el = document.createElement('article');
+    el.className = 'entry dj';
+    el.innerHTML = `
+      <div class="entry-head">
+        <span class="dj-mark">DA</span>
+        <span class="dj-name">DeepAudio</span>
+        <span class="entry-meta">播音稿 · 刚刚</span>
+      </div>
+      <div class="entry-text"><span class="typed"></span><span class="cursor" aria-hidden="true"></span></div>`;
+    $('.log').appendChild(el);
+    const typed = el.querySelector('.typed');
+    const cursor = el.querySelector('.cursor');
+    let i = 0;
+    scrollLog();
+    const timer = setInterval(() => {
+      typed.textContent += text.charAt(i++);
+      scrollLog();
+      if (i >= text.length) {
+        clearInterval(timer);
+        cursor.remove();
+      }
+    }, 24);
+  }
+
+  // ── 时钟 ──
+  function tickClock() {
+    const d = new Date();
+    $('#headClock').textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()];
+    $('#headDate').textContent = `${d.getMonth() + 1}月${d.getDate()}日 · ${week}`;
+  }
+
+  // ── 初始化 ──
+  buildChannels();
+  buildTracks();
+  buildQueue();
+  bindControls();
+  syncSmallKnobs();
+  syncStationUI();
+  syncTrackUI();
+  updateTransportUI();
+  updateProgressUI();
+  tickClock();
+
+  setInterval(tickClock, 15000);
+  setInterval(() => {
+    if (!state.playing) return;
+    const t = TRACKS[state.trackIndex];
+    state.progress += 0.25;
+    if (state.progress >= t.dur) {
+      setTrack(state.trackIndex + 1, true);
+    } else {
+      updateProgressUI();
+    }
+  }, 250);
+  requestAnimationFrame(animateMeters);
+})();
+</script>
+</body>
+</html>

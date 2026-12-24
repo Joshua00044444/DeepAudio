@@ -64,6 +64,9 @@ let _queue = [];
 /** @type {Track|null} */
 let _current = null;
 
+/** ★ v2 台面：上一首历史栈（最多保留 50 首） */
+let _history = [];
+
 /** @type {PlayerState} */
 let _state = 'idle';
 
@@ -227,6 +230,11 @@ async function advanceQueue() {
   const prev = _current;
 
   // ★ v3.3: 不再记录上一首结束（plays 表已废弃）
+  // ★ v2 台面：记录上一首，供 #btn-prev / 上一首使用
+  if (prev) {
+    _history.push({ ...prev });
+    if (_history.length > 50) _history.shift();
+  }
 
   _current = _queue.shift() || null;
 
@@ -313,6 +321,41 @@ async function stopCurrent() {
 // ---------------------------------------------------------------------------
 // Controls
 // ---------------------------------------------------------------------------
+
+/**
+ * ★ v2.4 单曲循环：重播当前曲目（GUI 模式重置位置并重新下发 play-command）
+ * @returns {Promise<{success:boolean}>}
+ */
+export async function replay() {
+  if (!_current) return { success: false };
+  _state = 'playing';
+  _startedAt = Date.now();
+  _accumulatedMs = 0;
+  if (_sseBroadcaster) {
+    // 前端已本地重启播放；这里只重置后端计时并通知状态监听，避免重新加载音频造成延迟
+    notifyListeners();
+  } else {
+    await stopCurrent();
+    _playerProc = spawnPlayer(_current.url);
+  }
+  return { success: true };
+}
+
+/**
+ * ★ v2 台面：上一首（返回历史栈上一首，并把当前歌曲放回队列队首）
+ * @returns {Promise<{success:boolean}>}
+ */
+export async function previous() {
+  if (!_history.length) return { success: false };
+  const prevTrack = _history.pop();
+  if (_current) _queue.unshift(_current);
+  await stopCurrent();
+  _current = null;
+  delete prevTrack.url; // 重新解析直链，避免过期 URL
+  _queue.unshift(prevTrack);
+  await advanceQueue();
+  return { success: true };
+}
 
 /**
  * 跳过当前 → 自动下一首

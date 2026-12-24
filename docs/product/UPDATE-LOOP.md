@@ -1,9 +1,9 @@
 # DeepAudio 更新迭代 Loop — v3.6 起的开发循环规约
 
-> 版本: v1.0（基于 v3.5.1 代码审查）
-> 日期: 2026-08-22
+> 版本: v1.1（基于 v3.5.1 代码审查；迭代记录已更新至 v3.12.0，2026-12-24）
+> 日期: 2026-12-24
 > 性质: 迭代开发循环规约 + 优先级 Backlog
-> 前置: `REQUIREMENTS.md`（需求）、`DEVELOPMENT.md`（版本演进史）
+> 前置: `REQUIREMENTS.md`（需求）、`DEVELOPMENT.md`（版本演进史）；最新状态见 §7 迭代记录 #20
 
 ---
 
@@ -114,13 +114,15 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 
 | 类别 | 命令/操作 | 预期 |
 |------|-----------|------|
-| 单测 | `npx vitest run` | 8 文件 / 33 用例全绿（radio-session / similar / backup / radio-continue / playback-intent / sync-service / parser / netease-url） |
-| E2E | `npm run test:e2e` | 20 个用例全绿（自动启停服务、真实点击、截图、ASR fake mic） |
+| 单测 | `npm run test:run` | 14 文件 / 81 用例全绿（含流式、场景、统计、安全、守卫；**v3.12.0 歌词/新界面未覆盖**） |
+| E2E | `npm run test:e2e` | 20 个用例全绿（自动启停服务、真实点击、截图、ASR fake mic；跑前确保 21370 空闲） |
+| E2E v3 | `npm run test:e2e:v3` | 9 个用例全绿（假登录 + 种子数据，无需真实账号/API Key） |
 | GUI 冒烟 | `npm start` → `curl localhost:21370/api/status` | HTTP 200 + JSON |
 | 登录/同步 | GUI 登录 → 同步 → `/api/songs?limit=5` | 返回歌曲且 uid 隔离 |
 | 推荐链路 | GUI 输入"来点 Lo-Fi" | 1-3s 出 DJ 播报 + 3 张卡片；▶ 可播放 |
-| 回归守卫 | 游客模式（跳过登录）切账号 | 四表数据不串扰（v3.2 用例） |
-| 播放 | CLI `play 周杰伦` / GUI ▶ | 正常出声、可 skip/pause |
+| 界面走查（v3.12.0 起） | 词幕菜单/滚轮/键盘、三歌词模式、拖动 seek、上一首/循环/随机、静音、频道浮层、顶栏 1440/1280/1100 | 交互与布局符合设计记录；控制台无 pageerror |
+| 播放 | GUI ▶ / ⏮ / 循环 / 随机 | 正常出声、可 skip/pause/previous/replay |
+| 回归守卫 | 游客模式（跳过登录）切账号 | 数据不串扰；文档/死代码/密钥守卫通过 |
 
 ---
 
@@ -128,9 +130,9 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 
 每个迭代完成时同步三处（延续项目传统）：
 
-1. `docs/DEVELOPMENT.md` — 版本演进表加一行 + 详述加一节（改动表 + 数据流图）
-2. `docs/REQUIREMENTS.md` — §0.1/§0.2 状态打勾，§0.3 移除已完成项
-3. `docs/UPDATE-LOOP.md`（本文档）— Backlog 项标记 ✅ 或补充新发现项
+1. `docs/development/DEVELOPMENT.md` — 版本演进表加一行 + 详述加一节（改动表 + 数据流图）
+2. `docs/product/REQUIREMENTS.md` — §0.1/§0.2 状态打勾，§0.3 移除已完成项
+3. `docs/product/UPDATE-LOOP.md`（本文档）— Backlog 项标记 ✅ 或补充新发现项
 
 ---
 
@@ -167,9 +169,13 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | #16 | v3.11.2 | 电台历史统计可视化 | 新增 `radio-stats.js` 纯模块（曲库/推荐历史/喜爱/反馈计数/Top艺人/每日推荐新鲜度，全只读即时 SQL）；`/api/radio/stats` 端点（未登录 401）；顶栏 📊 统计面板（与队列面板互斥，sync-done 联动刷新）；cleanup-guards 增「无蒸馏引用 + 无写入语句」守卫 | `npm run test:run` 72 passed（新增 radio-stats 口径一致 4 + 蒸馏守卫 1）；node --check 全过；冒烟 401 拦截与面板上线确认 |
 | #17 | v3.11.0–v3.11.2 | E2E v3 专项套件 + 缺陷修复 | 新增 `run-e2e.mjs --mode=v3`（假登录通道 DEEPAUDIO_E2E_FAKE_LOGIN + 确定性种子数据，9 用例：会话恢复/统计口径与互斥/下拉持久化/NL 兜底单播报/透传落库/越界回退/流式气泡/sync 联动/控制台零错误）；发现并修复：① 面板硬编码 top 遮挡队列徽标（改为动态对齐 tab-nav 下沿 + 队列徽标点击互斥补齐）② 无 Key 环境 TTS 每次播报发必败请求（/api/tts 返回 501 + 前端会话内记住改浏览器合成） | `npm run test:e2e:v3` 9/9 通过；`npm run test:run` 72 passed 回归全绿 |
 | #18 | v3.11.3 | 讲解增强 + 歌名点播识别 | persona say 按输入类型分级（提问/闲聊完整讲解 200~400 字流式上屏，点歌 1~3 句衔接）；新增 playNow 字段（用户提到具体歌名自动点播：候选池优先 → 搜索兜底）；parser playNow 三态 + JSON 截断修复安全网（say 流式提取 + 平衡括号抢救 play/playNow，截断不丢已生成内容）；maxTokens 3072→4096；真机发现长讲解致 JSON 截断全丢 → 安全网兜住 | `npm run test:run` 81 passed（parser playNow 4 + 截断修复 3 + persona 守卫 1）；node --check 全过；D:\DeepAudio 真机验证 ✓：提问「葡萄成熟时讲什么故事」→ playNow 自动点播（陈奕迅·葡萄成熟时，搜索兜底）+ say 265 字完整讲解 + 相关推荐 3 首（26s 流式上屏） |
+| #19 | v3.11.4 | 体验补课 | sayLen 三档（brief/standard/detailed）全链路透传 + localStorage 记忆；流式 TTS 句子队列 worker 串行朗读 + `/api/tts` 501 会话记忆（`_ttsServerUnavailable`）+ ducking；playNow 播放中确认流（确认条可点击 / 语音「确认切换」2 分钟 TTL） | 单测 81 passed；v3 E2E 9/9、full E2E 20/20 回归通过 |
+| #20 | v3.12.0 | 电台界面大改版（electro/renderer） | 文档分类整理 + 开发者文档补齐；落地 v2「触感模拟 Hi-Fi 电台台面 × 节目手记」：双栏始终同时展示、ON AIR 三态、旋钮/机械开关/静音、场景频道浮层、顶栏胶囊统一；示波器→LRC 歌词屏（流式/台阶/族群共享引擎、单键「词幕」契约、点击/拖拽 seek、credit/间奏/reduced-motion）；进度拖动、上一首、单曲循环、随机播放（推荐批次优先）；后端 `GET /api/lyric` + `getLyric` 缓存、`player.previous/replay` | `npm run test:run` 81/81、`test:e2e:v3` 9/9、`test:e2e` 20/20；手动 Puppeteer 走查通过；**新增界面/歌词引擎自动化测试未补齐（列入 v3.12.x）** |
 
 **下一迭代排期**（对应 REQUIREMENTS §0.3）：
 
+- **v3.12.x（优先）**：补歌词引擎单测 + 新界面 E2E + 窄屏走查 + 修复已知界面细节（见交接文档 §4）。
+- **后续任务池**（用户 2026-12-24 指定）：启动动画 → 悬浮窗小界面 → 网易云登录界面改版 → 移动端适配（详见 `docs/handoffs/HANDOFF-2026-12-24-v3.12.0.md` §5）。
 - ~~**v4.0.0（2027-01-15）**：QQ 音乐等外部备选音源 Provider + 跨设备云同步~~（❌ 2026-12-24 用户决定取消，后续任务待定）
 
 > 工程保障：已新增 `.github/workflows/ci.yml`（push/PR 自动跑单测；`workflow_dispatch` 可选 E2E，需配置 `DEEPSEEK_SECRETS_JSON` 与 `E2E_STATE_DB_B64` secrets，并上传 E2E 截图）。

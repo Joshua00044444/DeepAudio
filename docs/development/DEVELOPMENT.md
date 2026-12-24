@@ -1,9 +1,11 @@
 # DeepAudio 个人 AI 电台 — 开发文档
 
-> 版本: v3.11.3  
-> 日期: 2026-12-21  
-> 文档状态: **已更新（v3.11.3 讲解增强 + 歌名点播识别）**  
-> 对应需求文档: `REQUIREMENTS.md`
+> 版本: v3.12.0  
+> 日期: 2026-12-24  
+> 文档状态: **已更新至 v3.12.0（电台界面大改版 + 文档分类补齐；新界面自动化测试待补）**  
+> 对应需求文档: `../product/REQUIREMENTS.md`  
+> 交接文档: `../handoffs/HANDOFF-2026-12-24-v3.12.0.md`  
+> 文档索引: `../README.md`
 
 ---
 
@@ -41,12 +43,54 @@
 | **v3.11.1** | **2026-12-21** | **功能增强** | **场景/心情模板（通勤/深夜/雨天/运动/学习，`scene-presets.js`）+ 探索度 0/30/60/100（候选池配额 + prompt 指令）；radio_sessions 加 scene/explore 列（自动迁移+备份同步）；输入栏下拉 + 三发送路径透传** |
 | **v3.11.2** | **2026-12-21** | **功能增强** | **电台历史统计可视化：`radio-stats.js` 即时 SQL 统计（曲库/推荐历史/喜爱/反馈/Top艺人/每日推荐新鲜度）+ `/api/radio/stats` + 顶栏 📊 面板；无蒸馏守卫** |
 | **v3.11.3** | **2026-12-22** | **体验增强** | **讲解增强：persona say 按输入类型分级（提问/闲聊完整讲解 200~400 字流式上屏）；歌名点播识别：playNow 字段 + 前端自动点播（搜索兜底）；JSON 截断修复安全网（say 流式提取 + 平衡括号抢救）；maxTokens 3072→8192** |
+| **v3.11.4** | **2026-12-24** | **体验补课** | **讲解长度三档（sayLen brief/standard/detailed）+ 流式 TTS 句子队列（501 会话记忆回退）+ playNow 确认流（播放中需确认，2 分钟 TTL）** |
+| **v3.12.0** | **2026-12-24** | **界面大改版** | **v2「触感模拟 Hi-Fi 电台台面 × 节目手记」：双栏同时展示、ON AIR 三态、旋钮/机械开关/静音、场景频道浮层、进度拖动、上一首/单曲循环/随机播放；示波器→真实 LRC 歌词屏（流式/台阶/族群 + 单键「词幕」契约）；顶栏胶囊统一；文档分类。测试 81 单测 + 9 v3 E2E + 20 full E2E 回归通过，新增界面自动化测试待补** |
 
 ---
 
 ## 1. 版本演进详述
 
-### 1.1 v3.11.3 — 讲解增强 + 歌名点播识别（2026-12-22）
+### 1.1 v3.12.0 — 电台界面大改版（2026-12-24）
+
+**版本类型**：界面重构 + 功能补齐（测试待补）
+
+背景：用户选定 v2「触感模拟 Hi-Fi 电台台面 × 节目手记」设计（暖陶瓷/亚麻/拉丝铝/石板/信号橙/琥珀/森林绿，自托管 Space Grotesk / Inter / JetBrains Mono），要求替换旧深色 Spotify 风格，并保留全部既有功能、DOM ids、SSE 流式链路与 E2E 选择器。设计评审迭代与用户反馈链记录见 [`docs/design/UI-CONSOLE-REVIEW-v2.md`](../design/UI-CONSOLE-REVIEW-v2.md)。
+
+**结构**：`electron/renderer/index.html` 重构为左 `.console`（电台机箱）+ 右 `.main`（节目手记）；`console-ui.js` 新增台面状态机与歌词引擎；`style.css` 重写视觉体系（~2600+ 行）；`main.js` 增加静态路由与歌词接口；`netease.js` 增加歌词缓存；`player.js` 增加历史栈与 replay。
+
+| 改动项 | 说明 |
+|--------|------|
+| ★ 双栏非互斥 | `.console` 与 `.main` 任意宽度下始终同时展示；顶栏「电台/手记」与机箱底部「手记 ↓」只做 `scrollIntoView` + 高亮，不隐藏任何一栏；≤1020px 纵向堆叠 |
+| ★ 电台机箱显示舱 | 曲目优先（`#track-title` 主视觉 + 艺人/时长/频率小字）；ON AIR 三态（灰点 STANDBY / 绿常亮 ON AIR / 琥珀呼吸 TUNING，RENDERER 在 `/api/nl`、`/api/radio/next` 等调用点设 `setThinking`）；场景与台名统一（自由台/通勤台/深夜台/雨天台/燃动台/专注台） |
+| ★ 旋钮与开关 | 调谐/音量/探索/讲解/数量五旋钮带量程小字；TTS/连播/静音三个机械自锁开关（位移 + LED + aria-pressed）；音量/探索/讲解/数量与隐藏原生 select/range 双向同步 |
+| ★ 静音 | Web Audio 增加 `muteGainNode`；TTS 与浏览器 `speechSynthesis` 遵守 `ConsoleUI.isMuted()`；静音时音量旋钮指针归零、解除恢复原音量 |
+| ★ 场景频道浮层 | 移除主区场景卡片行；顶栏 `#btn-channel-menu`（LED + 频率 + 台名 + ▾）悬停/点击/触屏展开 2 列频道卡浮层；与调谐旋钮、预设键、`#scene-select`、显示舱、`da_scene` 全同步；Esc/外部点击关闭 |
+| ★ 歌词屏 | 移除示波器与 VU 表；`GET /api/lyric?song_id=` 调用 `getLyric()`（`layer1-external/music/netease.js`，120 首内存缓存，返回 lrc/tlyric/romalrc/pureMusic）；无歌词/加载中/纯音乐/失败有兜底文案 |
+| ★ 共享歌词引擎 | `parseLyric` 解析多时间戳/credit 行/短语（按标点与气口切分并按字符比例分配时间）；`getLyricState(ct)` 输出 singing/credit/interlude、行进度、短语进度；rAF ~30fps 更新 `--p`、`--glow`、走带 transform；LRC 仅行级时间戳，逐字填色为比例插值（严格逐字需后续 YRC） |
+| ★ 流式 Flow | 逐字卡拉OK填色（琥珀 + 余辉，未唱 35%）；信号橙播放头固定 40%；整行右→左走带；上一句/下一句残影；JetBrains Mono 磁带计数器（credit 不计数）；`· 间奏 ·`；点击单字 seek + 横向拖拽 scrub |
+| ★ 台阶 Stack | 居中三行（上句 40%/当前 100%/下句 40%）；橙色三角播放头微脉冲；220ms 垂直入场；点击行 seek；上下渐隐；credit 暗斜体；间奏降暗 |
+| ★ 族群 Cluster | 短语「旗群」；仅当前旗描边 + 辉光 + 逐字填色；past/upcoming/later 分档降权；两行换行轻移 + 新当前旗弹入；点击旗 seek；credit 无边框暗斜体 |
+| ★ 单键「词幕」 | 三按钮收为 `#btn-lyric-mode`（词幕 + 当前模式 + ▾）；注册表 `LYRIC_MODES / LYRIC_MODE_META` 单一来源；单击 fixed 菜单（避开显示舱裁切）、滚轮循环、Enter/Space 开关、方向键切换、Esc/外部/滚动/尺寸变化关闭；选择立即生效并持久化 `da_lyric_mode`；新增模式只需注册 + 渲染分支 |
+| ★ 播放控制增强 | 进度条点击 + pointer 拖动 scrub（手柄 + 本地时间优先防 SSE 回跳）；上一首 `#btn-prev`（后端 `_history` + `player.previous()`）；单曲循环 `#btn-loop`（本地 currentTime=0 重播 + `/api/player {action:'replay'}` 静默重置计时）；随机 `#btn-shuffle`（当前曲属于最近推荐批次则批次内随机，否则队列随机；与循环互斥；localStorage `da_loop_one/da_shuffle`） |
+| ★ 顶栏统一 | tabs / 电台·手记跳转 / 频道按钮 / 搜索框统一为 30px（≤1280 28px）999px 胶囊，同渐变/边框/阴影/字号；隐藏标题 kicker/日期防溢出 |
+| ★ 字体与静态资源 | `electron/renderer/fonts/` 自托管三款 woff2；`main.js` 新增 `/console-ui.js` 与 `/fonts/*` 路由 |
+| 兼容 | 保留全部 E2E 选择器（`.msg.dj/.user/.song/.info`、`.appreciation-*`、`#track-title`、`#progress-bar-bg`、`#volume-slider`、`#btn-play`、`.tab-btn[data-tab="songs"]`、`#scene-select`、`#explore-select`、`#queue-*`、`#stats-panel`、`#btn-export/import/sync/voice` 等）；隐藏原生控件作为兼容层 |
+
+**验证**：`npm run test:run` 81/81；`npm run test:e2e:v3` 9/9；`npm run test:e2e` 20/20；手动 Puppeteer 走查（1440/1280×800/1100 布局与顶栏胶囊同高、词幕菜单/滚轮/键盘/持久化、三种歌词模式渲染/seek/拖拽、credit/间奏、点击/拖动 seek、无 pageerror）。
+
+**遗留**：新增歌词引擎/界面控件无自动化测试；已知界面不足（歌词逐字插值、移动端未适配、登录界面旧样式、P2 项等）与后续任务池见 [`docs/handoffs/HANDOFF-2026-12-24-v3.12.0.md`](../handoffs/HANDOFF-2026-12-24-v3.12.0.md)。
+
+### 1.2 v3.11.4 — 体验补课（2026-12-24）
+
+**版本类型**：体验增强
+
+| 改动项 | 说明 |
+|--------|------|
+| ★ 讲解长度三档 | 新增 `sayLen`（brief/standard/detailed）：输入栏下拉（localStorage `da_saylen`）→ 三发送路径 → `/api/nl` / `/api/radio/next` → `callLLM` / persona；非法值回退 standard |
+| ★ 流式 TTS | DJ 播报按完整句入队，串行 worker 播放；收尾把剩余尾巴入队并等队列排空后恢复 ducking；`/api/tts` 501 时记录 `_ttsServerUnavailable` 转浏览器 `speechSynthesis`；`stopTts()` 清空队列 |
+| ★ playNow 确认流 | 播放中收到 `playNow` 不立即切歌，生成可点击确认条 + 语音提醒；`_pendingPlayNow` 2 分钟 TTL，用户说「确认切换/确定/换歌」或点击确认条才执行；空闲时直接自动点播 |
+
+### 1.3 v3.11.3 — 讲解增强 + 歌名点播识别（2026-12-22）
 
 **版本类型**：体验增强
 
@@ -66,7 +110,7 @@
 
 ---
 
-### 1.2 v3.11.2 — 电台历史统计可视化（2026-12-21）
+### 1.4 v3.11.2 — 电台历史统计可视化（2026-12-21）
 
 **版本类型**：功能增强
 
@@ -88,7 +132,7 @@
 
 ---
 
-### 1.3 v3.11.1 — 场景/心情模板 + 探索度控制（2026-12-21）
+### 1.5 v3.11.1 — 场景/心情模板 + 探索度控制（2026-12-21）
 
 **版本类型**：功能增强
 
@@ -111,7 +155,7 @@
 
 ---
 
-### 1.4 v3.10.5 + v3.11.0 — 安全加固 + 流式输出（2026-12-18）
+### 1.6 v3.10.5 + v3.11.0 — 安全加固 + 流式输出（2026-12-18）
 
 **版本类型**：安全加固 + 性能优化
 
@@ -148,7 +192,7 @@
 
 ---
 
-### 1.5 v3.10.3–v3.10.4 — 测试体系补齐 + 清理 + E2E 发现缺陷修复（2026-12-17）
+### 1.7 v3.10.3–v3.10.4 — 测试体系补齐 + 清理 + E2E 发现缺陷修复（2026-12-17）
 
 **版本类型**：测试 + 重构清理 + Bug修复
 
@@ -173,7 +217,7 @@
 
 ---
 
-### 1.6 v3.10.1–v3.10.2 — 浏览器自动化回归测试发现的问题修复（2026-12-16）
+### 1.8 v3.10.1–v3.10.2 — 浏览器自动化回归测试发现的问题修复（2026-12-16）
 
 **版本类型**：Bug 修复
 
@@ -189,7 +233,7 @@
 
 ---
 
-### 1.7 v3.8.4–v3.10.0 — 电台闭环 / GUI 增强 / 种子电台 / 备份与控制（2026-12-16）
+### 1.9 v3.8.4–v3.10.0 — 电台闭环 / GUI 增强 / 种子电台 / 备份与控制（2026-12-16）
 
 **版本类型**：功能增强 + Bug修复
 
@@ -221,7 +265,7 @@
 
 ---
 
-### 1.8 v3.8.0 — 去蒸馏电台式推荐 + 同步机制重构（2026-12-16）
+### 1.10 v3.8.0 — 去蒸馏电台式推荐 + 同步机制重构（2026-12-16）
 
 **版本类型**：重构
 
@@ -251,7 +295,7 @@
 
 ---
 
-### 1.9 v3.7.0 — GUI-only 清理 + 推荐系统升级 + 数据正确性修复（2026-12-16）
+### 1.11 v3.7.0 — GUI-only 清理 + 推荐系统升级 + 数据正确性修复（2026-12-16）
 
 **版本类型**：重构 + 功能新增
 
@@ -280,7 +324,7 @@
 
 ---
 
-### 1.10 v3.6.2 — GUI 语音对话：DeepSeek ASR + TTS（2026-12-16）
+### 1.12 v3.6.2 — GUI 语音对话：DeepSeek ASR + TTS（2026-12-16）
 
 **版本类型**：功能新增
 
@@ -304,7 +348,7 @@
 
 ---
 
-### 1.11 v3.6.1 — 音质降级链与二维码登录修复（2026-12-16）
+### 1.13 v3.6.1 — 音质降级链与二维码登录修复（2026-12-16）
 
 **版本类型**：Bug 修复（UPDATE-LOOP #2）
 
@@ -322,7 +366,7 @@
 
 ---
 
-### 1.12 v3.6.0 — 流派补齐链路修复（2026-12-16）
+### 1.14 v3.6.0 — 流派补齐链路修复（2026-12-16）
 
 **版本类型**：Bug 修复 + 测试补齐（UPDATE-LOOP #1）
 
@@ -343,7 +387,7 @@
 
 ---
 
-### 1.13 v3.3 — 数据源隔离与同步重构（2026-07-03 晚）
+### 1.15 v3.3 — 数据源隔离与同步重构（2026-07-03 晚）
 
 **版本类型**：重构
 
@@ -395,7 +439,7 @@
 
 ---
 
-### 1.14 v3.4 — 展示与播放分离（2026-07-12）
+### 1.16 v3.4 — 展示与播放分离（2026-07-12）
 
 **版本类型**：重构
 
@@ -425,7 +469,7 @@
 
 ---
 
-### 1.15 v3.5 — LLM 推荐链路全面修复（2026-07-12）
+### 1.17 v3.5 — LLM 推荐链路全面修复（2026-07-12）
 
 **版本类型**：Bug 修复 + 功能增强
 
@@ -453,7 +497,7 @@
 
 ---
 
-### 1.16 v3.5.1 — 推荐卡片播放按钮（2026-07-13）
+### 1.18 v3.5.1 — 推荐卡片播放按钮（2026-07-13）
 
 **版本类型**：功能增强
 
@@ -487,7 +531,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.17 v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
+### 1.19 v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
 
 **版本类型**：Bug修复 + 架构增强
 
@@ -519,7 +563,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.18 v3.1 — 功能增强（2026-07-03 白天）
+### 1.20 v3.1 — 功能增强（2026-07-03 白天）
 
 **版本类型**：功能增强
 
@@ -544,7 +588,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.19 v3.0 — Mineradio 方案迁移（2026-06-30）
+### 1.21 v3.0 — Mineradio 方案迁移（2026-06-30）
 
 **版本类型**：功能增强
 
@@ -560,13 +604,13 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 | 新增依赖 | `puppeteer-core ^25.2.1`（使用系统浏览器，不下载Chromium） |
 | 新增文件 | `layer1-external/ncm/web-login.js`（Puppeteer登录服务） |
 
-详细登录方案见 `docs/LOGIN-GUIDE.md`。
+详细登录方案见 `docs/development/LOGIN-GUIDE.md`。
 
 **v3.0.1 修补**（2026-07-01）：CLI Puppeteer 网页登录支持、文档审计校正（双模式确认已实现）。
 
 ---
 
-### 1.20 v2.2 — GA 正式版（2026-06-30）
+### 1.22 v2.2 — GA 正式版（2026-06-30）
 
 **版本类型**：GA（General Availability，正式发布版）
 
@@ -592,7 +636,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.21 v2.0 — 架构升级（2026-06-29）
+### 1.23 v2.0 — 架构升级（2026-06-29）
 
 **版本类型**：架构升级（Alpha）
 
@@ -615,7 +659,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.22 v1.0 — MVP 初始版本（2026-06-28）
+### 1.24 v1.0 — MVP 初始版本（2026-06-28）
 
 **版本类型**：MVP（最小可行产品）
 
@@ -636,157 +680,122 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ## 2. 系统架构设计
 
-### 2.1 整体分层（已实现）
+### 2.1 整体分层（当前实现）
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ 第四层 用户界面（双模式 ✅ 已实现）                           │
-│                                                              │
-│  [桌面 GUI]                    [CLI 终端]                     │
-│  Express + SSE + 浏览器窗口    readline + chalk + ANSI        │
-│  · 现代极简深色主题            · DeepAudio> REPL              │
-│  · LED点阵时钟                 · ncm:login 交互式登录         │
-│  · Puppeteer自动登录 ★         · Puppeteer网页登录 ★         │
-│  · 实时进度条 + 控制按钮       · 状态 Banner + 进度条         │
-│  · 用户头像+昵称展示           · 自然语言 / 快捷命令          │
-│  npm start                     npm run start:cli              │
+│ 第四层 桌面 GUI（浏览器窗口，唯一界面；CLI 已于 v3.7.0 移除）  │
+│   Node.js http + SSE（127.0.0.1:21370）+ 原生 HTML/CSS/JS      │
+│   · v2 电台台面 .console + 节目手记 .main（始终同时展示）       │
+│   · renderer.js（SSE/播放/TTS/对话）+ console-ui.js（台面/歌词）│
+│   · playback-intent.js（语音意图纯逻辑）                        │
+│   · 自托管字体 Space Grotesk / Inter / JetBrains Mono          │
 └──────────────────────────────────────────────────────────────┘
-                          ▲ REST API / SSE / 函数调用
+                          ▲ REST API / SSE / fetch
 ┌──────────────────────────────────────────────────────────────┐
-│ 第三层 Context Window (6 槽自动组装)                          │
-│   buildContextWindow() 注入: taste + env + state + user files │
-│   → DeepSeek API → parseDecision(Zod) → {say, play, reason}  │
+│ 第三层 Context Window（按 UID 注入电台上下文）                  │
+│   buildContextWindow(): 电台会话 + 候选池 + 场景/探索度 +       │
+│   最近对话 + 反馈排除 + 天气；streaming 优先；parseDecision Zod │
+│   say-extractor（流式 say 增量解码）+ scene-presets             │
 └──────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────┐
 │ 第二层 本地大脑                                               │
-│   Router · Context · DeepSeek · Scheduler · TTS · Player     │
-│   Distiller · state.db (sql.js WASM)                          │
+│   nl-handler · deepseek（流式→整包→rules）· radio-session      │
+│   radio-stats · radio-continue · player（队列/历史/反馈）      │
+│   scheduler · tts · backup · state.db（sql.js WASM，按 UID 隔离）│
 └──────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────┐
 │ 第一层 外部上下文                                             │
-│   NCM Account · Web Login (Puppeteer) · Brain · Music · Voice│
+│   ncm（Puppeteer 登录/Cookie/同步/每日推荐/单飞 sync-service） │
+│   brain（DeepSeek 对话/ASR/TTS，密钥仅 secrets.json）          │
+│   music（搜索/5级音质直链/相似/歌词缓存）· voice（天气/TTS 兜底）│
 └──────────────────────────────────────────────────────────────┘
 ```
 
-### 2.2 两种模式的数据流
+### 2.2 桌面 GUI 数据流
 
-**桌面 GUI 模式** (`npm start`)：
 ```
-浏览器 GUI                          Node.js Server
-  │                                     │
-  │ POST /api/login/web/start           │ startWebLogin()
-  │────────────────────────────────────→│ → puppeteer.launch()
-  │                                     │ → 打开 music.163.com/#/login
-  │ GET /api/login/web/status (轮询)    │ → 检测 MUSIC_U cookie
-  │────────────────────────────────────→│ → 关闭浏览器 + 保存Cookie
-  │←──── login-done (SSE) ─────────────│ 推送用户信息
-  │                                     │
-  │ POST /api/nl {text:"来点Lo-Fi"}     │
-  │────────────────────────────────────→│ callLLM()
-  │                                     │ → DeepSeek API
-  │                                     │ → song_url_v1()
-  │                                     │ → player.play()
-  │←──── SSE: player-state ────────────│ (每秒推送)
-  │ {state,current,progress}            │
-  │                                     │
-  │ 实时进度条自动走 · 控制按钮可用      │
-```
+[登录] POST /api/login/web/start → Puppeteer 打开官方页 → 轮询 /api/login/web/status
+       → 检测 MUSIC_U → 保存 Cookie/用户信息 → SSE login-done → 自动增量同步
+       → SSE sync-start / sync-done（单飞 sync-service）
 
-**CLI 终端模式** (`npm run start:cli`)：
-```
-DeepAudio> ncm:login
-  → inquirer 交互选择登录方式
-  → ★ 网页自动登录 → startWebLogin() → puppeteer.launch()
-  → 用户在官方页面扫码/密码 → 检测 MUSIC_U → 自动关闭浏览器
-  → saveCookie() → 获取用户信息 → 提示输入 ncm:sync
+[对话] 输入框/语音 → POST /api/nl {text, count, scene, explore, sayLen}
+       → callLLM: chatStream(stream:true) → say-extractor 增量解码
+       → SSE nl-say {text, stream:true, final:false} 逐句上屏 + 流式 TTS 按句入队
+       → parseDecision: SSE nl-say final + nl-decision {tracks, reason, playNow}
+       → 流式失败回退整包 chat() → 再失败 fallbackRules（本地候选池）
+       → messages / radio_sessions 落库
 
-DeepAudio> 来点Lo-Fi
-  → Router → handleNaturalLanguage()
-  → callLLM() → printSay() + speakAsync()
-  → getBestUrl() → player.play()
-  → Banner 顶部刷新（ANSI进度条█░）
+[播放] 卡片/点播/语音 → POST /api/player {action:'play'|'play_list'|...}
+       → 后端解析直链（song_id 优先 / 灰歌同名替代）→ player 队列 + SSE play-command
+       → 前端 HTML5 Audio + Web Audio（淡入淡出 + muteGainNode + TTS ducking）
+       → SSE player-state 每秒推送（前端进度优先本地 currentTime，避免拖动回跳）
+       → 播完：单曲循环（本地重播+replay）/ 随机（推荐批次优先）/ 自动续播 /api/radio/next
 
-DeepAudio> play 周杰伦
-  → search() → 搜索结果列表 → play()
-  → Banner 进度条每秒刷新
+[歌词] 切歌 → GET /api/lyric?song_id= → getLyric（120 首缓存）
+       → parseLyric / getLyricState → 词幕三渲染器（rAF 驱动 --p / --glow / 走带）
 
-DeepAudio> taste
-  → getTasteProfile() → 流派/艺人/时段/聚类 → ANSI表格输出
+[统计] SSE sync-done → 面板刷新；GET /api/radio/stats 即时只读 SQL
 ```
 
 ### 2.3 部署形态
-- **单进程**本地服务，双模式切换
-- `npm start` → 启动 HTTP 服务 (port 21370) + 自动打开浏览器
-- `npm run start:cli` → 纯终端 REPL 模式
-- 两种模式共享同一套底层代码（layer1/layer2/layer3）
+
+- **单进程本地服务**：`npm start` 启动 HTTP 服务（默认端口 21370，仅绑定 `127.0.0.1`）并打开系统浏览器。
+- 无 CLI 模式（`bin/`、`layer4-cli/` 已于 v3.7.0 删除）；无 Electron 二进制依赖（用 Node http + 浏览器）。
+- 后端定时任务（node-cron）与同步在服务进程内运行。
 
 ### 2.4 当前目录结构
 
 ```
 deepaudio/
-├── docs/                              # 需求与开发文档
-│   ├── REQUIREMENTS.md                # v3.0
-│   ├── DEVELOPMENT.md                 # v3.0 (本文件)
-│   └── LOGIN-GUIDE.md                 # v3.0 登录指南
+├── docs/                              # 文档（索引 docs/README.md）
+│   ├── product/                       #   REQUIREMENTS.md / UPDATE-LOOP.md
+│   ├── development/                   #   DEVELOPMENT.md / LOGIN-GUIDE.md
+│   ├── design/                        #   UI-REDESIGN-RESEARCH.md / UI-CONSOLE-REVIEW-v2.md
+│   ├── handoffs/                      #   HANDOFF-2026-12-24-v3.12.0.md
+│   └── archive/                       #   历史方案/分析/旧交接
 ├── config/
-│   ├── secrets.json                   # DeepSeek API Key
+│   ├── secrets.json                   # DeepSeek API Key（gitignore，不进仓库）
 │   └── secrets.example.json
-├── electron/                          # ★ 桌面 GUI
-│   ├── main.js                        #   HTTP 服务 + REST API + SSE + Web Login
-│   ├── preload.js                     #   Electron 预留
-│   └── renderer/                      #   前端界面
-│       ├── index.html                 #     主界面 HTML（现代极简深色主题）
-│       ├── renderer.js                #     fetch + SSE + Puppeteer登录交互
-│       └── style.css                  #     现代极简深色 + LED时钟样式
-├── layer1-external/                   # 第一层：外部上下文
-│   ├── ncm/
-│   │   ├── loader.js                  #   CJS→ESM 桥接
-│   │   ├── account.js                 #   三种登录 + QR轮询(802状态)
-│   │   ├── cookie-store.js            #   Cookie 持久化
-│   │   ├── user-data.js               #   数据拉取+分页
-│   │   └── web-login.js               #   ★ v3.0 Puppeteer自动登录服务
-│   ├── distiller/
-│   │   ├── engine.js                  #   8步统计聚合
-│   │   ├── genre-map.js               #   三级流派查询
-│   │   ├── genre-mapping.json         #   550+ 艺人映射
-│   │   ├── taste-profile.json         #   蒸馏输出
-│   │   └── test-distill.mjs           #   验证脚本
-│   ├── user/
-│   │   ├── routines.md
-│   │   ├── playlists.json
-│   │   └── mood-rules.md
-│   ├── brain/
-│   │   └── client.js                  #   DeepSeek API + 重试
-│   ├── music/
-│   │   └── netease.js                 #   搜索/直链/歌词
-│   └── voice/
-│       ├── tts.js                     #   Google TTS + SAPI
-│       ├── feishu.js                  #   飞书 Bot (预留)
-│       ├── weather.js                 #   天气
-│       └── upnp.js                    #   UPnP (预留)
-├── layer2-local-brain/                # 第二层：本地大脑
-│   ├── router.js                      #   意图分流
-│   ├── context.js                     #   6槽拼装
-│   ├── deepseek.js                    #   LLM 调用+降级
-│   ├── scheduler.js                   #   Cron 4 job
-│   ├── tts.js                         #   TTS 缓存+播放
-│   ├── player.js                      #   后台播放+队列+★v3.3: local_likes喜欢逻辑
-│   ├── state.js                       #   SQLite (sql.js) 10张表 ★v3.2: uid隔离 ★v3.3: local_likes表
-│   └── logger.js                      #   Pino 日志
-├── layer3-context/                    # 第三层
-│   ├── window.js                      #   buildContextWindow()
-│   ├── parser.js                      #   Zod Decision
-│   └── prompts/persona.md             #   DJ 角色
-├── layer4-cli/                        # 第四层 CLI（★ 双模式之一）
-│   ├── repl.js                        #   readline REPL + 自然语言
-│   ├── commands.js                    #   快捷命令 + ★ Puppeteer网页登录
-│   ├── banner.js                      #   ANSI进度条+状态栏
-│   ├── display.js                     #   美化输出(DJ播报/播放/画像)
-│   ├── notifications.js               #   调度推送(ANSI无侵入)
-│   └── test-nl.mjs                    #   NL验证
-├── bin/deepaudio.js                   # CLI 入口
-├── package.json                       # start → node electron/main.js
-└── README.md
+├── electron/
+│   ├── main.js                        # Node HTTP 服务（127.0.0.1）+ REST API + SSE + 静态/字体路由
+│   ├── audio-proxy.js                 # 音频代理（域名白名单防 SSRF，可单测）
+│   └── renderer/
+│       ├── index.html                 # 电台台面 + 节目手记（v3.12.0）
+│       ├── console-ui.js              # ★ 台面状态机 / 场景频道 / 静音 / 队列条 / 歌词引擎 /「词幕」
+│       ├── playback-intent.js         # 语音播放意图解析（可单测）
+│       ├── renderer.js                # 前端逻辑（fetch + SSE + HTML5 Audio + 流式气泡/TTS + 语音）
+│       ├── style.css                  # v2 视觉体系 + 歌词三渲染器 + 响应式
+│       ├── fonts/                     # 自托管 woff2（Space Grotesk / Inter / JetBrains Mono）
+│       └── fx/                        # 动效资源（如有）
+├── tests/                             # vitest 单测 14 文件/81 用例 + tests/e2e 浏览器回归
+├── layer1-external/
+│   ├── ncm/                           # 登录(web-login/account/cookie-store) / 同步(sync-manager/sync-service) / 每日推荐
+│   ├── brain/                         # DeepSeek client（流式/整包/密钥）+ speech（ASR/TTS）
+│   ├── music/                         # netease（搜索/音质降级/歌词 getLyric）· similar（相似歌曲）
+│   ├── voice/                         # tts 兜底 / weather / feishu / upnp
+│   └── user/                          # routines / playlists / mood-rules
+├── layer2-local-brain/
+│   ├── nl-handler.js                  # NL 编排（展示优先 + 对话落库 + 电台记录）
+│   ├── radio-session.js               # 电台会话状态 + 候选池构建
+│   ├── radio-stats.js                 # 电台历史统计（纯只读即时 SQL）
+│   ├── radio-continue.js              # 自动续播请求编排
+│   ├── backup.js                      # 跨设备备份导出/导入（事务化）
+│   ├── deepseek.js                    # LLM 中枢（流式优先→整包→rules）
+│   ├── player.js                      # 播放状态/队列/历史栈/previous/replay/反馈
+│   ├── scheduler.js                   # Cron 调度
+│   ├── state.js                       # SQLite 建表 + 迁移 + 原子落盘
+│   ├── context.js                     # 电台上下文拼装
+│   ├── tts.js                         # TTS 缓存/合成
+│   └── logger.js                      # pino 日志
+├── layer3-context/
+│   ├── window.js                      # buildContextWindow() 按 UID 注入
+│   ├── say-extractor.js               # 流式 say 增量解码器
+│   ├── scene-presets.js               # 场景/探索度档位纯逻辑
+│   ├── parser.js                      # 可变数量 Zod 校验 + playNow + 截断修复
+│   └── prompts/persona.md             # 电台 DJ 角色（v3.11.4）
+├── ui-mockup/                         # 设计原型（radio-console-deepaudio-v2.html 等）与预览脚本
+└── package.json                       # version 3.12.0；start → node electron/main.js
 ```
 
 ---
@@ -795,19 +804,21 @@ deepaudio/
 
 | 层 | 技术 | 说明 |
 | --- | --- | --- |
-| 桌面 GUI 后端 | Node.js http + SSE | 零依赖 HTTP 服务，端口 21370 |
-| 桌面 GUI 前端 | Vanilla HTML/CSS/JS | 现代极简深色主题 + LED时钟，fetch + EventSource |
-| CLI 终端 | Node.js readline + chalk + ANSI | 256 色，Banner 顶部常驻 |
-| 运行时 | Node.js 22 LTS (v22.20.0) | ESM 模块 |
-| 数据库 | sql.js (WASM) | 零原生依赖，兼容 better-sqlite3 API |
-| LLM | DeepSeek deepseek-flash / V4.1-Flash-1214（OpenAI SDK） | JSON Mode，3 次退避重试，流式/整包双路径 |
-| 音乐源 | NeteaseCloudMusicApi v4.32 | CJS→ESM 桥接 |
-| ★ 网页登录 | puppeteer-core v25.2 | 使用系统Chrome/Edge，自动读取Cookie |
-| 音频播放 | PowerShell MediaPlayer / afplay / ffplay | 系统内置，后台静默 |
-| TTS | edge-tts (v3.1+) + Google TTS + Windows SAPI | 三引擎降级，edge-tts 中文优先 |
-| 调度 | node-cron | 4 个定时任务 |
-| 校验 | zod | Decision JSON 解析+容错 |
+| 运行时 | Node.js ≥ 20（ESM） | `package.json` engines；推荐 22 LTS |
+| 桌面 GUI 后端 | Node.js http + SSE | 零框架依赖，仅绑定 `127.0.0.1:21370` |
+| 桌面 GUI 前端 | Vanilla HTML/CSS/JS | v2 触感电台台面；自托管 woff2；Web Audio API；无构建步骤 |
+| 歌词 | 网易云 LRC + 自研解析/插值引擎 | rAF ~30fps；流式/台阶/族群三渲染器；「词幕」注册表 |
+| 数据库 | sql.js (WASM) | 零原生依赖；state.db 按 UID 隔离；原子写盘 |
+| LLM / 语音 | DeepSeek（deepseek-flash，OpenAI SDK） | JSON Mode；chatStream 流式优先 + 整包回退 + rules 兜底；ASR/TTS |
+| 音乐源 | NeteaseCloudMusicApi v4.32 | CJS→ESM 桥接；5 级音质降级；歌词/相似歌曲/每日推荐 |
+| 网页登录 | puppeteer-core v25.2 | 使用系统 Chrome/Edge，不下载浏览器 |
+| 音频播放 | 浏览器 HTML5 Audio + Web Audio | 前端播放；后端维护队列/状态并 SSE 同步；`/api/audio` 代理白名单 |
+| TTS | DeepSeek TTS + edge-tts / Google / Windows SAPI 兜底 | 前端流式句子队列；501 回退浏览器 speechSynthesis |
+| 调度 | node-cron | morning_plan / morning_brief / mood_check / alarm |
+| 校验 | zod | Decision / parser 校验与容错 |
 | 日志 | pino + pino-pretty | 敏感字段 redact |
+| 测试 | vitest + puppeteer-core E2E | 14 文件/81 单测；full E2E 20；v3 E2E 9 |
+| 天气 | wttr.in（内存缓存 + 后台刷新） | 不阻塞 NL 主链路 |
 
 ---
 
@@ -817,47 +828,58 @@ deepaudio/
 
 | 端点 | 方法 | 说明 |
 | --- | --- | --- |
-| `/` | GET | 主界面 HTML |
-| **`/api/login/web/start`** | **POST** | **★ 启动Puppeteer自动登录会话** |
-| **`/api/login/web/status`** | **GET** | **★ 轮询登录状态（前端每2秒调用）** |
-| **`/api/login/web/cancel`** | **POST** | **★ 取消登录，关闭浏览器** |
-| **`/api/login/web/check`** | **GET** | **★ 检查系统浏览器和puppeteer-core可用性** |
-| `/api/login-web-cookie` | POST | Cookie导入登录（备用方案） |
-| `/api/login-qr` | POST | 生成二维码 → 后台轮询（降级方案） |
-| `/api/login-phone` | POST | 手机号+密码登录（降级方案） |
-| `/api/check-login` | GET | 检查登录状态 |
-| `/api/logout` | POST | 退出登录 |
-| `/api/sync` | POST | 同步数据+触发蒸馏（★v3.2: 需登录，带uid） |
-| `/api/sync/smart` | POST | ★v3.1: 智能同步（24h缓存优先，★v3.2: 需登录带uid） |
-| `/api/sync/status` | GET | ★v3.1: 同步状态查询 |
-| `/api/songs` | GET | ★v3.3: 歌曲列表（source空=网易云全部 / source=local_likes=平台内喜爱） |
-| `/api/songs/count` | GET | ★v3.1: 各分类数量（★v3.3: 含 local_likes 计数） |
-| `/api/local-likes` | GET | ★v3.3新增: 平台内喜欢列表 |
-| `/api/nl` | POST | 自然语言 → LLM → 播放 |
-| `/api/player` | POST | 播放控制 (play/skip/pause/like/dislike/toggle_like) |
-| `/api/player/queue` | GET | ★v3.1: 播放队列 |
-| `/api/player/load-ncm` | POST | ★v3.3: 从网易云缓存加载到队列（仅liked） |
+| `/`、`/index.html` | GET | 主界面 HTML（v3.12.0 电台台面 + 节目手记） |
+| `/style.css`、`/renderer.js`、`/console-ui.js`、`/playback-intent.js` | GET | 静态资源 |
+| `/fonts/*.woff2` | GET | 自托管字体（Space Grotesk / Inter / JetBrains Mono） |
+| `/api/events` | GET | **SSE 流**（见 4.2） |
+| `/api/audio` | GET | 音频代理（白名单域名，防 SSRF，支持 Range） |
+| `/api/login/web/start` | POST | 启动 Puppeteer 自动登录会话 |
+| `/api/login/web/status` | GET | 轮询登录状态 |
+| `/api/login/web/cancel` | POST | 取消登录并关闭浏览器 |
+| `/api/login/web/check` | GET | 检查系统浏览器与 puppeteer-core 可用性 |
+| `/api/login-web-cookie`、`/api/login-cookie` | POST | Cookie 导入登录（备用） |
+| `/api/login-qr`、`/api/login-phone` | POST | 二维码 / 手机号密码（降级） |
+| `/api/user/info` | GET | 用户信息 + 同步状态/时间/是否同步中 |
+| `/api/check-login` | GET | 检查登录态 |
+| `/api/logout` | POST | 退出登录（保留缓存、清凭证） |
+| `/api/clear-cache` | POST | 清空本地缓存 |
+| `/api/sync`、`/api/sync/smart` | POST | 手动同步 / 智能同步（统一走单飞 sync-service） |
+| `/api/sync/status` | GET | 同步状态 |
+| `/api/songs` | GET | 歌曲列表（全部 / 喜爱 / 分页） |
+| `/api/songs/count` | GET | 分类计数 |
+| `/api/local-likes` | GET | 平台内喜欢列表 |
+| `/api/likes/toggle` | POST | 推荐卡片 ♡ 直接喜欢/取消 |
+| `/api/nl` | POST | 自然语言 → 流式/整包 LLM → SSE 推送（透传 count/scene/explore/sayLen） |
+| `/api/radio/next` | POST | 电台自动续播生成下一批（透传 scene/explore/sayLen） |
+| `/api/radio/stats` | GET | 电台历史统计（纯只读即时 SQL；未登录 401） |
+| `/api/player` | POST | 播放控制：`play / play_list / enqueue_list / skip / previous / replay / pause / resume / like / toggle_like / dislike` |
+| `/api/player/queue` | GET | 播放队列 |
+| `/api/player/load-ncm` | POST | 从网易云缓存加载队列（仅 liked） |
 | `/api/status` | GET | 播放器状态 |
 | `/api/search?q=` | GET | 搜索歌曲 |
-| `/api/song/detail` | GET | 歌曲详情（预留） |
-| `/api/song/lyrics` | GET | 歌词（预留） |
-| `/api/song/similar` | GET | 相似歌曲推荐（预留） |
-| `/api/taste` | GET | 蒸馏画像 |
-| `/api/weather` | GET | 天气信息 |
-| `/api/events` | GET | **SSE 流** — 实时推送 player-state / login-done / taste-profile / qr-scanned |
+| `/api/similar?song_id=` | GET | 相似歌曲（种子电台） |
+| `/api/lyric?song_id=` | GET | 当前歌曲歌词（lrc/tlyric/romalrc/pureMusic；缓存 120 首） |
+| `/api/taste` | GET | 即时统计（蒸馏画像已退役） |
+| `/api/daily` | GET/POST | 每日推荐缓存查询/刷新 |
+| `/api/backup/export`、`/api/backup/import` | GET/POST | 备份导出/导入（不含 Cookie，导入事务化） |
+| `/api/weather` | GET | 天气（缓存） |
+| `/api/asr` | POST | DeepSeek ASR（原始 WAV/音频二进制） |
+| `/api/tts` | POST | DeepSeek TTS（WAV；无 Key/不可用返 501 供前端记忆回退） |
+
+> 说明：旧 `/api/song/lyrics` 预留占位由 `/api/lyric` 取代；`/api/song/detail`、`/api/song/similar` 预留占位未启用（相似歌曲走 `/api/similar`）。
 
 ### 4.2 SSE 事件
 
 | 事件 | 方向 | 数据 |
 | --- | --- | --- |
-| `player-state` | Server→Client | `{state, current, queue_length, position_ms, isLiked}` (每秒，★v3.1: 含isLiked) |
-| `play-command` | Server→Client | ★v3.1: `{action:'play'/'pause'/'resume', url, track}` — HTML5 Audio 播放指令 |
-| `login-done` | Server→Client | `{success, nickname, userId, avatarUrl, method}` |
+| `player-state` | Server→Client | `{state, current, queue_length, position_ms, isLiked, ...}`（播放中每秒/状态变化） |
+| `play-command` | Server→Client | `{action:'play'/'pause'/'resume', url, track}` — HTML5 Audio 指令 |
+| `login-done` | Server→Client | `{success, nickname, userId, avatarUrl, method}`（含失败/退出/清缓存） |
 | `qr-scanned` | Server→Client | `{status, message}` — 二维码已扫码待确认 |
-| `taste-profile` | Server→Client | 完整蒸馏画像 JSON |
-| `scheduler-event` | Server→Client | ★v3.1: 调度事件推送（morning_brief等） |
-| `nl-decision` | Server→Client | ★v3.1: NL推荐理由+模式 |
-| `nl-say` | Server→Client | ★v3.1: DJ播报文本 |
+| `sync-start` / `sync-done` / `sync-error` | Server→Client | 单飞同步生命周期（前端展示一次结果；统计面板联动刷新） |
+| `nl-say` | Server→Client | `{text, stream, final}` — 流式/最终 DJ 播报（前端 upsert 气泡 + TTS） |
+| `nl-decision` | Server→Client | `{tracks, reason, mode, scene, explore, playNow, ...}` — 推荐卡片/点播 |
+| `scheduler-event` | Server→Client | 调度事件（morning_brief 等） |
 
 ---
 
@@ -870,7 +892,7 @@ deepaudio/
 | `messages` | 对话流水（含 `uid` 列，按用户隔离，多轮上下文来源） |
 | `ncm_songs` | 网易云歌曲本地镜像（PK=`(song_id,source,uid)`；仅 `source='liked'`，非 liked 历史来源启动时清理） |
 | `local_likes` | 平台内喜欢列表（PK=`(song_id,uid)`，与网易云物理隔离） |
-| `radio_sessions` | ★v3.8.0: 电台会话状态（uid 主键：风格/已推荐历史/最近批次，供去重与延续） |
+| `radio_sessions` | ★v3.8.0: 电台会话状态（uid 主键：风格/已推荐历史/最近批次，供去重与延续）；★v3.11.1: 增加 `scene / explore` 列（自动迁移 + 备份同步） |
 | `feedback_events` | ★v3.7.0: 反馈事件（skip/dislike/like，用于 mood_check 与推荐回避；track_end/mood_adjust 不计入用户信号） |
 | `daily_songs` | 网易云每日推荐歌曲缓存（按 uid + 日刷新） |
 | `daily_playlists` | 网易云每日推荐歌单缓存（按 uid） |
@@ -899,24 +921,25 @@ CREATE INDEX idx_local_likes_time ON local_likes(liked_at DESC);
 
 ## 6. 核心模块
 
-### 6.1 ★ 电台推荐链路（NL → LLM 流式，v3.11.0）
+### 6.1 ★ 电台推荐链路（NL → LLM 流式，v3.11.0；透传场景/探索度/讲解长度 v3.11.1/v3.11.4）
 
 > 蒸馏引擎已于 v3.8.0 退役（distiller/ 目录与 taste_profile/genre_cache 表已删除），推荐改为「电台会话 + 真实候选池」直接由 LLM 编排。
 
 ```
-handleNaturalLanguage(text, { count, onSay })
-  → callLLM({ userInput, count, onSay })
-      → buildContextWindow()   电台会话 + 候选池(liked抽样/每日推荐) + 最近对话 + 反馈排除 + 天气
+handleNaturalLanguage(text, { count, scene, explore, sayLen, onSay })
+  → callLLM({ userInput, count, scene, explore, sayLen, onSay })
+      → buildContextWindow()   电台会话 + 候选池(liked抽样/每日推荐/探索配额) + 最近对话 + 反馈排除 + 天气
       → 三级链路：
-        1) chatStream(stream:true, 120s 超时)          ← 流式优先
+        1) chatStream(stream:true, 超时 240s)          ← 流式优先
            say-extractor 状态机增量解码 "say" 字段
            → onSay(累计文本, {stream:true, final:false})   首句 <1.5s 上屏
-        2) parseDecision(raw) → Zod 校验 + 占位补齐
+        2) parseDecision(raw) → Zod 校验 + 占位补齐 + playNow + 截断修复
            → onSay(完整 say, {stream:true, final:true})    收尾修正
-           → nl-decision 推送卡片（理由/赏析/来源标签）
-        3) 流式失败 → 整包 chat()（3 次重试+指数退避）→ 再失败 → fallbackRules（本地候选池）
+           → nl-decision 推送卡片（理由/赏析/来源标签/playNow）
+        3) 流式失败 → 整包 chat()（重试+指数退避）→ 再失败 → fallbackRules（本地候选池）
       → persistConversation()  对话按 uid 落库 messages
-      → recordRadioTurn()      已推荐历史/风格写 radio_sessions（供下轮去重与延续）
+      → recordRadioTurn()      已推荐历史/风格/场景/探索度写 radio_sessions（供下轮去重与延续）
+      → 前端：流式 TTS 按句入队（v3.11.4）；playNow 空闲直播 / 播放中确认（2 分钟 TTL）
 ```
 
 关键文件：`layer2-local-brain/deepseek.js`（调用中枢）、`layer3-context/say-extractor.js`（增量解码器，纯逻辑可单测）、`layer3-context/window.js`（上下文拼装）、`layer3-context/parser.js`（Zod 解析）。
@@ -946,23 +969,42 @@ layer1-external/ncm/web-login.js:
   → 前端更新头像+昵称 → 切换主界面 → 触发数据同步
 ```
 
-### 6.3 音频播放降级链
+### 6.3 音频播放链路（浏览器 HTML5 Audio + Web Audio）
 
 ```
-Windows: PowerShell System.Windows.Media.MediaPlayer (后台静默)
-macOS:   afplay
-Linux:   ffplay -nodisp
+前端 audioPlayer（renderer.js）
+  ← SSE play-command {action:'play'|'pause'|'resume', url, track}
+  ← 音频经 /api/audio 代理（*.music.126.net 白名单，CORS/Range/Referer）
+  → Web Audio：source → gainNode（淡入 460ms / 淡出 420ms）→ muteGainNode → destination
+  → 进度：timeupdate 更新 UI（优先本地 currentTime）；进度条 pointer 拖动 scrub
+  → 播完（ended）：单曲循环 → 本地 currentTime=0 重播 + POST /api/player {action:'replay'}
+                  随机 → 推荐批次内随机（当前曲属于最近推荐批次）否则队列随机
+                  否则 → 自动续播（/api/radio/next）或下一首
+  → 静音：muteGainNode + TTS/浏览器朗读判断（ConsoleUI.isMuted()）
+
+后端 player.js
+  → 维护队列/当前曲/状态/计时（startedAt/pausedAt/accumulatedMs）/历史栈 _history（≤50）
+  → play/enqueue/skip/previous/replay/feedback/toggleLike；SSE player-state 推送
+  → previous()：历史栈回退并播放上一首；replay()：静默重置计时并置 playing（不重发 play-command）
 ```
 
-### 6.4 TTS 降级链
+### 6.4 TTS 链路
 
 ```
-1. DeepSeek TTS (v3.10+, 与 GUI 语音对话共用引擎，WAV)
-2. edge-tts (中文高质量，国内可用)
-3. Google Translate TTS (HTTP GET, 免费)
-4. Windows SAPI via temp .ps1 (离线兜底)
-5. 全部失败 → 静默，不阻断播放
-合成结果按 hash 缓存到 cache/tts/（layer2-local-brain/tts.js）
+前端流式 TTS worker（v3.11.4）
+  → 监听 SSE nl-say：stream=true 时按完整句切分入队 → 串行朗读 → final 收尾排空
+  → /api/tts（DeepSeek TTS，WAV）；501/不可用时记 _ttsServerUnavailable，本会话改用浏览器 speechSynthesis
+  → ducking：播报时压低音乐音量（gainNode），不暂停音频流；结束恢复
+  → stopTts()/ttsStreamAbort()：清空队列并停止当前朗读
+  → 静音开关开启时跳过朗读
+
+服务端 TTS 兜底链（layer2-local-brain/tts.js / layer1-external/voice/tts.js）
+  1. DeepSeek TTS
+  2. edge-tts（中文高质量，国内可用）
+  3. Google Translate TTS
+  4. Windows SAPI via temp .ps1
+  5. 全部失败 → 静默，不阻断播放
+  合成结果按 hash 缓存到 cache/tts/
 ```
 
 ### 6.5 调度任务
@@ -984,6 +1026,22 @@ Linux:   ffplay -nodisp
   → 写入文件
   → 修复"设备环境异常"问题
 ```
+
+### 6.7 ★ 电台界面与歌词引擎（v3.12.0，`electron/renderer/console-ui.js`）
+
+| 子模块 | 职责 |
+| --- | --- |
+| 台面状态机 | `STATIONS`（自由台/通勤台/深夜台/雨天台/燃动台/专注台）统一配置；`syncSceneUI` 同步显示舱、调谐刻度/旋钮、频道卡片、预设键、`#scene-select`、`da_scene`；`tuneStep/setScene`；旋钮 ↔ 隐藏原生控件双向绑定；`setThinking` + `updateOnAirState` 三态 ON AIR |
+| 静音 | `toggleMute`：Web Audio `muteGainNode`、`audioPlayer.muted`、TTS/浏览器朗读判断、音量旋钮指针归零、`da_mute` 持久化；`window.ConsoleUI.isMuted()` 供 renderer.js 查询 |
+| 导航/浮层 | 非互斥 `jumpToSection`；顶栏频道按钮 `#btn-channel-menu` 悬停/点击/触屏展开浮层，点击外部/Esc 关闭 |
+| 队列条 | 轮询/刷新机箱内 `#console-queue-list`、`#queue-badge`（与主区队列面板同源） |
+| 歌词解析 | `parseLyric(raw)`：LRC 行级时间戳/多时间戳/credit 识别/短语切分与时间分配；`getLyricState(ct)`：`singing / credit / interlude`、行内进度、短语进度 |
+| 歌词渲染 | `renderLyricsStructure` 分支：`flow`（走带/卡拉OK填色/40%播放头/残影/计数器）、`steps`（居中三行/三角播放头/滚动入场）、`clusters`（短语旗群/当前旗描边）；`updateLyricProgress` 以 ~30fps rAF 更新 CSS 变量与 transform；`prefers-reduced-motion` 降级 |
+| 词幕契约 | `LYRIC_MODES` + `LYRIC_MODE_META` 注册表；`#btn-lyric-mode` 单击菜单、滚轮循环、Enter/Space/方向键/Esc；`setLyricMode` 即时切换并写 `da_lyric_mode`；fixed 菜单定位。**新增歌词模式 = 注册项 + 渲染分支** |
+| 歌词交互 | `bindLyricInteractions`：流式点击字 seek + 横向拖拽 scrub；台阶点击行 seek；族群点击旗 seek；统一 `seekLyricTo` 总线并同步进度条 |
+| 歌词加载 | `loadLyricsForSong(id)` → `GET /api/lyric?song_id=`；`LYRIC_CACHE` 前端缓存；无歌词/加载/纯音乐/失败兜底 |
+
+> 歌词引擎目前与 DOM 状态机同文件、依赖浏览器环境，**尚无独立单测**（v3.12.x 优先补：拆分纯函数或注入 fake DOM）。
 
 ---
 
@@ -1018,19 +1076,18 @@ Linux:   ffplay -nodisp
 
 ```bash
 npm install
-# 编辑 config/secrets.json 填入 DEEPSEEK_API_KEY
+cp config/secrets.example.json config/secrets.json
+# 编辑 config/secrets.json 填入 DEEPSEEK_API_KEY（唯一密钥来源）
 
-# 桌面 GUI 模式（推荐）
-npm start                # → 自动打开浏览器窗口
-
-# CLI 终端模式
-npm run start:cli        # → DeepAudio> REPL
+npm start                # → 启动 http://127.0.0.1:21370 并打开浏览器
 ```
 
 **系统要求**：
-- Node.js >= 22 LTS（推荐 v22.20.0+）
-- Chrome 或 Edge 浏览器（用于Puppeteer自动登录）
+- Node.js ≥ 20（推荐 22 LTS；`package.json` 已声明 engines）
+- Chrome 或 Edge 浏览器（用于 Puppeteer 自动登录）
 - Windows / macOS / Linux 均可
+
+**版本**：`package.json` 当前为 `3.12.0`。
 
 ---
 
@@ -1038,36 +1095,52 @@ npm run start:cli        # → DeepAudio> REPL
 
 ### 9.1 单元测试（vitest，`npm run test:run`）
 
-**12 文件 / 58 用例全部通过**（Windows 串行执行，`fileParallelism: false` 规避 EPERM）：
+**14 文件 / 81 用例全部通过**（Windows 串行执行，`fileParallelism: false` 规避 EPERM）：
 
-| 测试文件 | 用例 | 覆盖 |
-| --- | --- | --- |
-| `say-extractor.test.js` | 11 | ★v3.11.0: 流式 say 增量解码（任意切分一致/转义/代理对/误触发自愈/去重） |
-| `deepseek-stream.test.js` | 6 | ★v3.11.0: 流式成功/未出字挂/中途挂回退整包/nl-handler sayEmitted 契约 |
-| `radio-session.test.js` | 5 | 候选加权/反馈排除/会话持久化 |
-| `backup.test.js` | 5 | 导出隔离/UID 重映射/坏行/部分备份不清库/空备份 no-op |
-| `playback-intent.test.js` | 6 | 数字解析/指令映射/自动续播条件 |
-| `similar-and-radio-continue.test.js` | 6 | similar 截断/异常 + 自动续播参数与回调 |
-| `sync-service.test.js` | 3 | 单飞同步复用/失败广播 |
-| `cleanup-guards.test.js` | 4 | 死代码不复活/退役表不回归/文档校正守卫 |
-| `audio-proxy.test.js` | 3 | ★v3.10.5: 音频代理白名单（SSRF 防护）/Content-Type/头构造 |
-| `netease-url.test.js` | 2 | 音质降级链 |
-| `parser.test.js` | 4 | Zod 解析/数量补齐/容错 |
-| `ps-escape.test.js` | 3 | ★v3.10.5: PowerShell 转义顺序（注入样例守卫） |
+| 测试文件 | 覆盖 |
+| --- | --- |
+| `say-extractor.test.js` | 流式 say 增量解码（任意切分一致/转义/代理对/误触发自愈/去重） |
+| `deepseek-stream.test.js` | 流式成功/未出字挂/中途挂回退整包/nl-handler sayEmitted 契约 |
+| `scene-presets.test.js` | 场景/探索度档位、归一化回退、配额与指令映射 |
+| `radio-stats.test.js` | 统计口径、只读 SQL、与种子数据一致 |
+| `radio-session.test.js` | 候选加权/反馈排除/会话持久化 |
+| `backup.test.js` | 导出隔离/UID 重映射/坏行/部分备份不清库/空备份 no-op |
+| `playback-intent.test.js` | 数字解析/指令映射/自动续播条件 |
+| `similar-and-radio-continue.test.js` | similar 截断/异常 + 自动续播参数与回调 |
+| `sync-service.test.js` | 单飞同步复用/失败广播 |
+| `cleanup-guards.test.js` | 死代码不复活/退役表不回归/文档校正与密钥单一来源守卫 |
+| `audio-proxy.test.js` | 音频代理白名单（SSRF 防护）/Content-Type/头构造 |
+| `netease-url.test.js` | 音质降级链 |
+| `parser.test.js` | Zod 解析/数量补齐/playNow/截断修复/容错 |
+| `ps-escape.test.js` | PowerShell 转义顺序（注入样例守卫） |
 
-### 9.2 E2E 浏览器回归（`npm run test:e2e`）
+> ⚠️ **v3.12.0 缺口**：歌词解析/状态机（`parseLyric` / `getLyricState` / 短语切分 / credit / interlude）、歌词三渲染器、词幕菜单/键盘/滚轮、频道浮层、上一首/循环/随机/静音/进度拖动等新增前端逻辑**没有单测/E2E 覆盖**。现有测试主要守住旧功能与通用安全/文档守卫。
 
-`tests/e2e/run-e2e.mjs`：自动启停本地服务、备份并恢复 `state.db`、系统 Chrome/Edge 真实点击 **20 用例**（含静音 fake-mic ASR、真实语音 WAV ASR、备份文件选择器导入、同步状态兜底），截图输出 `tests/e2e/artifacts/`。
+### 9.2 E2E 浏览器回归
+
+- **全量**：`npm run test:e2e` → `tests/e2e/run-e2e.mjs`，20 用例；自动启停本地服务、备份并恢复 `state.db`、系统 Chrome/Edge 真实点击（含静音 fake-mic ASR、真实语音 WAV ASR、备份文件选择器导入、同步状态兜底），截图输出 `tests/e2e/artifacts/`。
+- **v3 专项**：`npm run test:e2e:v3` → 9 用例；假登录通道（`DEEPAUDIO_E2E_FAKE_LOGIN`）+ 确定性种子数据，无需真实账号与 API Key；覆盖会话恢复、统计口径、场景/探索度持久化、NL 兜底、SSE 流式气泡、sync 联动与零控制台错误。
+- 跑 E2E 前需确保 21370 端口空闲（会自行启停服务）。
+- 当前 E2E 仍以旧 DOM 选择器为主，**未新增词幕/歌词三模式/新播放控件的用例**（v3.12.x 补）。
 
 ### 9.3 CI（GitHub Actions）
 
-push/PR 自动跑单测；`workflow_dispatch` 可选 E2E（需 `DEEPSEEK_SECRETS_JSON` + `E2E_STATE_DB_B64` secrets）。
+`.github/workflows/ci.yml`：push/PR 自动跑单测；`workflow_dispatch` 可勾选 E2E（需配置 `DEEPSEEK_SECRETS_JSON` 与 `E2E_STATE_DB_B64` secrets；E2E 截图作为 artifact 上传）。
 
 ### 9.4 真机人工冒烟
 
-无 key 环境验证三级兜底链路（流式→整包→rules）；有 key 环境验证首句播报 <1.5s、语音对话、播放回归。
-| ★ v3.4 DeepSeek 优化 | 无 healthCheck + 静态 fallback | ✅ 零 token 浪费，降级不超时 |
-| ★ v3.5 强制 3 首补齐 | `ensureMinSongs()` 不满足时自动补齐 | ✅ 前端始终渲染 3 张卡片 |
-| ★ v3.5 song_id 兼容 | number/string 自动转 + Zod 容错 | ✅ 含数字 ID 的 LLM 响应不再拒收 |
-| ★ v3.5 nl-say 修复 | 新增 SSE 监听器 | ✅ DJ 播报正确显示在聊天区 |
-| ★ v3.5 TDZ 死区 | `repl.js` 回调改用传入参数 | ✅ `Cannot access 'result' before initialization` 已修复 |
+无 key 环境验证三级兜底链路（流式→整包→rules）与 501 TTS 回退；有 key 环境验证首句播报 <1.5s、讲解三档、流式 TTS、语音对话、playNow 确认流、歌词加载与播放回归。v3.12.0 界面另见交接文档 §3 的手动 Puppeteer 走查清单。
+
+---
+
+## 10. 已知限制与工程债（v3.12.0 交接）
+
+- **歌词逐字精度**：LRC 仅行级时间戳，逐字填色按字符比例插值；严格对齐需后续接入 YRC/逐字时间源。
+- **新增界面自动化缺失**：见 §9.1 缺口；建议拆出歌词纯逻辑模块并补单测，再为词幕/三模式/播放控件补 E2E。
+- **移动端未适配**：当前仅 ≤1020px 纵向堆叠，无 mini player / bottom sheet / 手势；窄屏（<1100px / 1020 边界）待系统走查。
+- **登录界面未重做**：`#login-overlay` 仍为旧样式，待按 v2 风格改版并补启动浏览器 loading 态。
+- **P2 未落地**：动态副标题/自定义台、夜间深色机箱、队列推荐理由、反馈键升级。
+- **结构债**：`console-ui.js` 聚合界面状态机与歌词引擎，后续建议拆分；歌词 rAF 常驻 ~30fps，待机可考虑降频/暂停。
+- **E2E 偶发**：full 套件在长讲解/TTS 时序下偶发等待超时（等待已放宽至 60s/120s，持续观察）。
+
+后续任务池（启动动画 / 悬浮窗 / 登录改版 / 移动端）与验收顺序见 [`docs/handoffs/HANDOFF-2026-12-24-v3.12.0.md`](../handoffs/HANDOFF-2026-12-24-v3.12.0.md)。

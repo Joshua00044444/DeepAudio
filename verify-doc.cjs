@@ -1,5 +1,5 @@
 const fs=require('fs');
-const c=fs.readFileSync('docs/DEVELOPMENT.md','utf-8');
+const c=fs.readFileSync('docs/development/DEVELOPMENT.md','utf-8');
 const cliCount=(c.match(/CLI/g)||[]).length;
 const dualCount=(c.match(/双模式/g)||[]).length;
 const webLoginCLI=(c.match(/Puppeteer网页登录/g)||[]).length;

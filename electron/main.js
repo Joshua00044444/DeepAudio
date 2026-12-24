@@ -91,6 +91,23 @@ function serveFile(res, path, contentType) {
   }
 }
 
+function serveBinaryFile(res, path, contentType) {
+  const fullPath = join(__dirname, 'renderer', path);
+  if (existsSync(fullPath)) {
+    res.writeHead(200, { 'Content-Type': contentType, 'Cache-Control': 'public, max-age=86400' });
+    res.end(readFileSync(fullPath));
+  } else {
+    res.writeHead(404);
+    res.end('Not found');
+  }
+}
+
+const RENDERER_FONT_ROUTES = {
+  '/fonts/inter-latin.woff2': 'inter-latin.woff2',
+  '/fonts/jetbrains-mono-latin.woff2': 'jetbrains-mono-latin.woff2',
+  '/fonts/space-grotesk-latin.woff2': 'space-grotesk-latin.woff2',
+};
+
 function json(res, data, code = 200) {
   res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
   res.end(JSON.stringify(data));
@@ -964,6 +981,8 @@ async function handleAPI(req, res, body) {
       const { action, payload } = body;
       switch (action) {
         case 'skip': await player.skip('manual'); break;
+        case 'previous': await player.previous(); break;
+        case 'replay': await player.replay(); break;
         case 'pause': player.pause(); break;
         case 'resume': await player.resume(); break;
         case 'like':   // ★ v3.3: 'like' 统一走 toggle_like 逻辑
@@ -1112,6 +1131,18 @@ async function handleAPI(req, res, body) {
       const limit = intParam(url, 'limit', 15, 1, 30);
       const { search } = await import('../layer1-external/music/netease.js');
       return json(res, await search(q || '', limit));
+    }
+
+    // ★ v2.2: 当前歌曲歌词（同步 LRC）
+    if (path === '/api/lyric') {
+      const songId = url.searchParams.get('song_id') || '';
+      try {
+        const { getLyric } = await import('../layer1-external/music/netease.js');
+        const data = await getLyric(songId);
+        return json(res, { success: !!(data.lrc || data.tlyric), ...data });
+      } catch (e) {
+        return json(res, { success: false, error: e.message, lrc: '', tlyric: '', romalrc: '', pureMusic: false }, 500);
+      }
     }
 
     // ★ v3.10.0/v3.10.3: 相似歌曲（种子电台）
@@ -1299,7 +1330,11 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/' || url.pathname === '/index.html') return serveFile(res, 'index.html', 'text/html');
   if (url.pathname === '/style.css') return serveFile(res, 'style.css', 'text/css');
   if (url.pathname === '/renderer.js') return serveFile(res, 'renderer.js', 'application/javascript');
+  if (url.pathname === '/console-ui.js') return serveFile(res, 'console-ui.js', 'application/javascript');
   if (url.pathname === '/playback-intent.js') return serveFile(res, 'playback-intent.js', 'application/javascript');
+  if (RENDERER_FONT_ROUTES[url.pathname]) {
+    return serveBinaryFile(res, 'fonts/' + RENDERER_FONT_ROUTES[url.pathname], 'font/woff2');
+  }
   if (url.pathname === '/favicon.ico') { res.writeHead(204); res.end(); return; }
 
   res.writeHead(404); res.end('Not found');

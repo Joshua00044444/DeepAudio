@@ -87,7 +87,7 @@ describe('清理与文档校正守卫（v3.10.3）', () => {
   });
 
   it('REQUIREMENTS 不再包含旧的蒸馏摘要/双界面/隐私只传统计摘要描述，且包含排期', () => {
-    const doc = read('docs/REQUIREMENTS.md');
+    const doc = read('docs/product/REQUIREMENTS.md');
     expect(doc).not.toMatch(/只接收蒸馏后的摘要/);
     expect(doc).not.toMatch(/桌面 GUI \+ CLI 终端/);
     expect(doc).not.toMatch(/支持两种模式/);
@@ -98,6 +98,7 @@ describe('清理与文档校正守卫（v3.10.3）', () => {
     expect(doc).toMatch(/v3\.11\.1/);
     expect(doc).toMatch(/v3\.11\.2/);
     expect(doc).toMatch(/v3\.11\.3/);
+    expect(doc).toMatch(/v3\.12\.0/);
     // v4.0.0（QQ 备选音源/云同步）已于 2026-12-24 由用户决定取消，不再要求排期
   });
 });

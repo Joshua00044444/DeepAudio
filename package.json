@@ -1,6 +1,6 @@
 {
   "name": "deepaudio",
-  "version": "1.0.0",
+  "version": "3.12.0",
   "description": "DeepAudio —— 个人 AI 电台系统 (Personal AI Radio via DeepSeek)",
   "type": "module",
   "main": "electron/main.js",

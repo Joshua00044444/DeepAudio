@@ -13,6 +13,10 @@ let currentStatus = { state: 'idle', current: null, queue_length: 0, position_ms
 let _recommendationTracks = [];  // ★ v3.5: 缓存 LLM 推荐歌曲，供播放按钮使用
 // ★ v3.8.4: 电台自动续播（默认开）与并发保护
 let _radioContinue = localStorage.getItem('da_radio_continue') !== '0';
+// ★ v2.4: 单曲循环 / 随机播放
+let _loopOne = localStorage.getItem('da_loop_one') === '1';
+let _shuffleMode = localStorage.getItem('da_shuffle') === '1';
+let _shufflePool = null;
 let _autoContinueLoading = false;
 let _syncStartAnnounced = false;
 
@@ -100,6 +104,7 @@ async function speakChunk(text) {
         if (blob.size > 100) {
           const url = URL.createObjectURL(blob);
           const audio = new Audio(url);
+          if (window.ConsoleUI?.isMuted?.()) audio.muted = true;
           _ttsAudio = audio;
           await audio.play().catch(() => { throw new Error('play rejected'); });
           await new Promise((resolve) => { audio.onended = resolve; audio.onerror = resolve; });
@@ -132,14 +137,17 @@ audioPlayer.crossOrigin = 'anonymous';
 audioPlayer.volume = 1.0;
 let _audioTrackId = null;
 
-let audioCtx = null, gainNode = null, _audioInit = false;
+let audioCtx = null, gainNode = null, muteGainNode = null, _audioInit = false;
 function initAudioCtx() {
   if (_audioInit) return;
   try {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     const src = audioCtx.createMediaElementSource(audioPlayer);
     gainNode = audioCtx.createGain(); gainNode.gain.value = 1;
-    src.connect(gainNode); gainNode.connect(audioCtx.destination);
+    // ★ v2 台面：独立静音增益级（M 静音 / 台面静音拨杆），不干扰 fadeIn/fadeOut 与 TTS ducking
+    muteGainNode = audioCtx.createGain();
+    muteGainNode.gain.value = (window.ConsoleUI && window.ConsoleUI.isMuted && window.ConsoleUI.isMuted()) ? 0 : 1;
+    src.connect(gainNode); gainNode.connect(muteGainNode); muteGainNode.connect(audioCtx.destination);
     _audioInit = true;
   } catch(e) { console.warn('Web Audio API unavailable'); }
 }
@@ -177,15 +185,48 @@ audioPlayer.addEventListener('timeupdate', () => {
   if (audioPlayer.duration && currentStatus.current) {
     currentStatus.position_ms = audioPlayer.currentTime * 1000;
     currentStatus.current.duration_ms = audioPlayer.duration * 1000;
+    // 用本地音频时间驱动进度 UI，避免 SSE 每秒回写旧位置导致拖动/循环进度回跳
+    const dur = currentStatus.current.duration_ms || audioPlayer.duration * 1000 || 240000;
+    const pct = Math.min(currentStatus.position_ms / dur * 100, 100);
+    const pf = $('#progress-fill'); if (pf) pf.style.width = pct + '%';
+    const pt = $('#progress-time'); if (pt) pt.textContent = fmtTime(currentStatus.position_ms);
+    window.ConsoleUI?.onNowPlaying?.(currentStatus);
   }
 });
-audioPlayer.addEventListener('ended', () => {
+function finishTrackEnded() {
   const hadNext = (currentStatus.queue_length || 0) > 0;
   const autoContinue = window.PlaybackIntent?.shouldAutoContinueAfterEnd({ enabled: _radioContinue, hadNext, loggedIn: isLoggedIn });
   currentStatus.state = 'idle';
   api('/api/player', { action: 'skip', payload: { reason: 'track_end' } })
     .catch(() => {})
     .finally(() => { if (autoContinue) maybeAutoContinueRadio(); });
+}
+
+audioPlayer.addEventListener('ended', () => {
+  if (_loopOne && currentStatus.current) {
+    // ★ v2.4 单曲循环：本地立即从头重播（无网络重载延迟），并让后端重置计时
+    try {
+      audioPlayer.currentTime = 0;
+      initAudioCtx();
+      const p = audioPlayer.play();
+      if (p && p.catch) p.catch(() => {});
+    } catch {}
+    currentStatus.position_ms = 0;
+    currentStatus.state = 'playing';
+    if (currentStatus.current && Number.isFinite(audioPlayer.duration) && audioPlayer.duration > 0) {
+      currentStatus.current.duration_ms = audioPlayer.duration * 1000;
+    }
+    updateNowPlaying(currentStatus);
+    api('/api/player', { action: 'replay' }).catch(() => {});
+    return;
+  }
+  if (_shuffleMode) {
+    playNextByShuffle().then(played => {
+      if (!played) finishTrackEnded();
+    }).catch(() => finishTrackEnded());
+    return;
+  }
+  finishTrackEnded();
 });
 audioPlayer.addEventListener('error', () => {
   addChat('info', '⚠ 音频播放失败，跳过...');
@@ -209,14 +250,48 @@ if (volumeSlider) {
 // ★ v3.9.0: 进度条点击跳转
 const progressBarBg = $('#progress-bar-bg');
 if (progressBarBg) {
+  let _scrubbing = false;
+  let _suppressClickUntil = 0;
+  const seekRatio = (ratio) => {
+    if (!audioPlayer.duration || !Number.isFinite(audioPlayer.duration)) return;
+    const r = Math.max(0, Math.min(1, ratio));
+    audioPlayer.currentTime = r * audioPlayer.duration;
+    currentStatus.position_ms = audioPlayer.currentTime * 1000;
+    if (currentStatus.current) currentStatus.current.duration_ms = audioPlayer.duration * 1000;
+    const pf = $('#progress-fill'); if (pf) pf.style.width = (r * 100) + '%';
+    const pt = $('#progress-time'); if (pt) pt.textContent = fmtTime(currentStatus.position_ms);
+    window.ConsoleUI?.onNowPlaying?.(currentStatus);
+  };
   progressBarBg.addEventListener('click', (e) => {
+    if (Date.now() < _suppressClickUntil) return;
     if (!audioPlayer.duration || !Number.isFinite(audioPlayer.duration)) return;
     const rect = progressBarBg.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    audioPlayer.currentTime = ratio * audioPlayer.duration;
-    currentStatus.position_ms = audioPlayer.currentTime * 1000;
+    seekRatio((e.clientX - rect.left) / rect.width);
     updateNowPlaying(currentStatus);
   });
+  progressBarBg.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    if (!audioPlayer.duration || !Number.isFinite(audioPlayer.duration)) return;
+    e.preventDefault();
+    _scrubbing = true;
+    progressBarBg.classList.add('scrubbing');
+    try { progressBarBg.setPointerCapture(e.pointerId); } catch {}
+    const rect = progressBarBg.getBoundingClientRect();
+    seekRatio((e.clientX - rect.left) / rect.width);
+  });
+  progressBarBg.addEventListener('pointermove', (e) => {
+    if (!_scrubbing) return;
+    const rect = progressBarBg.getBoundingClientRect();
+    seekRatio((e.clientX - rect.left) / rect.width);
+  });
+  const endScrub = () => {
+    if (!_scrubbing) return;
+    _scrubbing = false;
+    progressBarBg.classList.remove('scrubbing');
+    _suppressClickUntil = Date.now() + 120;
+  };
+  progressBarBg.addEventListener('pointerup', endScrub);
+  progressBarBg.addEventListener('pointercancel', endScrub);
 }
 
 // ---------------------------------------------------------------------------
@@ -263,6 +338,7 @@ sse.addEventListener('play-command', (e) => {
   if (action === 'play' && url && track) {
     clearPauseTimer();
     initAudioCtx();
+    const isLoopRepeat = _loopOne && currentStatus.current && track && currentStatus.current.song_id && String(currentStatus.current.song_id) === String(track.song_id);
     currentStatus.current = { song_id: track.song_id, title: track.title, artist: track.artist, album: track.album, duration_ms: track.duration_ms || 240000 };
     currentStatus.state = 'playing'; currentStatus.position_ms = 0;
     _audioTrackId = track.song_id;
@@ -270,7 +346,7 @@ sse.addEventListener('play-command', (e) => {
     audioPlayer.src = proxyUrl(url);
     // ★ 等待音频就绪后再播放，避免首次加载不足即停止
     const doPlay = () => {
-      audioPlayer.play().then(() => { fadeIn(); updateNowPlaying(currentStatus); addChat('song', `▶ ${track.artist || ''} - ${track.title || ''}`); })
+      audioPlayer.play().then(() => { fadeIn(); updateNowPlaying(currentStatus); if (!isLoopRepeat) addChat('song', `▶ ${track.artist || ''} - ${track.title || ''}`); })
         .catch(() => addChat('info', '⚠ 播放失败'));
     };
     if (audioPlayer.readyState >= 4) { doPlay(); }
@@ -424,21 +500,25 @@ function updateNowPlaying(s) {
     updateLikeButton(false);
     const pb = $('#btn-play');
     if (pb) pb.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+    window.ConsoleUI?.onNowPlaying?.(s);
     return;
   }
   const c = s.current;
   $('#track-title').textContent = c.title || '未知';
   $('#track-artist').textContent = c.artist || '';
-  const dur = c.duration_ms || 240000;
-  const pct = Math.min(s.position_ms / dur * 100, 100);
+  const hasLocalPos = audioPlayer.src && Number.isFinite(audioPlayer.duration) && audioPlayer.duration > 0 && (audioPlayer.readyState > 0 || s.state === 'playing');
+  const positionMs = hasLocalPos ? audioPlayer.currentTime * 1000 : s.position_ms;
+  const dur = c.duration_ms || (Number.isFinite(audioPlayer.duration) && audioPlayer.duration > 0 ? audioPlayer.duration * 1000 : 240000);
+  const pct = Math.min(positionMs / dur * 100, 100);
   $('#progress-fill').style.width = pct + '%';
-  $('#progress-time').textContent = fmtTime(s.position_ms);
+  $('#progress-time').textContent = fmtTime(positionMs);
   const pb = $('#btn-play');
   if (pb) {
     pb.innerHTML = s.state === 'playing'
       ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>'
       : '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
   }
+  window.ConsoleUI?.onNowPlaying?.(s);
 }
 
 // ★ v3.1: 红心按钮状态更新
@@ -642,6 +722,7 @@ async function maybeAutoContinueRadio() {
     addChat('info', '📻 电台自动续播下一批...');
     const countSel = $('#rec-count-select');
     const count = countSel ? parseInt(countSel.value) || 3 : 3;
+    window.ConsoleUI?.setThinking?.(true);
     // ★ v3.11.1: 携带场景/探索度
     const r = await api('/api/radio/next', { count, ...currentSceneExplore() });
     if (r.success && r.decision?.play?.length) {
@@ -654,6 +735,7 @@ async function maybeAutoContinueRadio() {
     addChat('info', '⚠ 电台续播失败');
   } finally {
     _autoContinueLoading = false;
+    window.ConsoleUI?.setThinking?.(false);
   }
 }
 
@@ -825,11 +907,11 @@ $('#btn-open-web-login').addEventListener('click', async () => {
     $('#web-login-progress').classList.remove('hidden');
     $('#btn-cancel-web-login').classList.remove('hidden');
     $('#web-login-status').textContent = '🌐 浏览器已打开，请完成登录';
-    $('#web-login-status').style.color = '#1db954';
+    $('#web-login-status').style.color = '#1F6F45';
     startLoginPoll();
   } catch (err) {
     $('#web-login-status').textContent = '✗ ' + (err.message || '启动失败');
-    $('#web-login-status').style.color = '#ff4444';
+    $('#web-login-status').style.color = '#B3261E';
     btn.disabled = false; btn.textContent = '🔐 打开网易云音乐登录';
   }
 });
@@ -856,7 +938,7 @@ function startLoginPoll() {
       } else if (['cancelled','timeout','error'].includes(r.status)) {
         clearInterval(loginPollTimer);
         $('#web-login-status').textContent = '✗ ' + (r.error || r.status);
-        $('#web-login-status').style.color = '#ff4444';
+        $('#web-login-status').style.color = '#B3261E';
         resetLoginUI(); loginSessionId = null;
       }
     } catch {}
@@ -878,7 +960,7 @@ $('#btn-cancel-web-login').addEventListener('click', async () => {
   if (loginSessionId) await api('/api/login/web/cancel', { sessionId: loginSessionId });
   if (loginPollTimer) { clearInterval(loginPollTimer); loginPollTimer = null; }
   loginSessionId = null;
-  $('#web-login-status').textContent = '✗ 已取消'; $('#web-login-status').style.color = '#ff4444';
+  $('#web-login-status').textContent = '✗ 已取消'; $('#web-login-status').style.color = '#B3261E';
   resetLoginUI();
 });
 
@@ -1183,8 +1265,16 @@ $('#btn-play').addEventListener('click', async () => {
   }
 });
 $('#btn-next').addEventListener('click', async () => {
+  if (_shuffleMode) {
+    const played = await playNextByShuffle().catch(() => false);
+    if (played) return;
+  }
   clearPauseTimer(); fadeOut();
   setTimeout(async () => { audioPlayer.pause(); currentStatus.state = 'idle'; await api('/api/player', { action: 'skip' }); }, 400);
+});
+$('#btn-prev').addEventListener('click', async () => {
+  clearPauseTimer(); fadeOut();
+  setTimeout(async () => { audioPlayer.pause(); currentStatus.state = 'idle'; await api('/api/player', { action: 'previous' }); }, 400);
 });
 $('#btn-like').addEventListener('click', async () => {
   const r = await api('/api/player', { action: 'toggle_like' });
@@ -1199,6 +1289,81 @@ $('#btn-dislike').addEventListener('click', async () => {
   setTimeout(() => b.classList.remove('dislike-active'), 1200);
 });
 $('#btn-sync').addEventListener('click', syncData);
+
+// ★ v2.4: 单曲循环 / 随机播放（推荐批次内随机 / 队列内随机）
+function sameTrack(a, b) {
+  if (!a || !b) return false;
+  if (a.song_id && b.song_id) return String(a.song_id) === String(b.song_id);
+  return !!(a.title && b.title && a.title === b.title && (!a.artist || !b.artist || a.artist === b.artist));
+}
+function trackInPool(pool, track) {
+  return Array.isArray(pool) && pool.some(t => sameTrack(t, track));
+}
+async function resolveShufflePool() {
+  const cur = currentStatus.current || null;
+  const recs = Array.isArray(_recommendationTracks) ? _recommendationTracks.filter(t => t && (t.song_id || t.title)) : [];
+  if (recs.length > 1 && trackInPool(recs, cur)) return recs;
+  if (_shufflePool && _shufflePool.length > 1 && trackInPool(_shufflePool, cur)) return _shufflePool;
+  try {
+    const q = await api('/api/player/queue');
+    const pool = [];
+    if (q.current) pool.push(q.current);
+    if (Array.isArray(q.queue)) pool.push(...q.queue);
+    if (pool.length > 1) {
+      _shufflePool = pool;
+      return pool;
+    }
+  } catch { /* ignore */ }
+  return [];
+}
+async function playNextByShuffle() {
+  const pool = await resolveShufflePool();
+  if (!pool || !pool.length) return false;
+  const cur = currentStatus.current || {};
+  let candidates = pool.filter(t => !sameTrack(t, cur));
+  if (!candidates.length) candidates = pool;
+  const pick = candidates[Math.floor(Math.random() * candidates.length)];
+  if (!pick) return false;
+  try {
+    const res = await playOneTrack(pick);
+    return !!(res && res.ok);
+  } catch { return false; }
+}
+
+const loopBtn = $('#btn-loop');
+const shuffleBtn = $('#btn-shuffle');
+function syncPlayModeButtons() {
+  if (shuffleBtn) {
+    shuffleBtn.classList.toggle('active', _shuffleMode);
+    shuffleBtn.setAttribute('aria-pressed', String(_shuffleMode));
+    shuffleBtn.title = _shuffleMode ? '随机播放：开（点击关闭）' : '随机播放';
+  }
+  if (loopBtn) {
+    loopBtn.classList.toggle('active', _loopOne);
+    loopBtn.setAttribute('aria-pressed', String(_loopOne));
+    loopBtn.title = _loopOne ? '单曲循环：开（点击关闭）' : '单曲循环';
+  }
+}
+shuffleBtn?.addEventListener('click', () => {
+  _shuffleMode = !_shuffleMode;
+  if (_shuffleMode && _loopOne) { _loopOne = false; localStorage.setItem('da_loop_one', '0'); }
+  localStorage.setItem('da_shuffle', _shuffleMode ? '1' : '0');
+  _shufflePool = null;
+  syncPlayModeButtons();
+  const recCount = Array.isArray(_recommendationTracks) ? _recommendationTracks.length : 0;
+  addChat('info', _shuffleMode
+    ? (recCount > 1 ? `🔀 已开启随机播放：在推荐 ${recCount} 首中随机选曲` : '🔀 已开启随机播放')
+    : '已关闭随机播放');
+});
+loopBtn?.addEventListener('click', () => {
+  _loopOne = !_loopOne;
+  if (_loopOne && _shuffleMode) { _shuffleMode = false; localStorage.setItem('da_shuffle', '0'); }
+  localStorage.setItem('da_loop_one', _loopOne ? '1' : '0');
+  syncPlayModeButtons();
+  addChat('info', _loopOne ? '🔁 已开启单曲循环' : '已关闭单曲循环');
+});
+syncPlayModeButtons();
+
 
 // Songs panel actions
 $('#song-filter').addEventListener('change', function() { loadSongs(this.value); });
@@ -1339,9 +1504,10 @@ document.addEventListener('click', function (e) {
 function setTtsButtonState() {
   const btn = $('#btn-tts-toggle');
   if (!btn) return;
-  btn.textContent = _ttsEnabled ? '🔊' : '🔇';
-  btn.title = _ttsEnabled ? '语音播报：开（点击关闭）' : '语音播报：关（点击开启）';
+  btn.classList.toggle('on', _ttsEnabled);
   btn.classList.toggle('off', !_ttsEnabled);
+  btn.setAttribute('aria-pressed', String(_ttsEnabled));
+  btn.title = _ttsEnabled ? '语音播报：开（点击关闭）' : '语音播报：关（点击开启）';
 }
 
 // ★ v3.10.1: TTS 播报时压低背景音乐音量（ducking），不再暂停音乐——
@@ -1379,6 +1545,7 @@ function stopTts(resumeMusic = false) {
 
 // 浏览器内置语音合成兜底（DeepSeek TTS 不可用时）
 function speakWithBrowser(text) {
+  if (window.ConsoleUI?.isMuted?.()) { finishTts(); return; }
   if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) {
     finishTts();
     return;
@@ -1421,6 +1588,7 @@ async function speakReply(text) {
     if (!blob.size) { speakWithBrowser(text); return; }
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
+    if (window.ConsoleUI?.isMuted?.()) audio.muted = true;
     _ttsAudio = audio;
 
     // 播报时压低背景音乐音量，播报结束恢复音量（不暂停音频流）
@@ -1618,7 +1786,9 @@ if (ttsToggleBtn) {
 function setRadioContinueButtonState() {
   const btn = $('#btn-radio-continue');
   if (!btn) return;
+  btn.classList.toggle('on', _radioContinue);
   btn.classList.toggle('off', !_radioContinue);
+  btn.setAttribute('aria-pressed', String(_radioContinue));
   btn.title = `电台自动续播：${_radioContinue ? '开' : '关'}（点击切换）`;
 }
 const radioContinueBtn = $('#btn-radio-continue');
@@ -1741,6 +1911,7 @@ async function requestBatchFromIntent(prompt) {
   const countSel = $('#rec-count-select');
   const count = countSel ? parseInt(countSel.value) || 3 : 3;
   try {
+    window.ConsoleUI?.setThinking?.(true);
     // ★ v3.11.1: 携带场景/探索度
     const r = await api('/api/nl', { text, count, ...currentSceneExplore() });
     if (r.success && r.decision?.play?.length) {
@@ -1751,6 +1922,8 @@ async function requestBatchFromIntent(prompt) {
     }
   } catch {
     addChat('info', '⚠ 生成新一批推荐失败');
+  } finally {
+    window.ConsoleUI?.setThinking?.(false);
   }
 }
 
@@ -1824,6 +1997,7 @@ async function handleSend() {
   // NL via AI — SSE 实时推送 DJ 播报 + 推荐理由 + 赏析卡片
   addChat('info', 'AI 正在理解...');
   try {
+    window.ConsoleUI?.setThinking?.(true);
     const countSel = $('#rec-count-select');
     const count = countSel ? parseInt(countSel.value) || 3 : 3;
     // ★ v3.11.1: 携带场景/探索度
@@ -1835,6 +2009,7 @@ async function handleSend() {
       }
     } else { addChat('info', r.error || '处理失败'); }
   } catch { addChat('info', '连接失败'); }
+  finally { window.ConsoleUI?.setThinking?.(false); }
 }
 
 $('#btn-send').addEventListener('click', handleSend);

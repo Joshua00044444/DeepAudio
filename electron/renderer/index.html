@@ -8,6 +8,21 @@
 </head>
 <body>
 
+<!-- SVG icon definitions -->
+<svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.4-3.4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6L19 12z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.4v14H7zM13.6 5H17v14h-3.4z"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5.2h2.2v13.6H6zM18.5 5.6v12.8L8.6 12z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M15.8 5.2H18v13.6h-2.2zM5.5 5.6v12.8L15.4 12z"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.3s-7.1-4.3-7.1-9.5A4.05 4.05 0 0 1 12 8.2a4.05 4.05 0 0 1 7.1 2.6c0 5.2-7.1 9.5-7.1 9.5Z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12 20 4l-5.6 16-3.2-7.2L4 12Z"/><path d="m11.2 12.8 8.8-8.8"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3 7h3.2c4.6 0 6.2 10 10.8 10H20"/><path d="m17 14 3 3-3 3"/><path d="M3 17h3.2c1.4 0 2.5-.9 3.4-2.1"/><path d="M20 7h-3.2c-1.2 0-2.2.7-3 1.8"/><path d="m17 4 3 3-3 3"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M4 11V9a3 3 0 0 1 3-3h12"/><path d="m16 3 3 3-3 3"/><path d="M20 13v2a3 3 0 0 1-3 3H5"/><path d="m8 21-3-3 3-3"/><path d="M12 9.5v5.2M10.7 10.8 12 9.5l1.3 1.3"/></symbol>
+</svg>
+
 <!-- Login Overlay -->
 <div id="login-overlay">
   <div class="login-modal">
@@ -37,75 +52,312 @@
 </div>
 
 <!-- Main Application -->
-<div id="app" class="hidden">
+<div id="app" class="app hidden">
 
-  <!-- ★ Top Bar: 用户信息 + 时钟 + 快捷操作 -->
-  <header class="top-bar">
-    <div class="top-left">
-      <div class="user-avatar" id="user-avatar">?</div>
-      <div class="user-meta">
-        <span class="user-name" id="user-info">未登录</span>
-        <span class="user-status" id="user-status">离线</span>
+  <!-- ═══════════ 左栏：DeepAudio R-01 电台台面 ═══════════ -->
+  <aside class="console" aria-label="DeepAudio R-01 电台控制台">
+    <div class="screw s1"></div><div class="screw s2"></div>
+    <div class="screw s3"></div><div class="screw s4"></div>
+
+    <header class="brandbar">
+      <div class="grille" aria-hidden="true"></div>
+      <div class="brandtext">
+        <div class="brand-line">
+          <svg class="logo-mark" viewBox="0 0 40 26" aria-hidden="true">
+            <path d="M4 21a16 16 0 0 1 32 0" fill="none" stroke="#E84E1B" stroke-width="2.6" stroke-linecap="round"/>
+            <path d="M10 21a10 10 0 0 1 20 0" fill="none" stroke="#F26A38" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="20" cy="20.4" r="2.2" fill="#E84E1B"/>
+          </svg>
+          <span class="brand-name">DEEPAUDIO</span>
+        </div>
+        <div class="brand-sub">R-01 &nbsp;·&nbsp; PERSONAL AI RADIO</div>
+        <div class="brand-cn">个人 AI 电台 · 懂你的耳朵</div>
       </div>
-    </div>
-    <div class="top-center">
-      <div class="compact-clock" id="compact-clock">00:00</div>
-    </div>
-    <div class="top-right">
-      <button id="btn-stats" class="top-btn" title="电台统计" style="display:none">📊</button>
-      <button id="btn-logout" class="top-btn" title="退出登录" style="display:none">🚪</button>
-      <button id="btn-clear-cache" class="top-btn" title="清除本地缓存" style="display:none">🗑</button>
-      <button id="btn-export" class="top-btn" title="导出数据备份" style="display:none">⬇</button>
-      <button id="btn-import" class="top-btn" title="导入数据备份" style="display:none">⬆</button>
-      <input type="file" id="import-file" accept=".json,application/json" style="display:none">
-      <button id="btn-login" class="top-btn" title="重新登录">🔐</button>
-      <button id="btn-sync" class="top-btn" title="同步数据">↻</button>
-    </div>
-  </header>
+    </header>
 
-  <!-- ★ Search Bar: 始终可见 -->
-  <div class="search-bar" id="search-bar">
-    <svg class="search-bar-icon" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-    <input id="search-input" type="text" placeholder="搜索歌曲、歌手..." autocomplete="off" spellcheck="false">
-    <button id="btn-search-clear" class="search-bar-clear" title="清除" style="display:none">✕</button>
-  </div>
-  <div class="search-results-drop" id="search-results"></div>
+    <section class="display" aria-label="电台显示屏">
+      <div class="disp-head">
+        <div class="now-caption"><span class="now-led"></span><span id="now-mode-text">READY</span></div>
+        <div class="disp-right">
+          <span class="freq-mini">
+            <span class="fm-pill">FM</span>
+            <span id="dispFreq">88.0</span>
+            <span class="mhz">MHz</span>
+          </span>
+          <span class="station-pill" id="dispStation">自由台</span>
+          <span class="onair off" id="on-air" role="status"><i></i><b>STANDBY</b></span>
+        </div>
+      </div>
 
-  <!-- ★ Now Playing: 紧凑横排 -->
-  <section class="player-bar" id="player-bar">
-    <div class="player-controls">
-      <button id="btn-like" class="ctrl-btn" title="喜欢">♡</button>
-      <button id="btn-prev" class="ctrl-btn" title="上一首">⏮</button>
-      <button id="btn-play" class="ctrl-btn play-btn">
+      <div class="hero-track">
+        <div class="hero-title" id="track-title">DeepAudio</div>
+        <div class="hero-meta">
+          <span id="track-artist">准备就绪</span>
+          <span class="hero-sep">·</span>
+          <span class="track-len" id="track-len">--:--</span>
+        </div>
+      </div>
+
+      <div class="tuner" id="console-tuner" title="点击刻度最近频道换台；也可旋转左侧调谐旋钮">
+        <div class="tuner-scale">
+          <div class="tuner-ticks"></div>
+          <div class="tuner-marks" id="console-tuner-marks"></div>
+          <div class="tuner-needle" id="console-tuner-needle"></div>
+        </div>
+        <div class="tuner-labels">
+          <span>88</span><span>90</span><span>92</span><span>94</span><span>96</span><span>98</span><span>100</span><span>102</span><span>104</span><span>106</span><span>108</span>
+        </div>
+      </div>
+
+      <div class="progress-line">
+        <div class="progress-bar-bg" id="progress-bar-bg" title="拖动或点击跳转进度">
+          <div class="progress-bar-fill" id="progress-fill"></div>
+        </div>
+        <span class="progress-time" id="progress-time">--:--</span>
+      </div>
+
+      <div class="lyric-deck">
+        <div class="lyric-mode-wrap">
+          <button type="button" class="lyric-mode-single" id="btn-lyric-mode" aria-haspopup="listbox" aria-expanded="false" aria-controls="lyric-mode-menu" title="词幕 · 切换歌词呈现样式">
+            <span class="lms-led" aria-hidden="true"></span>
+            <span class="lms-title">词幕</span>
+            <span class="lms-current" id="lyric-mode-current">流式</span>
+            <span class="lms-caret" aria-hidden="true">▾</span>
+          </button>
+        </div>
+        <div class="lyrics-stage" id="lyrics-stage" aria-label="歌词显示">
+          <div class="lyrics-body" id="lyrics-body">
+            <div class="lyrics-empty">♪ 点播一首歌，歌词会在这里流动</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="disp-sub" id="disp-sub">♪ 点播热线已就绪</div>
+    </section>
+
+    <section class="transport" aria-label="播放控制">
+      <button id="btn-like" class="key" title="喜欢">♡</button>
+      <button id="btn-prev" class="key" title="上一首" aria-label="上一首"><svg class="ic fill" viewBox="0 0 24 24"><use href="#i-prev"/></svg></button>
+      <button id="btn-play" class="key power" title="播放 / 暂停" aria-label="播放或暂停">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
       </button>
-      <button id="btn-next" class="ctrl-btn" title="下一首">⏭</button>
-      <button id="btn-dislike" class="ctrl-btn" title="不喜欢">✕</button>
-    </div>
-    <div class="player-info">
-      <div class="player-track" id="track-title">DeepAudio</div>
-      <div class="player-artist" id="track-artist">准备就绪</div>
-    </div>
-    <div class="player-progress">
-      <div class="progress-bar-bg" id="progress-bar-bg" title="点击跳转进度">
-        <div class="progress-bar-fill" id="progress-fill"></div>
+      <button id="btn-next" class="key" title="下一首" aria-label="下一首"><svg class="ic fill" viewBox="0 0 24 24"><use href="#i-next"/></svg></button>
+      <button id="btn-dislike" class="key" title="不喜欢">✕</button>
+      <button id="btn-shuffle" class="key mode-key" title="随机播放" aria-label="随机播放" aria-pressed="false">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-shuffle"/></svg><i class="mode-led"></i>
+      </button>
+      <button id="btn-loop" class="key mode-key" title="单曲循环" aria-label="单曲循环" aria-pressed="false">
+        <svg class="ic" viewBox="0 0 24 24"><use href="#i-repeat"/></svg><i class="mode-led"></i>
+      </button>
+    </section>
+
+    <section class="controls" aria-label="调音台">
+      <div class="knob-wrap">
+        <div class="knob big" id="knobTune" role="slider" tabindex="0" aria-label="调谐换台" aria-valuemin="88" aria-valuemax="108" aria-valuenow="88" title="拖拽 / 滚轮 / 点击换台">
+          <span class="indicator"></span>
+        </div>
+        <div class="knob-cap">调谐 · 换台<b id="tuneCap">88.0 MHz</b><small class="knob-range">88–108</small></div>
       </div>
-      <div class="progress-time" id="progress-time">--:--</div>
-    </div>
-    <div class="player-volume" title="音量">
-      <span class="volume-icon">🔊</span>
-      <input type="range" id="volume-slider" class="volume-slider" min="0" max="100" value="80" aria-label="音量">
-    </div>
-  </section>
+      <div class="knob-grid">
+        <div class="knob-wrap">
+          <div class="knob" id="knobVol" role="slider" tabindex="0" aria-label="音量" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80" title="音量 · 拖拽 / 滚轮 / 点击">
+            <span class="indicator"></span>
+          </div>
+          <div class="knob-cap">音量<b id="capVol">80</b><small class="knob-range">0–100</small></div>
+        </div>
+        <div class="knob-wrap">
+          <div class="knob" id="knobExplore" role="slider" tabindex="0" aria-label="探索度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="30" title="探索度 · 0 熟悉 → 100 大胆">
+            <span class="indicator"></span>
+          </div>
+          <div class="knob-cap">探索<b id="capExplore">30</b><small class="knob-range">0–100</small></div>
+        </div>
+        <div class="knob-wrap">
+          <div class="knob" id="knobSay" role="slider" tabindex="0" aria-label="讲解长度" aria-valuemin="0" aria-valuemax="2" aria-valuenow="1" title="DJ 讲解长度 · 简短 / 标准 / 详细">
+            <span class="indicator"></span>
+          </div>
+          <div class="knob-cap">讲解<b id="capSay">标准</b><small class="knob-range">短 · 标 · 详</small></div>
+        </div>
+        <div class="knob-wrap">
+          <div class="knob" id="knobCount" role="slider" tabindex="0" aria-label="推荐数量" aria-valuemin="0" aria-valuemax="2" aria-valuenow="0" title="本次推荐数量 · 3 / 6 / 9 首">
+            <span class="indicator"></span>
+          </div>
+          <div class="knob-cap">数量<b id="capCount">3 首</b><small class="knob-range">3–9 首</small></div>
+        </div>
+      </div>
+    </section>
 
-  <!-- ★ Tab Navigation -->
-  <nav class="tab-nav" id="tab-nav">
-    <button class="tab-btn active" data-tab="chat">💬 对话</button>
-    <button class="tab-btn" data-tab="songs">📋 歌曲库</button>
-    <button class="tab-badge" id="queue-badge" title="查看播放队列">0</button>
-  </nav>
+    <section class="switches" aria-label="功能拨杆">
+      <button class="switch on" id="btn-tts-toggle" aria-pressed="true" title="语音播报开关"><i></i><span>TTS 播报</span></button>
+      <button class="switch on" id="btn-radio-continue" aria-pressed="true" title="电台自动续播开关"><i></i><span>自动续播</span></button>
+      <button class="switch mute" id="btn-mute" aria-pressed="false" title="静音 (M)"><i></i><span>静音</span></button>
+    </section>
 
-  <!-- ★ v3.9.0: 播放队列面板（点击右上角队列数字展开） -->
+    <section class="preset-bar" aria-label="频道预设键">
+      <span class="preset-cap">STATION<br>PRESETS</span>
+      <div class="presets" id="console-preset-keys"></div>
+    </section>
+
+    <section class="queue-strip" aria-label="播放队列">
+      <div class="queue-head">
+        <span>UP NEXT · 播放队列</span>
+        <button class="queue-badge" id="queue-badge" title="查看播放队列">0</button>
+      </div>
+      <div class="queue-list" id="console-queue-list">
+        <div class="q-empty">队列同步中…</div>
+      </div>
+    </section>
+
+    <footer class="console-foot">
+      <span id="console-cache-meta">本地缓存 — 首 · 已连接网易云</span>
+      <button type="button" class="view-jump-btn compact" id="btn-jump-log-console" title="跳到节目手记">手记 ↓</button>
+    </footer>
+  </aside>
+
+  <!-- ═══════════ 右栏：节目手记 ═══════════ -->
+  <main class="main">
+    <header class="main-head">
+      <div class="head-left">
+        <div class="head-title">
+          <span class="kicker">PROGRAM LOG</span>
+          <h1>节目手记</h1>
+          <span class="date" id="head-date"></span>
+        </div>
+        <nav class="tab-nav" id="tab-nav">
+          <button class="tab-btn active" data-tab="chat">💬 对话</button>
+          <button class="tab-btn" data-tab="songs">📋 歌曲库</button>
+        </nav>
+        <div class="view-jump" role="group" aria-label="快速定位">
+          <button type="button" class="view-jump-btn" id="btn-jump-console" title="跳到电台台面">电台</button>
+          <button type="button" class="view-jump-btn" id="btn-jump-log" title="跳到节目手记">手记</button>
+        </div>
+        <div class="channel-switcher" id="channel-switcher">
+          <button type="button" class="channel-switch" id="btn-channel-menu" aria-haspopup="true" aria-expanded="false" title="切换场景电台">
+            <span class="cs-led" aria-hidden="true"></span>
+            <span class="cs-freq" id="cs-freq">88.0</span>
+            <span class="cs-name" id="cs-name">自由台</span>
+            <span class="cs-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="channel-pop" id="channel-pop" role="menu" aria-label="场景电台">
+            <div class="channel-pop-head"><span>CHANNELS · 场景电台</span><span>悬停展开 · 点击切换</span></div>
+            <div class="station-cards" id="channel-menu-cards"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="head-tools">
+        <div class="search-wrap">
+          <div class="search-bar" id="search-bar">
+            <svg class="search-bar-icon ic" width="15" height="15" viewBox="0 0 24 24"><use href="#i-search"/></svg>
+            <input id="search-input" type="text" placeholder="搜索歌曲、歌手..." autocomplete="off" spellcheck="false">
+            <button id="btn-search-clear" class="search-bar-clear" title="清除" style="display:none">✕</button>
+          </div>
+          <div class="search-results-drop" id="search-results"></div>
+        </div>
+        <div class="compact-clock" id="compact-clock">00:00</div>
+        <div class="top-left">
+          <div class="user-avatar" id="user-avatar">?</div>
+          <div class="user-meta">
+            <span class="user-name" id="user-info">未登录</span>
+            <span class="user-status" id="user-status">离线</span>
+          </div>
+        </div>
+        <div class="top-right">
+          <button id="btn-stats" class="top-btn" title="电台统计" style="display:none">📊</button>
+          <button id="btn-logout" class="top-btn" title="退出登录" style="display:none">🚪</button>
+          <button id="btn-clear-cache" class="top-btn" title="清除本地缓存" style="display:none">🗑</button>
+          <button id="btn-export" class="top-btn" title="导出数据备份" style="display:none">⬇</button>
+          <button id="btn-import" class="top-btn" title="导入数据备份" style="display:none">⬆</button>
+          <input type="file" id="import-file" accept=".json,application/json" style="display:none">
+          <button id="btn-login" class="top-btn" title="重新登录">🔐</button>
+          <button id="btn-sync" class="top-btn" title="同步数据">↻</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Tab Content -->
+    <div class="tab-content" id="tab-content">
+      <div class="tab-panel active" id="panel-chat">
+        <div class="chat-messages" id="chat-messages"></div>
+      </div>
+
+      <div class="tab-panel" id="panel-songs">
+        <div class="panel-toolbar">
+          <button id="btn-load-ncm" class="toolbar-btn primary">▶ 随机播放</button>
+          <select id="song-filter" class="toolbar-select">
+            <option value="">全部歌曲</option>
+            <option value="local_likes">❤ 我喜爱的</option>
+            <option value="daily">📻 今日推荐</option>
+          </select>
+          <span class="toolbar-count" id="songs-count"></span>
+        </div>
+        <div class="scroll-list" id="songs-list">
+          <div class="empty-state">登录后同步数据即可查看歌曲库</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 点播热线 -->
+    <footer class="callin">
+      <div class="callin-box">
+        <span class="callin-tag">点播热线</span>
+        <input type="text" id="user-input" placeholder="输入歌名、艺人或直接说「来点 Lo-Fi」..." class="message-input" autofocus>
+        <span class="callin-summary" id="console-settings-summary">3 首 · 自由台 · 探索 30 · 标准</span>
+        <button id="btn-voice" class="icon-btn voice-btn" title="语音输入（点击说话）" aria-label="语音输入">
+          <svg class="ic" viewBox="0 0 24 24"><use href="#i-mic"/></svg>
+        </button>
+        <button id="btn-send" class="send-btn" title="发送" aria-label="发送">
+          <svg class="ic" viewBox="0 0 24 24"><use href="#i-send"/></svg>
+        </button>
+      </div>
+    </footer>
+
+    <div class="guide-strip" aria-label="快捷键导引">
+      <div class="guide-keys">
+        <span><kbd>Space</kbd> 播放 / 暂停</span>
+        <span><kbd>←</kbd><kbd>→</kbd> 换台</span>
+        <span><kbd>1</kbd>–<kbd>5</kbd> 频道预设</span>
+        <span><kbd>M</kbd> 静音</span>
+        <span><kbd>Enter</kbd> 发送</span>
+      </div>
+      <span class="guide-credit">DEEPAUDIO R-01 · TACTILE ANALOG HI-FI</span>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </main>
+
+  <!-- 隐藏的原生选择器：作为状态源并保留 localStorage / E2E 兼容 -->
+  <div class="native-settings" aria-label="精细设置">
+    <input type="range" id="volume-slider" class="volume-slider" min="0" max="100" value="80" aria-label="音量">
+    <select id="rec-count-select" class="rec-count-select" title="推荐歌曲数量" aria-label="推荐歌曲数量">
+      <option value="3">3 首</option>
+      <option value="6">6 首</option>
+      <option value="9">9 首</option>
+    </select>
+    <select id="scene-select" class="rec-count-select" title="场景/心情模板" aria-label="场景/心情模板">
+      <option value="default">🎵 自由台</option>
+      <option value="commute">🚇 通勤台</option>
+      <option value="midnight">🌙 深夜台</option>
+      <option value="rainy">🌧️ 雨天台</option>
+      <option value="workout">🏃 燃动台</option>
+      <option value="study">📚 专注台</option>
+    </select>
+    <select id="explore-select" class="rec-count-select" title="探索度：候选池内外比例" aria-label="探索度">
+      <option value="0">0 · 只听熟悉</option>
+      <option value="30">30 · 平衡</option>
+      <option value="60">60 · 探索</option>
+      <option value="100">100 · 大胆</option>
+    </select>
+    <select id="saylen-select" class="rec-count-select" title="DJ 讲解长度" aria-label="讲解长度">
+      <option value="brief">💬 简短</option>
+      <option value="standard" selected>💬 标准</option>
+      <option value="detailed">💬 详细</option>
+    </select>
+  </div>
+
+  <!-- 词幕样式菜单（fixed 定位，避免被显示舱 overflow 裁切） -->
+  <div class="lyric-mode-menu hidden" id="lyric-mode-menu" role="listbox" aria-label="词幕样式"></div>
+
+  <!-- 队列 / 统计面板（保留原有 ids 与定位逻辑） -->
   <div id="queue-panel" class="queue-panel hidden">
     <div class="queue-panel-head">
       <span>⌛ 播放队列</span>
@@ -114,7 +366,6 @@
     <div id="queue-panel-list" class="queue-panel-list"></div>
   </div>
 
-  <!-- ★ v3.11.2: 电台统计面板 -->
   <div id="stats-panel" class="queue-panel stats-panel hidden">
     <div class="queue-panel-head">
       <span>📊 电台统计</span>
@@ -123,74 +374,10 @@
     <div id="stats-panel-body" class="stats-panel-body"><div class="queue-empty">加载中...</div></div>
   </div>
 
-  <!-- ★ Tab Content -->
-  <main class="tab-content" id="tab-content">
-
-    <!-- Chat Panel -->
-    <div class="tab-panel active" id="panel-chat">
-      <div class="chat-messages" id="chat-messages"></div>
-    </div>
-
-    <!-- Songs Panel -->
-    <div class="tab-panel" id="panel-songs">
-      <div class="panel-toolbar">
-        <button id="btn-load-ncm" class="toolbar-btn primary">▶ 随机播放</button>
-        <select id="song-filter" class="toolbar-select">
-          <option value="">全部歌曲</option>
-          <option value="local_likes">❤ 我喜爱的</option>
-          <option value="daily">📻 今日推荐</option>
-        </select>
-        <span class="toolbar-count" id="songs-count"></span>
-      </div>
-      <div class="scroll-list" id="songs-list">
-        <div class="empty-state">登录后同步数据即可查看歌曲库</div>
-      </div>
-    </div>
-
-  </main>
-
-  <!-- ★ Input Bar: 固定底部 -->
-  <footer class="input-bar">
-    <div class="input-wrapper">
-      <input type="text" id="user-input" placeholder="输入歌名、艺人或直接说「来点 Lo-Fi」..." class="message-input" autofocus>
-      <select id="rec-count-select" class="rec-count-select" title="推荐歌曲数量" aria-label="推荐歌曲数量">
-        <option value="3">3 首</option>
-        <option value="6">6 首</option>
-        <option value="9">9 首</option>
-      </select>
-      <select id="scene-select" class="rec-count-select" title="场景/心情模板" aria-label="场景/心情模板">
-        <option value="default">🎵 默认</option>
-        <option value="commute">🚇 通勤</option>
-        <option value="midnight">🌙 深夜</option>
-        <option value="rainy">🌧️ 雨天</option>
-        <option value="workout">🏃 运动</option>
-        <option value="study">📚 学习</option>
-      </select>
-      <select id="explore-select" class="rec-count-select" title="探索度：候选池内外比例" aria-label="探索度">
-        <option value="0">0 · 只听熟悉</option>
-        <option value="30">30 · 平衡</option>
-        <option value="60">60 · 探索</option>
-        <option value="100">100 · 大胆</option>
-      </select>
-      <select id="saylen-select" class="rec-count-select" title="DJ 讲解长度" aria-label="讲解长度">
-        <option value="brief">💬 简短</option>
-        <option value="standard" selected>💬 标准</option>
-        <option value="detailed">💬 详细</option>
-      </select>
-      <button id="btn-voice" class="voice-btn" title="语音输入（点击说话）" aria-label="语音输入">
-        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
-      </button>
-      <button id="btn-radio-continue" class="voice-btn" title="电台自动续播：开（点击关闭）" aria-label="电台自动续播开关">📻</button>
-      <button id="btn-tts-toggle" class="voice-btn" title="语音播报：开（点击关闭）" aria-label="语音播报开关">🔊</button>
-      <button id="btn-send" class="send-btn" title="发送">
-        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
-      </button>
-    </div>
-  </footer>
-
 </div>
 
 <script src="playback-intent.js"></script>
 <script src="renderer.js"></script>
+<script src="console-ui.js"></script>
 </body>
 </html>

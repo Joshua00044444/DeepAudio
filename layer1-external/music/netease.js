@@ -15,6 +15,7 @@ import {
   song_url,
   song_detail,
   simi_song,
+  lyric,
 } from '../ncm/loader.js';
 
 // ---------------------------------------------------------------------------
@@ -270,6 +271,45 @@ export async function getSimilarSongs(songId) {
 }
 
 // ---------------------------------------------------------------------------
+// 歌词（v2.2 台面歌词屏）
+// ---------------------------------------------------------------------------
+
+const _lyricCache = new Map();
+
+/**
+ * 获取网易云歌词（LRC / 翻译 / 音译）
+ * @param {string|number} songId
+ * @returns {Promise<{lrc:string,tlyric:string,romalrc:string,pureMusic:boolean,error?:string}>}
+ */
+export async function getLyric(songId) {
+  const id = String(songId || '').trim();
+  if (!/^\d+$/.test(id)) {
+    return { lrc: '', tlyric: '', romalrc: '', pureMusic: false, error: 'invalid_id' };
+  }
+  if (_lyricCache.has(id)) return _lyricCache.get(id);
+  try {
+    const cookie = await getCookie();
+    const res = await lyric({ id, cookie: cookie || undefined });
+    const body = res?.body || {};
+    const data = {
+      lrc: body.lrc?.lyric || '',
+      tlyric: body.tlyric?.lyric || '',
+      romalrc: body.romalrc?.lyric || '',
+      pureMusic: !!body.nolyric || !!body.pureMusic,
+    };
+    _lyricCache.set(id, data);
+    if (_lyricCache.size > 120) {
+      const firstKey = _lyricCache.keys().next().value;
+      _lyricCache.delete(firstKey);
+    }
+    return data;
+  } catch (e) {
+    logger.warn('getLyric: failed', { songId: id, error: e.message });
+    return { lrc: '', tlyric: '', romalrc: '', pureMusic: false, error: e.message };
+  }
+}
+
+// ---------------------------------------------------------------------------
 // ★ v3.10.5: 已移除死代码 — normalizeSongRecord(s)/mapArtists、audioProxyUrl、
-// getSongUrl(deprecated)、getLyric（均无调用方；代理地址由前端 proxyUrl() 生成）
+// getSongUrl(deprecated)（代理地址由前端 proxyUrl() 生成）
 // ---------------------------------------------------------------------------
