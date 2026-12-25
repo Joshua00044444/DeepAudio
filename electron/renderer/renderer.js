@@ -29,6 +29,7 @@ let _ttsResumeMusic = false;
 let _ttsPrevVolume = null;
 let _ttsPending = false;
 let _ttsFallbackUtter = null;
+let _ttsFallbackTimer = null;
 let _ttsServerUnavailable = false; // ★ 服务端 TTS 不可用（501 未配置 Key）→ 本页会话内直接浏览器合成
 
 // ★ v3.11.4: 流式 TTS — say 边生成边按句朗读（句子队列 + 串行播放 worker）
@@ -1616,12 +1617,14 @@ function stopTts(resumeMusic = false) {
     try { window.speechSynthesis.cancel(); } catch {}
     _ttsFallbackUtter = null;
   }
+  if (_ttsFallbackTimer) { clearTimeout(_ttsFallbackTimer); _ttsFallbackTimer = null; }
   ttsStreamAbort(); // ★ v3.11.4: 清空流式朗读队列
   if (resumeMusic) finishTts();
 }
 
 // 浏览器内置语音合成兜底（DeepSeek TTS 不可用时）
 function speakWithBrowser(text) {
+  if (_ttsFallbackTimer) { clearTimeout(_ttsFallbackTimer); _ttsFallbackTimer = null; }
   if (window.ConsoleUI?.isMuted?.()) { finishTts(); return; }
   if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) {
     finishTts();
@@ -1634,12 +1637,19 @@ function speakWithBrowser(text) {
     utter.lang = 'zh-CN';
     utter.rate = 1.05;
     const done = () => {
-      if (_ttsFallbackUtter === utter) _ttsFallbackUtter = null;
+      // 已有新的朗读接管时不要误清新朗读的 duck 状态
+      if (_ttsFallbackUtter && _ttsFallbackUtter !== utter) return;
+      if (_ttsFallbackTimer) { clearTimeout(_ttsFallbackTimer); _ttsFallbackTimer = null; }
+      _ttsFallbackUtter = null;
       finishTts();
     };
     utter.onend = done;
     utter.onerror = done;
     _ttsFallbackUtter = utter;
+    // 兜底看门狗：无头/无语音包环境下 speechSynthesis 可能永远不触发 onend，
+    // 避免 _ttsResumeMusic / _ttsPrevVolume 永久卡在 ducked 状态
+    const watchdogMs = Math.max(1500, Math.min(15000, String(text).length * 180 + 1200));
+    _ttsFallbackTimer = setTimeout(done, watchdogMs);
     window.speechSynthesis.speak(utter);
   } catch {
     finishTts();

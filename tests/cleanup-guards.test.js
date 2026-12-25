@@ -102,6 +102,7 @@ describe('清理与文档校正守卫（v3.10.3）', () => {
     expect(doc).toMatch(/v3\.12\.1/);
     expect(doc).toMatch(/v3\.12\.2/);
     expect(doc).toMatch(/v3\.12\.3/);
+    expect(doc).toMatch(/v3\.12\.4/);
     // v4.0.0（QQ 备选音源/云同步）已于 2026-12-24 由用户决定取消，不再要求排期
   });
 });

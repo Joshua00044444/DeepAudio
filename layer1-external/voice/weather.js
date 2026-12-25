@@ -66,8 +66,10 @@ export function weatherCodeToZh(code) {
  * @param {WeatherData|null|undefined} w
  */
 export function isWeatherUsable(w) {
-  return !!(w && w.available !== false && w.city && w.weather && w.weather !== '未知'
-    && Number.isFinite(Number(w.temperature)));
+  if (!w || w.available === false) return false;
+  if (!w.city || !w.weather || w.weather === '未知') return false;
+  if (w.temperature === null || w.temperature === undefined || w.temperature === '') return false;
+  return Number.isFinite(Number(w.temperature));
 }
 
 /** 兜底占位：不再硬编码 22°C */

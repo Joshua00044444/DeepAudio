@@ -420,6 +420,243 @@ async function runV3Flow(browser, artifacts) {
     return '0 pageerror / console.error（网络类资源失败除外）';
   });
 
+  // V3-10 v3.12.x 词幕：单键菜单 / 三模式 / 键盘 / 持久化
+  await runCase('V3-10', '词幕菜单与三模式切换、键盘循环、刷新持久化', async () => {
+    const engineReady = await page.evaluate(() => typeof window.LyricEngine?.parseLyric === 'function' && typeof window.LyricEngine?.getLyricState === 'function');
+    assert(engineReady, 'LyricEngine 模块未加载（/lyric-engine.js）');
+    await page.click('#btn-lyric-mode');
+    await waitPage(page, () => !document.querySelector('#lyric-mode-menu').classList.contains('hidden'), 3000, '词幕菜单打开');
+    const menu = await page.evaluate(() => ({
+      items: [...document.querySelectorAll('#lyric-mode-menu .lmm-item')].map(el => ({ mode: el.dataset.mode, label: el.querySelector('b')?.textContent })),
+      expanded: document.querySelector('#btn-lyric-mode').getAttribute('aria-expanded'),
+    }));
+    assert(menu.items.length === 3, `词幕菜单应有 3 项: ${JSON.stringify(menu.items)}`);
+    assert(menu.items.map(i => i.label).join(',') === '流式,台阶,族群', `词幕标签异常: ${menu.items.map(i => i.label)}`);
+    assert(menu.expanded === 'true', '词幕按钮 aria-expanded 未同步');
+    await page.click('#lyric-mode-menu .lmm-item[data-mode="steps"]');
+    await waitPage(page, () => document.querySelector('#lyric-mode-current')?.textContent === '台阶' && document.querySelector('#lyric-mode-menu')?.classList.contains('hidden'), 3000, '切换到台阶');
+    const saved = await page.evaluate(() => localStorage.getItem('da_lyric_mode'));
+    assert(saved === 'steps', `da_lyric_mode 未持久化: ${saved}`);
+    await page.focus('#btn-lyric-mode');
+    await page.keyboard.press('ArrowDown');
+    await waitPage(page, () => document.querySelector('#lyric-mode-current')?.textContent === '族群', 3000, '方向键切到族群');
+    await page.keyboard.press('ArrowUp');
+    await waitPage(page, () => document.querySelector('#lyric-mode-current')?.textContent === '台阶', 3000, '方向键切回台阶');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitPage(page, () => document.querySelector('#chat-messages')?.innerText.includes('欢迎回来，E2E 用户'), 8000, '刷新后登录');
+    const restored = await page.evaluate(() => ({ cur: document.querySelector('#lyric-mode-current')?.textContent, ls: localStorage.getItem('da_lyric_mode') }));
+    assert(restored.cur === '台阶' && restored.ls === 'steps', `刷新后未恢复词幕模式: ${JSON.stringify(restored)}`);
+    return `引擎已加载，3 模式菜单/键盘循环/刷新保持 ${restored.cur}`;
+  });
+
+  // V3-11 v3.12.x 播放控制：单曲循环 / 随机互斥 + 持久化 + 静音
+  await runCase('V3-11', '单曲循环/随机播放互斥并持久化，静音联动音频', async () => {
+    await page.evaluate(() => { localStorage.removeItem('da_loop_one'); localStorage.removeItem('da_shuffle'); });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitPage(page, () => document.querySelector('#chat-messages')?.innerText.includes('欢迎回来，E2E 用户'), 8000, '刷新后登录');
+    await page.click('#btn-loop');
+    await sleep(120);
+    const loopOn = await page.evaluate(() => ({
+      loop: document.querySelector('#btn-loop').getAttribute('aria-pressed'),
+      shuffle: document.querySelector('#btn-shuffle').getAttribute('aria-pressed'),
+      l1: localStorage.getItem('da_loop_one'), s1: localStorage.getItem('da_shuffle'),
+    }));
+    assert(loopOn.loop === 'true' && loopOn.shuffle === 'false', `单曲循环状态异常: ${JSON.stringify(loopOn)}`);
+    assert(loopOn.l1 === '1' && loopOn.s1 !== '1', `循环持久化异常: ${JSON.stringify(loopOn)}`);
+    await page.click('#btn-shuffle');
+    await sleep(120);
+    const shuffleOn = await page.evaluate(() => ({
+      loop: document.querySelector('#btn-loop').getAttribute('aria-pressed'),
+      shuffle: document.querySelector('#btn-shuffle').getAttribute('aria-pressed'),
+      l1: localStorage.getItem('da_loop_one'), s1: localStorage.getItem('da_shuffle'),
+    }));
+    assert(shuffleOn.loop === 'false' && shuffleOn.shuffle === 'true', `随机播放未与循环互斥: ${JSON.stringify(shuffleOn)}`);
+    assert(shuffleOn.l1 === '0' && shuffleOn.s1 === '1', `随机持久化异常: ${JSON.stringify(shuffleOn)}`);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitPage(page, () => document.querySelector('#chat-messages')?.innerText.includes('欢迎回来，E2E 用户'), 8000, '刷新后登录');
+    const restored = await page.evaluate(() => ({
+      loop: document.querySelector('#btn-loop').getAttribute('aria-pressed'),
+      shuffle: document.querySelector('#btn-shuffle').getAttribute('aria-pressed'),
+    }));
+    assert(restored.loop === 'false' && restored.shuffle === 'true', `刷新后播放模式未恢复: ${JSON.stringify(restored)}`);
+    await page.click('#btn-shuffle');
+    await sleep(120);
+    await page.click('#btn-mute');
+    await sleep(120);
+    const muted = await page.evaluate(() => ({
+      pressed: document.querySelector('#btn-mute').getAttribute('aria-pressed'),
+      on: document.querySelector('#btn-mute').classList.contains('on'),
+      state: window.ConsoleUI?.isMuted?.(),
+      media: audioPlayer.muted,
+    }));
+    assert(muted.pressed === 'true' && muted.on && muted.state === true && muted.media === true, `静音联动异常: ${JSON.stringify(muted)}`);
+    await page.click('#btn-mute');
+    await sleep(120);
+    const unmuted = await page.evaluate(() => ({ state: window.ConsoleUI?.isMuted?.(), media: audioPlayer.muted, pressed: document.querySelector('#btn-mute').getAttribute('aria-pressed') }));
+    assert(unmuted.state === false && unmuted.media === false && unmuted.pressed === 'false', `取消静音异常: ${JSON.stringify(unmuted)}`);
+    return `循环/随机互斥与持久化 ✓，静音 audioPlayer.muted 联动 ✓`;
+  });
+
+  // V3-12 v3.12.x 场景频道浮层与台面联动
+  await runCase('V3-12', '频道浮层悬停展开、切台同步下拉/显示舱/持久化', async () => {
+    await page.mouse.move(0, 0);
+    await page.hover('#channel-switcher');
+    await waitPage(page, () => document.querySelector('#channel-switcher').classList.contains('open'), 3000, '频道浮层悬停展开');
+    const count = await page.evaluate(() => document.querySelectorAll('#channel-menu-cards .station').length);
+    assert(count === 5, `频道卡片应为 5: ${count}`);
+    await page.click('#channel-menu-cards .station[data-scene="rainy"]');
+    await waitPage(page, () => document.querySelector('#scene-select').value === 'rainy', 3000, '切台到雨天');
+    const rainy = await page.evaluate(() => ({
+      cs: document.querySelector('#cs-name').textContent,
+      disp: document.querySelector('#dispStation').textContent,
+      open: document.querySelector('#channel-switcher').classList.contains('open'),
+      ls: localStorage.getItem('da_scene'),
+    }));
+    assert(rainy.cs === '雨天台' && rainy.disp === '雨天台', `切台展示未同步: ${JSON.stringify(rainy)}`);
+    assert(!rainy.open, '切台后频道浮层未关闭');
+    assert(rainy.ls === 'rainy', `da_scene 未持久化: ${rainy.ls}`);
+    await page.select('#scene-select', 'midnight');
+    await sleep(150);
+    const restored = await page.evaluate(() => ({ cs: document.querySelector('#cs-name').textContent, ls: localStorage.getItem('da_scene') }));
+    assert(restored.cs === '深夜台' && restored.ls === 'midnight', `还原深夜台失败: ${JSON.stringify(restored)}`);
+    return `悬停展开 5 卡 → 雨天台同步显示舱/下拉/持久化 → 还原深夜台`;
+  });
+
+  // V3-13 v3.12.1 左侧台面收起/展开 + 快捷键 + 刷新保持 + 跳转展开
+  await runCase('V3-13', '面板收起/展开、Ctrl+Alt+B、刷新保持、跳转自动展开', async () => {
+    const before = await page.evaluate(() => { const b = document.querySelector('.main').getBoundingClientRect(); return { w: Math.round(b.width), collapsed: document.querySelector('#app').classList.contains('console-collapsed') }; });
+    assert(!before.collapsed, '初始应展开（且上一测试已恢复）');
+    await page.click('#btn-toggle-console');
+    await waitPage(page, () => document.querySelector('#app').classList.contains('console-collapsed'), 3000, '面板收起');
+    const collapsed = await page.evaluate(() => {
+      const main = document.querySelector('.main').getBoundingClientRect();
+      const con = document.querySelector('.console');
+      return { w: Math.round(main.width), display: getComputedStyle(con).display, aria: document.querySelector('#btn-toggle-console').getAttribute('aria-expanded'), ls: localStorage.getItem('da_console_collapsed') };
+    });
+    assert(collapsed.display === 'none', '收起后左栏未隐藏');
+    assert(collapsed.w > before.w + 150, `收起后主栏未变宽: ${before.w}→${collapsed.w}`);
+    assert(collapsed.aria === 'false' && collapsed.ls === '1', `收起状态/持久化异常: ${JSON.stringify(collapsed)}`);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitPage(page, () => document.querySelector('#chat-messages')?.innerText.includes('欢迎回来，E2E 用户'), 8000, '刷新后登录');
+    const restored = await page.evaluate(() => ({ collapsed: document.querySelector('#app').classList.contains('console-collapsed'), display: getComputedStyle(document.querySelector('.console')).display }));
+    assert(restored.collapsed && restored.display === 'none', `刷新后未保持收起: ${JSON.stringify(restored)}`);
+    await page.click('#btn-jump-console');
+    await waitPage(page, () => !document.querySelector('#app').classList.contains('console-collapsed') && getComputedStyle(document.querySelector('.console')).display !== 'none', 3000, '跳转自动展开');
+    const expanded = await page.evaluate(() => ({ ls: localStorage.getItem('da_console_collapsed'), aria: document.querySelector('#btn-toggle-console').getAttribute('aria-expanded') }));
+    assert(expanded.ls === '0' && expanded.aria === 'true', `跳转展开后状态异常: ${JSON.stringify(expanded)}`);
+    await page.keyboard.down('Control'); await page.keyboard.down('Alt'); await page.keyboard.press('KeyB'); await page.keyboard.up('Alt'); await page.keyboard.up('Control');
+    await waitPage(page, () => document.querySelector('#app').classList.contains('console-collapsed'), 3000, '快捷键收起');
+    await page.keyboard.down('Control'); await page.keyboard.down('Alt'); await page.keyboard.press('KeyB'); await page.keyboard.up('Alt'); await page.keyboard.up('Control');
+    await waitPage(page, () => !document.querySelector('#app').classList.contains('console-collapsed'), 3000, '快捷键展开');
+    return `收起 ${before.w}→${collapsed.w}px + 刷新保持 + 跳转/快捷键展开 ✓`;
+  });
+
+  // V3-14 v3.12.2 顶栏响应式：多宽度无重叠 / 无横向溢出
+  await runCase('V3-14', '顶栏 1440–1024 多宽度无重叠无溢出', async () => {
+    const widths = [1440, 1366, 1280, 1200, 1100, 1024];
+    const report = [];
+    for (const w of widths) {
+      await page.setViewport({ width: w, height: 900 });
+      await sleep(220);
+      const r = await page.evaluate(() => {
+        const head = document.querySelector('.main-head');
+        const vis = el => {
+          const cs = getComputedStyle(el); const b = el.getBoundingClientRect();
+          return cs.display !== 'none' && cs.visibility !== 'hidden' && b.width > 0 && b.height > 0;
+        };
+        const els = [...document.querySelectorAll('.head-left > *, .head-tools > *')].filter(vis);
+        const rects = els.map(el => { const b = el.getBoundingClientRect(); return { id: el.id || el.className, l: b.left, r: b.right, t: b.top, b: b.bottom }; });
+        const overlaps = [];
+        for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+          const a = rects[i], b = rects[j];
+          if (a.l < b.r - 1 && a.r > b.l + 1 && a.t < b.b - 1 && a.b > b.t + 1) overlaps.push(`${a.id} X ${b.id}`);
+        }
+        const hr = head.getBoundingClientRect();
+        const out = rects.filter(x => x.l < hr.left - 1 || x.r > hr.right + 1).map(x => x.id);
+        return { w: innerWidth, overlaps, out, overflowX: document.documentElement.scrollWidth - innerWidth, headH: Math.round(hr.height) };
+      });
+      assert(r.overlaps.length === 0, `宽度 ${w} 顶栏重叠: ${r.overlaps.join(', ')}`);
+      assert(r.out.length === 0, `宽度 ${w} 顶栏超出边界: ${r.out.join(', ')}`);
+      assert(r.overflowX <= 0, `宽度 ${w} 横向溢出 ${r.overflowX}px`);
+      report.push(`${w}(h${r.headH})`);
+    }
+    await page.setViewport({ width: 1280, height: 900 });
+    await sleep(150);
+    return `扫描 ${report.join('/')} 全部 0 重叠/0 溢出`;
+  });
+
+  // V3-15 v3.12.3 登录界面状态机 + 登录成功「电台开机」过渡（mock 登录接口）
+  await runCase('V3-15', '登录界面 busy→TUNING→ON AIR 停顿→主界面入场（mock）', async () => {
+    await page.evaluate(() => {
+      const ov = document.querySelector('#login-overlay');
+      ov.classList.remove('hidden');
+      ov.style.display = 'flex';
+      document.querySelector('#app').classList.add('hidden');
+      const btn = document.querySelector('#btn-open-web-login');
+      btn.classList.remove('hidden'); btn.disabled = false;
+      const label = btn.querySelector('.pbtn-label'); if (label) label.textContent = '打开网易云音乐登录';
+      document.querySelector('#web-login-progress').classList.add('hidden');
+      document.querySelector('#btn-cancel-web-login').classList.add('hidden');
+      const strip = document.querySelector('.login-status-strip'); if (strip) strip.dataset.state = 'idle';
+      document.querySelector('#web-login-status').textContent = '等待连接';
+      document.querySelector('#login-display-state').textContent = 'READY';
+      document.querySelector('#login-display-chip')?.classList.remove('is-onair');
+      document.querySelector('#login-brand-state').textContent = 'STANDBY';
+      document.querySelector('#login-led-line')?.classList.remove('is-onair');
+      ov.classList.remove('login-powering', 'login-hold', 'login-exit');
+      if (!window.__origFetchForE2E) window.__origFetchForE2E = window.fetch.bind(window);
+      const orig = window.__origFetchForE2E;
+      window.fetch = async (url, opts) => {
+        const u = String(url);
+        if (u.endsWith('/api/login/web/start')) return new Response(JSON.stringify({ success: true, sessionId: 'e2e-fake' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        if (u.includes('/api/login/web/status')) return new Response(JSON.stringify({ status: 'success', nickname: 'E2E 用户', avatarUrl: '' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        return orig(url, opts);
+      };
+    });
+    await page.click('#btn-open-web-login');
+    await waitPage(page, () => document.querySelector('.login-status-strip')?.dataset.state === 'busy', 4000, '登录 busy');
+    const busy = await page.evaluate(() => ({
+      progress: !document.querySelector('#web-login-progress').classList.contains('hidden'),
+      cancel: !document.querySelector('#btn-cancel-web-login').classList.contains('hidden'),
+      label: document.querySelector('#btn-open-web-login .pbtn-label')?.textContent,
+    }));
+    assert(busy.progress && busy.cancel && busy.label === '等待登录…', `登录 busy 态异常: ${JSON.stringify(busy)}`);
+    await waitPage(page, () => document.querySelector('#login-overlay').classList.contains('login-powering'), 8000, '登录成功 TUNING');
+    const tuning = await page.evaluate(() => ({
+      disp: document.querySelector('#login-display-state').textContent,
+      state: document.querySelector('.login-status-strip').dataset.state,
+      appHidden: document.querySelector('#app').classList.contains('hidden'),
+    }));
+    assert(tuning.disp === 'TUNING' && tuning.state === 'ok' && tuning.appHidden, `TUNING 态异常: ${JSON.stringify(tuning)}`);
+    await waitPage(page, () => document.querySelector('#login-overlay').classList.contains('login-hold'), 4000, 'ON AIR 停顿拍');
+    const hold = await page.evaluate(() => ({
+      disp: document.querySelector('#login-display-state').textContent,
+      brand: document.querySelector('#login-brand-state').textContent,
+      appHidden: document.querySelector('#app').classList.contains('hidden'),
+    }));
+    assert(hold.disp === 'ON AIR' && hold.brand === 'ON AIR', `ON AIR 停顿态异常: ${JSON.stringify(hold)}`);
+    assert(hold.appHidden, '停顿拍期间主界面不应提前显示');
+    await waitPage(page, () => document.querySelector('#login-overlay').classList.contains('hidden') && !document.querySelector('#app').classList.contains('hidden'), 6000, '过渡完成进入主界面');
+    const done = await page.evaluate(() => ({
+      appClass: document.querySelector('#app').className,
+      disp: document.querySelector('#login-display-state').textContent,
+      brand: document.querySelector('#login-brand-state').textContent,
+      strip: document.querySelector('.login-status-strip').dataset.state,
+      welcome: document.querySelector('#chat-messages').innerText.includes('欢迎回来，E2E 用户！'),
+    }));
+    assert(done.appClass === 'app' && done.disp === 'READY' && done.brand === 'STANDBY' && done.strip === 'idle', `过渡收尾未复位: ${JSON.stringify(done)}`);
+    assert(done.welcome, '登录过渡未写入欢迎语');
+    await page.evaluate(() => { const ov = document.querySelector('#login-overlay'); if (ov) ov.style.display = ''; if (window.__origFetchForE2E) window.fetch = window.__origFetchForE2E; });
+    return `busy → TUNING → ON AIR(hold) → 主界面入场并复位 ✓`;
+  });
+
+  // V3-16 v3.12.x 新增 UI 流程后仍无控制台错误
+  await runCase('V3-16', '新增 UI 流程（词幕/播放/频道/面板/顶栏/登录过渡）无控制台错误', async () => {
+    const relevant = errors.filter(e => !/favicon|Failed to load resource.*(fonts|audio|netease|deepseek|wttr|\/api\/tts)/i.test(e));
+    assert(relevant.length === 0, `控制台错误: ${relevant.slice(0, 3).join(' | ')}`);
+    return '0 pageerror / console.error（网络类资源失败除外）';
+  });
+
   await page.close();
 }
 

@@ -162,7 +162,7 @@ deepaudio/
 │   ├── product/               #   需求（REQUIREMENTS.md）与迭代规约（UPDATE-LOOP.md）
 │   ├── development/           #   开发文档（DEVELOPMENT.md）与登录指南（LOGIN-GUIDE.md）
 │   ├── design/                #   界面调研与台面评审记录
-│   ├── handoffs/              #   交接文档（当前：HANDOFF-2026-12-24-v3.12.3.md）
+│   ├── handoffs/              #   交接文档（当前：HANDOFF-2026-12-24-v3.12.4.md）
 │   └── archive/               #   历史方案/分析/旧交接
 ├── config/
 │   ├── secrets.json           # DeepSeek API Key（gitignore，不进仓库）
@@ -172,12 +172,13 @@ deepaudio/
 │   ├── audio-proxy.js         # ★ 音频代理（域名白名单防 SSRF，纯逻辑可单测）
 │   └── renderer/
 │       ├── index.html         # 电台台面 + 节目手记（v3.12.0）
-│       ├── console-ui.js      # ★ 台面状态机 / 场景频道 / 静音 / 队列条 / 歌词引擎 /「词幕」
+│       ├── console-ui.js      # ★ 台面状态机 / 场景频道 / 静音 / 队列条 / 歌词渲染 /「词幕」
+│       ├── lyric-engine.js   # ★ 歌词纯逻辑（parseLyric/getLyricState/splitPhrases，ESM+window.LyricEngine）
 │       ├── playback-intent.js # ★ 播放意图解析（纯逻辑，可单测）
 │       ├── renderer.js        # 前端逻辑（fetch + SSE + HTML5 Audio + 流式播报气泡 + 语音对话）
 │       ├── style.css          # v2 视觉体系 + 歌词三渲染器 + 响应式
 │       └── fonts/             # 自托管 woff2 字体（Space Grotesk / Inter / JetBrains Mono）
-├── tests/                     # vitest 单元测试（14 文件/81 用例）+ tests/e2e 可重复浏览器回归脚本
+├── tests/                     # vitest 单元测试（16 文件/93 用例）+ tests/e2e 可重复浏览器回归脚本
 ├── layer1-external/           # 第一层：外部上下文
 │   ├── ncm/                   # 网易云账号对接（登录/同步/单飞同步服务/每日推荐/cookie）
 │   ├── brain/                 # DeepSeek API 封装（对话 chatStream 流式/整包 / ASR / TTS）
@@ -226,12 +227,12 @@ deepaudio/
 ## 测试
 
 ```bash
-npm run test:run      # 单元测试（vitest，14 文件 / 81 用例）
+npm run test:run      # 单元测试（vitest，16 文件 / 93 用例）
 npm run test:e2e      # 可重复浏览器 E2E（20 用例，自动启停服务/备份恢复 state.db/真实点击/截图）
-npm run test:e2e:v3   # v3 专项 E2E（9 用例，假登录+种子数据，无需真实账号与 API Key）
+npm run test:e2e:v3   # v3 专项 E2E（16 用例，假登录+种子数据，无需真实账号与 API Key）
 ```
 
-> ⚠️ v3.12.0/v3.12.1 新增的歌词引擎、词幕菜单、歌词三渲染器、频道浮层、上一首/循环/随机/静音/进度拖动、面板收起等界面逻辑**尚未补齐自动化测试**（现有测试回归旧功能与通用守卫）；已在交接文档中列为 v3.12.x 优先事项。
+> ✅ v3.12.4 已补齐歌词纯逻辑/天气单测与词幕/播放控制/频道浮层/面板收起/顶栏六档/登录过渡 E2E；仍缺歌词 DOM 渲染/拖拽 seek、真实 ended 切歌、真实扫码登录、CSS 截图基线。
 
 E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifacts/`（已 gitignore）。
 
@@ -239,7 +240,7 @@ E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifac
 
 工作流：`.github/workflows/ci.yml`
 
-- **push / pull_request**：自动运行 `npm ci` + `npm run test:run`（81 个单测用例）。
+- **push / pull_request**：自动运行 `npm ci` + `npm run test:run`（93 个单测用例）。
 - **可选 E2E**：手动触发 `workflow_dispatch` 并勾选 `run_e2e=true`，需在仓库 Secrets 配置：
   - `DEEPSEEK_SECRETS_JSON`：`config/secrets.json` 的完整 JSON 内容（DeepSeek API Key / Base URL / Model）
   - `E2E_STATE_DB_B64`：本机已登录 `layer2-local-brain/state.db` 的 base64（⚠️ 含网易云 Cookie 明文，仅用于自动登录与同步；请仅在私有仓库配置）
@@ -250,8 +251,9 @@ E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifac
 
 ## 版本
 
-当前版本：**v3.12.3**（2026-12-25）
+当前版本：**v3.12.4**（2026-12-25）
 
+- **v3.12.4** 测试补课 + 小问题修复：拆出 `lyric-engine.js` 并补歌词/天气单测（16 文件/93 用例）；v3 E2E 扩至 16 用例（词幕/播放控制/频道/面板/顶栏六档/登录过渡）；修复 `isWeatherUsable(null)`、TTS 浏览器合成看门狗、歌词 rAF 空转
 - **v3.12.3** 登录界面重做 + 入场动画：登录页改为电台开机双栏机壳（去 emoji、三步引导、状态 LED、机械 START 键）；登录成功后 `TUNING → ON AIR → 停顿一拍 → 机壳淡出 → 台面/手记滑入`，含演示视频 `docs/screenshots/login-enter-transition.mp4`
 - **v3.12.2** 天气定位修复 + 顶栏响应式修复：多源 IP 定位 + Open-Meteo 天气（不再出现「本地 未知 22°C」）；1021–1366px 窄桌面顶栏自动紧凑单行/两行，不再重叠截断
 - **v3.12.1** 面板收起/展开：主栏顶栏新增 ZCode 式「切换面板」按钮（侧栏图标 + 悬浮提示 `Ctrl+Alt+B`），收起左侧电台台面后节目手记占满整行；支持快捷键与状态记忆
@@ -263,7 +265,7 @@ E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifac
 - **v3.11.0** 流式输出：DJ 播报首句 <1.5s 上屏，流式失败自动回退整包模式
 - **v3.10.5** 安全加固：回环绑定、音频代理白名单（SSRF）、注入转义、备份事务化、死代码清理
 
-详见 [`docs/development/DEVELOPMENT.md`](docs/development/DEVELOPMENT.md) 完整版本演进史，以及 [`docs/handoffs/HANDOFF-2026-12-24-v3.12.3.md`](docs/handoffs/HANDOFF-2026-12-24-v3.12.3.md) 最新交接与任务池；文档总索引见 [`docs/README.md`](docs/README.md)。
+详见 [`docs/development/DEVELOPMENT.md`](docs/development/DEVELOPMENT.md) 完整版本演进史，以及 [`docs/handoffs/HANDOFF-2026-12-24-v3.12.4.md`](docs/handoffs/HANDOFF-2026-12-24-v3.12.4.md) 最新交接与任务池；文档总索引见 [`docs/README.md`](docs/README.md)。
 
 ---
 
