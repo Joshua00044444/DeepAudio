@@ -2,8 +2,8 @@
 
 > 日期: 2026-12-24
 > 范围: `electron/renderer/` 真实界面（v2「触感模拟 Hi-Fi 电台台面 × 节目手记」）
-> 状态: P0 与 P1 已全部落地并通过回归；v2.2~v3.0 增量已随 **v3.12.0** 发布；P2 与加分项留待后续迭代；新增界面自动化测试待补（v3.12.x）
-> 交接文档: [`../handoffs/HANDOFF-2026-12-24-v3.12.4.md`](../handoffs/HANDOFF-2026-12-24-v3.12.4.md)
+> 状态: P0 与 P1 已全部落地并通过回归；v2.2~v3.0 增量已随 **v3.12.0** 发布；v3.12.4 已补界面自动化回归；v3.13.0 已落地启动开机动画与「阳光唱片聆听室」主题；P2 与加分项留待后续迭代
+> 交接文档: [`../handoffs/HANDOFF-2026-12-24-v3.13.0.md`](../handoffs/HANDOFF-2026-12-24-v3.13.0.md)
 
 ## 背景
 
@@ -87,25 +87,41 @@ v2 真实界面迁移后，收到一轮实机评审，按 P0（硬伤）/ P1（�
 - **入场过渡**：登录成功（轮询 / SSE 共用防重入）→ 显示窗 `TUNING`（指针 32%→78%→66%、扫描线、亮度脉冲）→ 380ms `ON AIR`（LED 绿）→ 720ms 后静止停顿 300ms → 1020ms 机壳放大模糊淡出 + 主界面台面/手记分层滑入 → 1640ms 收尾；reduced-motion 压缩。
 - **产出**：`docs/screenshots/login-enter-transition.mp4`（1440×900 / 30fps / 6.5s）与登录/过渡关键帧。
 
+### v3.12.4 增量（2026-12-25 测试补课 + 小问题修复）
+
+- 歌词纯逻辑拆出 `electron/renderer/lyric-engine.js` 并补 7 用例单测；weather 补 5 用例单测；v3 E2E 增至 16 用例。
+- 修复 `isWeatherUsable(null)`、TTS 浏览器合成看门狗、歌词 rAF 后台/暂停空转。
+
+### v3.13.0 增量（2026-12-25 启动开机动画 + 阳光唱片聆听室主题）
+
+- **启动开机动画**：`boot.js` + `#boot-overlay`（`/boot.js`）——黑屏灯丝线展开 → 显示窗/机壳点亮 → `SIGNAL SCAN` 88→108 → `LOCKING` 88.0 → `ON AIR`（暖琥珀分段遥测刻度）→ 按登录态退场（已登录进台面 `app-enter` / 未登录进登录机壳 `bootLoginIn`）；接口慢停在 ON AIR，5s 兜底，reduced-motion 压缩。参考 MotionSites CRT + Uplink Loader，见 [`MOTIONSITES-EXPLORATION.md`](./MOTIONSITES-EXPLORATION.md)。
+- **阳光聆听室主题（Quietpress × Vinyl）**：新增 `--sky/--moss/--wood/--vinyl`；`body` 天空-阳光-苔藓渐变 + 鼠标 `--sun-x/--sun-y` 环境顶光（React Bits Spotlight 思路）；登录页 `.login-scene` 逆光太阳 + 大黑胶 + 苔藓；台面 `#console-vinyl` 播放旋转；空状态黑胶静置意象。
+- **Murmur 场景皮肤**：`syncSceneUI()` 写 `body.dataset.scene`；`rainy` 蓝调雨窗/雨丝/冷调玻璃面板/海军蓝显示窗；`midnight` 深夜星空/冷调面板；其他场景保持聆听室。
+- **Spindle 唱片墙**：`#btn-songs-view` 列表/封面墙切换（默认列表、`da_songs_view` 记忆）；`.song-cover` 为 FNV 哈希确定性 CSS 封面（调色板 + 高光 + 黑胶标 + 首字）；墙模式响应式网格（1440 下 6 列）。
+- **Vinyl Scrub**：进度手柄黑胶化 + 播放旋转；拖动松手按末速 190ms 惯性滑行（`coasting`，±0.18 限制），保留点击 seek 与防回跳。
+- **验证**：单测 16 文件/94 用例（含 v3.13.0 守卫）；v3 E2E 16/16（V3-12 增加 `body.dataset.scene` 断言、`waitAppBootDone` 适配开机遮罩）；full E2E 20/20；截图 `docs/screenshots/v313-*.png`、`boot-*.png`、`boot-sequence-preview.mp4`。
+
 ## 验证
 
-- `npm run test:run`: 81 / 81 通过
-- `npm run test:e2e:v3`: 9 / 9 通过
+- `npm run test:run`: 94 / 94 通过（16 文件，含 v3.13.0 文档/启动守卫）
+- `npm run test:e2e:v3`: 16 / 16 通过
 - `npm run test:e2e`: 20 / 20 通过
-- 手动验证：ON AIR 三态、换台/旋钮/静音联动、歌词三样式与真实 LRC 同步、词幕菜单/滚轮/键盘切换耗时 ms 级、流式逐字填色+固定40%播放头+走带、台阶三行居中/三角播放头/点击 seek、族群当前旗唯一描边+点击 seek、credit/间奏状态、进度拖动至 70% 且不回调、单曲循环立即重播、随机播放命中推荐批次歌曲、`/api/lyric` 返回、频道按钮悬停浮层与切换同步、1440/1280/1100 顶栏同高无重叠、800px 下双栏同时展示且定位跳转可用、无横向溢出与控制台错误。
+- 手动验证：ON AIR 三态、换台/旋钮/静音联动、歌词三样式与真实 LRC 同步、词幕菜单/滚轮/键盘切换耗时 ms 级、流式逐字填色+固定40%播放头+走带、台阶三行居中/三角播放头/点击 seek、族群当前旗唯一描边+点击 seek、credit/间奏状态、进度拖动至 70% 且不回调、单曲循环立即重播、随机播放命中推荐批次歌曲、`/api/lyric` 返回、频道按钮悬停浮层与切换同步、1440/1280/1100 顶栏同高无重叠、800px 下双栏同时展示且定位跳转可用、无横向溢出与控制台错误；v3.13.0：开机黑屏→扫频→ON AIR→已登录/未登录退场、reduced-motion、雨天/深夜皮肤、封面墙切换与 100 项/6 列、进度惯性、登录页/空状态黑胶场景截图走查均无 pageerror。
 
 ## 后续待办（P2 / 加分项，未在本轮实现）
 
 - **P2-8 个性化台**：用已有 `radio_sessions.style` / 最近推荐 `reason` 做动态副标题；长按预设键自定义台（需要新交互与持久化）。
-- **P2-9 夜间主题**：为深夜台增加深色机箱 token 与自动/手动切换（当前只有浅色 token）。
+- **P2-9 夜间主题**：v3.13.0 已为深夜台/雨天台增加 Murmur 场景皮肤（冷调玻璃纸页 + 深夜星空/蓝调雨窗），但仍是场景联动而非全局深色机箱 token / 自动日切换；如需全局夜间模式可继续。
 - **加分项**：UP NEXT 展示推荐理由（需队列携带 `reason`）；收藏/跳过升级机械反馈键（现有 `#btn-like` / `#btn-dislike` 已有反馈 API，可改外观）。
 
 ## 涉及文件
 
-- `electron/renderer/index.html`：台面显示舱重构、视图切换入口、旋钮量程、场景选项文案统一
-- `electron/renderer/style.css`：三态 ON AIR、机械开关、视图切换、曲目主角排版、范围标识
-- `electron/renderer/console-ui.js`：三态状态机、非互斥定位跳转、静音/音量联动、歌词引擎（LRC 解析/三样式/同步/缓存）
-- `electron/renderer/renderer.js`：LLM 编排中状态钩子、开关状态类、静音 TTS 支持
-- `electron/main.js`：静态路由（console-ui/字体）+ `GET /api/lyric`
+- `electron/renderer/index.html`：台面显示舱重构、视图切换入口、旋钮量程、场景选项文案统一、开机遮罩、登录场景、`#console-vinyl`、`#btn-songs-view`
+- `electron/renderer/boot.js`（v3.13.0）：启动开机动画（黑屏灯丝线/扫频/ON AIR/按登录态退场）
+- `electron/renderer/style.css`：三态 ON AIR、机械开关、视图切换、曲目主角排版、范围标识；v3.13.0 聆听室主题/Murmur 场景皮肤/Spindle 封面墙/Vinyl Scrub
+- `electron/renderer/console-ui.js`：三态状态机、非互斥定位跳转、静音/音量联动、歌词引擎（LRC 解析/三样式/同步/缓存）、场景 dataset、环境顶光、唱盘旋转
+- `electron/renderer/renderer.js`：LLM 编排中状态钩子、开关状态类、静音 TTS 支持、登录过渡、boot 接入、封面墙、进度惯性
+- `electron/main.js`：静态路由（console-ui/boot/字体）+ `GET /api/lyric`
 - `layer1-external/music/netease.js`：`getLyric()` 歌词获取与缓存
+- `docs/design/MOTIONSITES-EXPLORATION.md`：v3.13.0 启动特效与界面风格调研
 - `docs/archive/HANDOFF-UI-REDESIGN-v2.md`：更新当前状态说明

@@ -103,6 +103,27 @@ describe('清理与文档校正守卫（v3.10.3）', () => {
     expect(doc).toMatch(/v3\.12\.2/);
     expect(doc).toMatch(/v3\.12\.3/);
     expect(doc).toMatch(/v3\.12\.4/);
+    expect(doc).toMatch(/v3\.13\.0/);
+    expect(doc).toMatch(/启动开机动画/);
     // v4.0.0（QQ 备选音源/云同步）已于 2026-12-24 由用户决定取消，不再要求排期
+  });
+
+  it('★ v3.13.0: 启动开机动画与聆听室主题落地（boot.js / 路由 / 场景皮肤 / 封面墙）', () => {
+    const boot = read('electron/renderer/boot.js');
+    const html = read('electron/renderer/index.html');
+    const main = read('electron/main.js');
+    const renderer = read('electron/renderer/renderer.js');
+    const consoleUi = read('electron/renderer/console-ui.js');
+    expect(boot).toMatch(/BootScreen/);
+    expect(boot).toMatch(/SIGNAL SCAN/);
+    expect(boot).toMatch(/ON AIR/);
+    expect(html).toMatch(/id="boot-overlay"/);
+    expect(html).toMatch(/class="login-scene"/);
+    expect(html).toMatch(/id="console-vinyl"/);
+    expect(html).toMatch(/id="btn-songs-view"/);
+    expect(main).toMatch(/['"]\/boot\.js['"]/);
+    expect(renderer).toMatch(/BootScreen\.reveal/);
+    expect(renderer).toMatch(/da_songs_view/);
+    expect(consoleUi).toMatch(/dataset\.scene/);
   });
 });

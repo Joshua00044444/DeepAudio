@@ -1,10 +1,10 @@
 # DeepAudio 个人 AI 电台 — 开发文档
 
-> 版本: v3.12.4  
+> 版本: v3.13.0  
 > 日期: 2026-12-25  
-> 文档状态: **已更新至 v3.12.4（电台界面大改版 + 面板收起 + 天气/顶栏修复 + 登录界面与入场动画 + 测试补课与小问题修复）**  
+> 文档状态: **已更新至 v3.13.0（电台界面大改版 + 面板收起 + 天气/顶栏修复 + 登录界面与入场动画 + 测试补课 + 启动开机动画 + 阳光唱片聆听室主题 / 场景皮肤 / 封面墙 / 唱盘惯性）**  
 > 对应需求文档: `../product/REQUIREMENTS.md`  
-> 交接文档: `../handoffs/HANDOFF-2026-12-24-v3.12.4.md`  
+> 交接文档: `../handoffs/HANDOFF-2026-12-24-v3.13.0.md`  
 > 文档索引: `../README.md`
 
 ---
@@ -49,12 +49,31 @@
 | **v3.12.2** | **2026-12-24** | **Bug修复** | **天气定位修复：ip-api + myip.ipip.net + Open-Meteo 替换 wttr.in 单源，失败不再伪造 22°C（available:false），早间播报/上下文仅在可用时输出天气；顶栏响应式修复：≥1440 单行、1340–1439 紧凑单行、≤1339 两行（不隐藏入口）、收起态 1021–1439 单行** |
 | **v3.12.3** | **2026-12-25** | **界面增强** | **登录界面重做为「电台开机 / 连接网易云」双栏机壳（去 emoji、三步引导、状态 LED 四态、机械 START 键、≤820px 单列）；登录成功入场动画：TUNING → ON AIR → 停顿约 300ms → 机壳放大模糊淡出 → 台面/手记分层滑入；reduced-motion 压缩；产出截图与 1440×900/30fps 演示视频** |
 | **v3.12.4** | **2026-12-25** | **测试+修复** | **歌词纯逻辑拆出 `lyric-engine.js` + 单测 7；weather 单测 5（共 16 文件/93 用例）；v3 E2E 扩至 16 用例（词幕/播放控制/频道/面板/顶栏六档/登录过渡）；修复 `isWeatherUsable(null)` 误判、TTS 浏览器合成看门狗（TTS idle 超时根因）、歌词 rAF 隐藏/暂停空转** |
+| **v3.13.0** | **2026-12-25** | **体验增强** | **启动开机动画（`boot.js`：黑屏灯丝线 → 显示窗点亮 → SIGNAL SCAN 88→108 → LOCKING → ON AIR → 按登录态退场；分段遥测刻度；reduced-motion）；「阳光唱片聆听室」主题（Quietpress × Vinyl：天空蓝/苔藓绿/黑胶实体/鼠标环境顶光）；Murmur 雨天/深夜 `body[data-scene]` 皮肤；Spindle 歌曲库封面墙（`#btn-songs-view`）；Vinyl Scrub 黑胶进度手柄 + 190ms 惯性** |
 
 ---
 
 ## 1. 版本演进详述
 
-### 1.1 v3.12.4 — 测试补课 + 已知小问题修复（2026-12-25）
+### 1.1 v3.13.0 — 启动开机动画 + 阳光唱片聆听室主题（2026-12-25）
+
+**版本类型**：体验增强（启动动效 + 视觉主题改造）
+
+背景：v3.12.3 的登录入场动画获得认可后，用户要求补上应用启动开机动画（先看一版，好则直接采用），并探索 MotionSites 后确定主方向——「Quietpress（Audio Showcase）× Vinyl」：保留暖陶瓷电台台面，引入浅天空蓝 / 苔藓绿 / 黑胶实体，把登录页与空状态做成「阳光下的唱片聆听室」，辅以 Murmur 雨天/深夜场景皮肤、DawnUI Vinyl Scrub 唱盘手感、Spindle 歌曲库封面墙，并用 React Bits Spotlight 思路做鼠标环境光。调研记录见 [`docs/design/MOTIONSITES-EXPLORATION.md`](../design/MOTIONSITES-EXPLORATION.md)。
+
+| 改动项 | 说明 |
+|--------|------|
+| ★ 启动开机动画 | 新增 `electron/renderer/boot.js` + `index.html` 的 `#boot-overlay`（main.js 新增 `/boot.js` 静态路由）：黑屏灯丝线展开 → 显示窗/陶瓷机壳点亮 → `SIGNAL SCAN` 88→108 → `LOCKING` 88.0 → `ON AIR`（底部暖琥珀分段遥测刻度）；`BootScreen.reveal('app'|'login', cb)` 按登录态退场（已登录进主界面 + `app-enter`，未登录显示登录机壳 + `bootLoginIn`）；接口慢则停在 ON AIR，5s 兜底；`prefers-reduced-motion` 压缩为 180ms + 80ms |
+| ★ 阳光聆听室主题 | `style.css` 追加主题层：`--sky/--moss/--wood/--vinyl`；`body` 天空-阳光-苔藓渐变；鼠标移动更新 `--sun-x/--sun-y` 环境顶光；登录页 `.login-scene` 逆光太阳 + 大黑胶 + 苔藓；台面品牌区 `#console-vinyl` 旋转小唱盘（`updateOnAirState` 切换 `.spinning`）；空状态黑胶意象 |
+| ★ Murmur 场景皮肤 | `syncSceneUI()` 写入 `document.body.dataset.scene = st.key`；`body[data-scene="rainy"]` 蓝调雨窗 + 雨丝 + 冷调玻璃纸页 + 海军蓝显示窗；`body[data-scene="midnight"]` 深夜星空 + 冷调面板；其余场景保持阳光聆听室 |
+| ★ Spindle 封面墙 | 歌曲库工具栏新增 `#btn-songs-view`（列表 / 封面墙切换，默认列表兼容旧 E2E；`localStorage.da_songs_view` 记忆）；`loadSongs()` / `loadDailySongs()` 渲染 `.song-cover`（FNV 哈希确定性调色板 + 高光 + 黑胶标 + 首字，无外链图片），墙模式为响应式网格卡片（1440 下 6 列 / 100 项实测） |
+| ★ Vinyl Scrub | 进度手柄重做为迷你黑胶（播放时旋转）；拖动记录 `_lastMove` 速度，松手 `|vel|>0.18` 时执行 190ms ease-out 惯性滑行（`coasting`，位移 `vel*0.13` 限制 ±0.18），保留点击 seek 与 `_currentRatio` 防回跳 |
+| ★ 测试适配 | `run-e2e.mjs` 新增 `waitAppBootDone` 并在 `openPage`/刷新后等待 boot 隐藏；V3-12 增加 `body.dataset.scene`（rainy/midnight）断言；`cleanup-guards.test.js` 新增 v3.13.0 文档/启动/主题守卫；单测 94/94、v3 E2E 16/16、full E2E 20/20 全绿 |
+| 产出 | 截图 `docs/screenshots/v313-*.png`、`boot-*.png`；视频 `boot-sequence-preview.mp4`；调研 `docs/design/MOTIONSITES-EXPLORATION.md` |
+
+**遗留**：开机动画仅手动验证（E2E 只等待其结束）；封面墙切换、场景皮肤视觉、Vinyl Scrub 惯性、开机黑屏序列尚未纳入自动化断言或截图基线；真实鼠标拖动惯性手感待实机确认。
+
+### 1.2 v3.12.4 — 测试补课 + 已知小问题修复（2026-12-25）
 
 **版本类型**：测试补齐 + Bug 修复
 
@@ -72,7 +91,7 @@
 
 **遗留**：歌词三渲染器 DOM 结构/流式点击与拖拽 seek/词幕滚轮未做 DOM 断言；真实 `/api/lyric` 网络缓存与纯音乐/失败兜底未测；ended 实际重播/推荐批次随机切歌/上一首历史栈仍依赖手工或旧 E2E；<1024 堆叠与 CSS 截图基线未覆盖；真实扫码登录未回归；移动端未开始。
 
-### 1.2 v3.12.3 — 登录界面重做 + 登录成功入场动画（2026-12-25）
+### 1.3 v3.12.3 — 登录界面重做 + 登录成功入场动画（2026-12-25）
 
 **版本类型**：界面增强
 
@@ -89,7 +108,7 @@
 
 **遗留**：登录界面重做、状态流转与过渡动画尚无自动化测试/截图基线；登录界面目前只呈现网页登录一条路径（Cookie/手机号/二维码无 UI 入口）；演示视频为 mock 登录回调录制，未实机走完整扫码登录。
 
-### 1.3 v3.12.2 — 天气定位修复 + 顶栏响应式修复（2026-12-24）
+### 1.4 v3.12.2 — 天气定位修复 + 顶栏响应式修复（2026-12-24）
 
 **版本类型**：Bug 修复
 
@@ -105,7 +124,7 @@
 
 **遗留**：`weatherCodeToZh` / `isWeatherUsable` / 定位与天气失败兜底尚未补单测；顶栏宽度扫描尚未固化为自动化断言。
 
-### 1.4 v3.12.1 — 左侧台面收起/展开（2026-12-24）
+### 1.5 v3.12.1 — 左侧台面收起/展开（2026-12-24）
 
 **版本类型**：布局增强（小版本）
 
@@ -121,7 +140,7 @@
 
 **遗留**：面板收起/悬浮提示尚未加入自动化测试（与 v3.12.0 界面缺口一并列入 v3.12.x）。
 
-### 1.5 v3.12.0 — 电台界面大改版（2026-12-24）
+### 1.6 v3.12.0 — 电台界面大改版（2026-12-24）
 
 **版本类型**：界面重构 + 功能补齐（测试待补）
 
@@ -149,9 +168,9 @@
 
 **验证**：`npm run test:run` 81/81；`npm run test:e2e:v3` 9/9；`npm run test:e2e` 20/20；手动 Puppeteer 走查（1440/1280×800/1100 布局与顶栏胶囊同高、词幕菜单/滚轮/键盘/持久化、三种歌词模式渲染/seek/拖拽、credit/间奏、点击/拖动 seek、无 pageerror）。
 
-**遗留**：新增歌词引擎/界面控件无自动化测试；已知界面不足（歌词逐字插值、移动端未适配、P2 项等；登录界面旧样式已于 v3.12.3 重做）与后续任务池见 [`docs/handoffs/HANDOFF-2026-12-24-v3.12.4.md`](../handoffs/HANDOFF-2026-12-24-v3.12.4.md)。
+**遗留**：新增歌词引擎/界面控件无自动化测试；已知界面不足（歌词逐字插值、移动端未适配、P2 项等；登录界面旧样式已于 v3.12.3 重做）与后续任务池见 [`docs/handoffs/HANDOFF-2026-12-24-v3.13.0.md`](../handoffs/HANDOFF-2026-12-24-v3.13.0.md)。
 
-### 1.6 v3.11.4 — 体验补课（2026-12-24）
+### 1.7 v3.11.4 — 体验补课（2026-12-24）
 
 **版本类型**：体验增强
 
@@ -161,7 +180,7 @@
 | ★ 流式 TTS | DJ 播报按完整句入队，串行 worker 播放；收尾把剩余尾巴入队并等队列排空后恢复 ducking；`/api/tts` 501 时记录 `_ttsServerUnavailable` 转浏览器 `speechSynthesis`；`stopTts()` 清空队列 |
 | ★ playNow 确认流 | 播放中收到 `playNow` 不立即切歌，生成可点击确认条 + 语音提醒；`_pendingPlayNow` 2 分钟 TTL，用户说「确认切换/确定/换歌」或点击确认条才执行；空闲时直接自动点播 |
 
-### 1.7 v3.11.3 — 讲解增强 + 歌名点播识别（2026-12-22）
+### 1.8 v3.11.3 — 讲解增强 + 歌名点播识别（2026-12-22）
 
 **版本类型**：体验增强
 
@@ -181,7 +200,7 @@
 
 ---
 
-### 1.8 v3.11.2 — 电台历史统计可视化（2026-12-21）
+### 1.9 v3.11.2 — 电台历史统计可视化（2026-12-21）
 
 **版本类型**：功能增强
 
@@ -203,7 +222,7 @@
 
 ---
 
-### 1.9 v3.11.1 — 场景/心情模板 + 探索度控制（2026-12-21）
+### 1.10 v3.11.1 — 场景/心情模板 + 探索度控制（2026-12-21）
 
 **版本类型**：功能增强
 
@@ -226,7 +245,7 @@
 
 ---
 
-### 1.10 v3.10.5 + v3.11.0 — 安全加固 + 流式输出（2026-12-18）
+### 1.11 v3.10.5 + v3.11.0 — 安全加固 + 流式输出（2026-12-18）
 
 **版本类型**：安全加固 + 性能优化
 
@@ -263,7 +282,7 @@
 
 ---
 
-### 1.11 v3.10.3–v3.10.4 — 测试体系补齐 + 清理 + E2E 发现缺陷修复（2026-12-17）
+### 1.12 v3.10.3–v3.10.4 — 测试体系补齐 + 清理 + E2E 发现缺陷修复（2026-12-17）
 
 **版本类型**：测试 + 重构清理 + Bug修复
 
@@ -288,7 +307,7 @@
 
 ---
 
-### 1.12 v3.10.1–v3.10.2 — 浏览器自动化回归测试发现的问题修复（2026-12-16）
+### 1.13 v3.10.1–v3.10.2 — 浏览器自动化回归测试发现的问题修复（2026-12-16）
 
 **版本类型**：Bug 修复
 
@@ -304,7 +323,7 @@
 
 ---
 
-### 1.13 v3.8.4–v3.10.0 — 电台闭环 / GUI 增强 / 种子电台 / 备份与控制（2026-12-16）
+### 1.14 v3.8.4–v3.10.0 — 电台闭环 / GUI 增强 / 种子电台 / 备份与控制（2026-12-16）
 
 **版本类型**：功能增强 + Bug修复
 
@@ -336,7 +355,7 @@
 
 ---
 
-### 1.14 v3.8.0 — 去蒸馏电台式推荐 + 同步机制重构（2026-12-16）
+### 1.15 v3.8.0 — 去蒸馏电台式推荐 + 同步机制重构（2026-12-16）
 
 **版本类型**：重构
 
@@ -366,7 +385,7 @@
 
 ---
 
-### 1.15 v3.7.0 — GUI-only 清理 + 推荐系统升级 + 数据正确性修复（2026-12-16）
+### 1.16 v3.7.0 — GUI-only 清理 + 推荐系统升级 + 数据正确性修复（2026-12-16）
 
 **版本类型**：重构 + 功能新增
 
@@ -395,7 +414,7 @@
 
 ---
 
-### 1.16 v3.6.2 — GUI 语音对话：DeepSeek ASR + TTS（2026-12-16）
+### 1.17 v3.6.2 — GUI 语音对话：DeepSeek ASR + TTS（2026-12-16）
 
 **版本类型**：功能新增
 
@@ -419,7 +438,7 @@
 
 ---
 
-### 1.17 v3.6.1 — 音质降级链与二维码登录修复（2026-12-16）
+### 1.18 v3.6.1 — 音质降级链与二维码登录修复（2026-12-16）
 
 **版本类型**：Bug 修复（UPDATE-LOOP #2）
 
@@ -437,7 +456,7 @@
 
 ---
 
-### 1.18 v3.6.0 — 流派补齐链路修复（2026-12-16）
+### 1.19 v3.6.0 — 流派补齐链路修复（2026-12-16）
 
 **版本类型**：Bug 修复 + 测试补齐（UPDATE-LOOP #1）
 
@@ -458,7 +477,7 @@
 
 ---
 
-### 1.19 v3.3 — 数据源隔离与同步重构（2026-07-03 晚）
+### 1.20 v3.3 — 数据源隔离与同步重构（2026-07-03 晚）
 
 **版本类型**：重构
 
@@ -510,7 +529,7 @@
 
 ---
 
-### 1.20 v3.4 — 展示与播放分离（2026-07-12）
+### 1.21 v3.4 — 展示与播放分离（2026-07-12）
 
 **版本类型**：重构
 
@@ -540,7 +559,7 @@
 
 ---
 
-### 1.21 v3.5 — LLM 推荐链路全面修复（2026-07-12）
+### 1.22 v3.5 — LLM 推荐链路全面修复（2026-07-12）
 
 **版本类型**：Bug 修复 + 功能增强
 
@@ -568,7 +587,7 @@
 
 ---
 
-### 1.22 v3.5.1 — 推荐卡片播放按钮（2026-07-13）
+### 1.23 v3.5.1 — 推荐卡片播放按钮（2026-07-13）
 
 **版本类型**：功能增强
 
@@ -602,7 +621,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.23 v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
+### 1.24 v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
 
 **版本类型**：Bug修复 + 架构增强
 
@@ -634,7 +653,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.24 v3.1 — 功能增强（2026-07-03 白天）
+### 1.25 v3.1 — 功能增强（2026-07-03 白天）
 
 **版本类型**：功能增强
 
@@ -659,7 +678,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.25 v3.0 — Mineradio 方案迁移（2026-06-30）
+### 1.26 v3.0 — Mineradio 方案迁移（2026-06-30）
 
 **版本类型**：功能增强
 
@@ -681,7 +700,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.26 v2.2 — GA 正式版（2026-06-30）
+### 1.27 v2.2 — GA 正式版（2026-06-30）
 
 **版本类型**：GA（General Availability，正式发布版）
 
@@ -707,7 +726,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.27 v2.0 — 架构升级（2026-06-29）
+### 1.28 v2.0 — 架构升级（2026-06-29）
 
 **版本类型**：架构升级（Alpha）
 
@@ -730,7 +749,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.28 v1.0 — MVP 初始版本（2026-06-28）
+### 1.29 v1.0 — MVP 初始版本（2026-06-28）
 
 **版本类型**：MVP（最小可行产品）
 
@@ -822,8 +841,8 @@ deepaudio/
 ├── docs/                              # 文档（索引 docs/README.md）
 │   ├── product/                       #   REQUIREMENTS.md / UPDATE-LOOP.md
 │   ├── development/                   #   DEVELOPMENT.md / LOGIN-GUIDE.md
-│   ├── design/                        #   UI-REDESIGN-RESEARCH.md / UI-CONSOLE-REVIEW-v2.md
-│   ├── handoffs/                      #   HANDOFF-2026-12-24-v3.12.4.md
+│   ├── design/                        #   UI-REDESIGN-RESEARCH.md / UI-CONSOLE-REVIEW-v2.md / MOTIONSITES-EXPLORATION.md
+│   ├── handoffs/                      #   HANDOFF-2026-12-24-v3.13.0.md
 │   └── archive/                       #   历史方案/分析/旧交接
 ├── config/
 │   ├── secrets.json                   # DeepSeek API Key（gitignore，不进仓库）
@@ -832,15 +851,16 @@ deepaudio/
 │   ├── main.js                        # Node HTTP 服务（127.0.0.1）+ REST API + SSE + 静态/字体路由
 │   ├── audio-proxy.js                 # 音频代理（域名白名单防 SSRF，可单测）
 │   └── renderer/
-│       ├── index.html                 # 电台台面 + 节目手记（v3.12.0）
-│       ├── console-ui.js              # ★ 台面状态机 / 场景频道 / 静音 / 队列条 / 歌词渲染 /「词幕」
+│       ├── index.html                 # 电台台面 + 节目手记（v3.12.0）+ 开机遮罩/登录场景（v3.13.0）
+│       ├── boot.js                    # ★ v3.13.0 启动开机动画（黑屏灯丝线/扫频/ON AIR/按登录态退场）
+│       ├── console-ui.js              # ★ 台面状态机 / 场景频道 / 静音 / 队列条 / 歌词渲染 /「词幕」/ 场景 dataset
 │       ├── lyric-engine.js            # ★ 歌词纯逻辑（parseLyric/getLyricState/splitPhrases，ESM+window.LyricEngine）
 │       ├── playback-intent.js         # 语音播放意图解析（可单测）
 │       ├── renderer.js                # 前端逻辑（fetch + SSE + HTML5 Audio + 流式气泡/TTS + 语音）
-│       ├── style.css                  # v2 视觉体系 + 歌词三渲染器 + 响应式
+│       ├── style.css                  # v2 视觉体系 + 歌词三渲染器 + 响应式 + v3.13 聆听室/Murmur/封面墙/唱盘
 │       ├── fonts/                     # 自托管 woff2（Space Grotesk / Inter / JetBrains Mono）
 │       └── fx/                        # 动效资源（如有）
-├── tests/                             # vitest 单测 16 文件/93 用例 + tests/e2e 浏览器回归
+├── tests/                             # vitest 单测 16 文件/94 用例 + tests/e2e 浏览器回归
 ├── layer1-external/
 │   ├── ncm/                           # 登录(web-login/account/cookie-store) / 同步(sync-manager/sync-service) / 每日推荐
 │   ├── brain/                         # DeepSeek client（流式/整包/密钥）+ speech（ASR/TTS）
@@ -867,7 +887,7 @@ deepaudio/
 │   ├── parser.js                      # 可变数量 Zod 校验 + playNow + 截断修复
 │   └── prompts/persona.md             # 电台 DJ 角色（v3.11.4）
 ├── ui-mockup/                         # 设计原型（radio-console-deepaudio-v2.html 等）与预览脚本
-└── package.json                       # version 3.12.4；start → node electron/main.js
+└── package.json                       # version 3.13.0；start → node electron/main.js
 ```
 
 ---
@@ -889,7 +909,7 @@ deepaudio/
 | 调度 | node-cron | morning_plan / morning_brief / mood_check / alarm |
 | 校验 | zod | Decision / parser 校验与容错 |
 | 日志 | pino + pino-pretty | 敏感字段 redact |
-| 测试 | vitest + puppeteer-core E2E | 16 文件/93 单测；full E2E 20；v3 E2E 16 |
+| 测试 | vitest + puppeteer-core E2E | 16 文件/94 单测；full E2E 20；v3 E2E 16 |
 | 天气 | ip-api / myip.ipip.net 定位 + Open-Meteo 天气（wttr.in 最后兜底） | 内存缓存 30 分钟 + 后台刷新；不阻塞 NL 主链路；失败 `available:false` 不伪造温度 |
 
 ---
@@ -900,8 +920,8 @@ deepaudio/
 
 | 端点 | 方法 | 说明 |
 | --- | --- | --- |
-| `/`、`/index.html` | GET | 主界面 HTML（v3.12.0 电台台面 + 节目手记） |
-| `/style.css`、`/renderer.js`、`/console-ui.js`、`/lyric-engine.js`、`/playback-intent.js` | GET | 静态资源（`lyric-engine.js` 为 ESM 模块） |
+| `/`、`/index.html` | GET | 主界面 HTML（v3.12.0 电台台面 + 节目手记 + v3.13.0 开机遮罩） |
+| `/style.css`、`/renderer.js`、`/console-ui.js`、`/lyric-engine.js`、`/playback-intent.js`、`/boot.js` | GET | 静态资源（`lyric-engine.js` 为 ESM 模块；`boot.js` 为启动开机动画） |
 | `/fonts/*.woff2` | GET | 自托管字体（Space Grotesk / Inter / JetBrains Mono） |
 | `/api/events` | GET | **SSE 流**（见 4.2） |
 | `/api/audio` | GET | 音频代理（白名单域名，防 SSRF，支持 Range） |
@@ -1159,7 +1179,7 @@ npm start                # → 启动 http://127.0.0.1:21370 并打开浏览器
 - Chrome 或 Edge 浏览器（用于 Puppeteer 自动登录）
 - Windows / macOS / Linux 均可
 
-**版本**：`package.json` 当前为 `3.12.4`。
+**版本**：`package.json` 当前为 `3.13.0`。
 
 ---
 
@@ -1167,7 +1187,7 @@ npm start                # → 启动 http://127.0.0.1:21370 并打开浏览器
 
 ### 9.1 单元测试（vitest，`npm run test:run`）
 
-**16 文件 / 93 用例全部通过**（Windows 串行执行，`fileParallelism: false` 规避 EPERM）：
+**16 文件 / 94 用例全部通过**（Windows 串行执行，`fileParallelism: false` 规避 EPERM）：
 
 | 测试文件 | 覆盖 |
 | --- | --- |
@@ -1182,21 +1202,22 @@ npm start                # → 启动 http://127.0.0.1:21370 并打开浏览器
 | `playback-intent.test.js` | 数字解析/指令映射/自动续播条件 |
 | `similar-and-radio-continue.test.js` | similar 截断/异常 + 自动续播参数与回调 |
 | `sync-service.test.js` | 单飞同步复用/失败广播 |
-| `cleanup-guards.test.js` | 死代码不复活/退役表不回归/文档校正与密钥单一来源守卫 |
+| `cleanup-guards.test.js` | 死代码不复活/退役表不回归/文档校正与密钥单一来源守卫；★v3.13.0 新增 boot/主题/场景皮肤/封面墙落地与文档版本守卫 |
 | `audio-proxy.test.js` | 音频代理白名单（SSRF 防护）/Content-Type/头构造 |
 | `netease-url.test.js` | 音质降级链 |
 | `parser.test.js` | Zod 解析/数量补齐/playNow/截断修复/容错 |
 | `ps-escape.test.js` | PowerShell 转义顺序（注入样例守卫） |
 
 > ✅ **v3.12.4 已补**：歌词纯逻辑（解析/状态机/短语）7 用例、weather 工具与兜底 5 用例；v3 E2E 新增词幕/循环随机静音/频道浮层/面板收起/顶栏六档/登录过渡/错误检查 7 项。
-> ⚠️ **仍缺**：歌词三渲染器 DOM 结构/流式点击与拖拽 seek/词幕滚轮 DOM 断言；真实 `/api/lyric` 网络缓存/纯音乐/失败兜底；ended 实际重播/推荐批次随机切歌/上一首历史栈；<1024 堆叠与 CSS 截图基线；真实扫码登录。
+> ✅ **v3.13.0 适配**：E2E 等待开机遮罩结束（`waitAppBootDone`）；V3-12 增加 `body.dataset.scene`（rainy/midnight）断言；`cleanup-guards.test.js` 增加 v3.13.0 文档/启动守卫；单测 94/94、v3 E2E 16/16、full E2E 20/20。
+> ⚠️ **仍缺**：歌词三渲染器 DOM 结构/流式点击与拖拽 seek/词幕滚轮 DOM 断言；真实 `/api/lyric` 网络缓存/纯音乐/失败兜底；ended 实际重播/推荐批次随机切歌/上一首历史栈；<1024 堆叠与 CSS 截图基线；真实扫码登录；v3.13.0 开机黑屏/封面墙切换/场景皮肤/Vinyl Scrub 惯性的自动化断言。
 
 ### 9.2 E2E 浏览器回归
 
 - **全量**：`npm run test:e2e` → `tests/e2e/run-e2e.mjs`，20 用例；自动启停本地服务、备份并恢复 `state.db`、系统 Chrome/Edge 真实点击（含静音 fake-mic ASR、真实语音 WAV ASR、备份文件选择器导入、同步状态兜底），截图输出 `tests/e2e/artifacts/`。
 - **v3 专项**：`npm run test:e2e:v3` → **16 用例**；假登录通道（`DEEPAUDIO_E2E_FAKE_LOGIN`）+ 确定性种子数据，无需真实账号与 API Key；覆盖会话恢复、统计口径、场景/探索度持久化、NL 兜底、SSE 流式气泡、sync 联动、词幕菜单/三模式、循环/随机/静音、频道浮层、面板收起、顶栏 1440–1024 六档、登录过渡（mock）与零控制台错误。
 - 跑 E2E 前需确保 21370 端口空闲（会自行启停服务）。
-- v3.12.4 已新增词幕/循环随机静音/频道浮层/面板收起/顶栏六档/登录过渡 E2E；歌词 DOM 渲染与拖拽 seek、真实 ended 切歌、真实扫码登录、CSS 截图基线仍待后续补。
+- v3.12.4 已新增词幕/循环随机静音/频道浮层/面板收起/顶栏六档/登录过渡 E2E；v3.13.0 E2E 已适配开机遮罩并断言场景皮肤 `body.dataset.scene`；歌词 DOM 渲染与拖拽 seek、真实 ended 切歌、真实扫码登录、封面墙/主题截图基线与开机动画自动断言仍待后续补。
 
 ### 9.3 CI（GitHub Actions）
 
@@ -1208,14 +1229,15 @@ npm start                # → 启动 http://127.0.0.1:21370 并打开浏览器
 
 ---
 
-## 10. 已知限制与工程债（v3.12.4 交接）
+## 10. 已知限制与工程债（v3.13.0 交接）
 
 - **歌词逐字精度**：LRC 仅行级时间戳，逐字填色按字符比例插值；严格对齐需后续接入 YRC/逐字时间源。
-- **剩余自动化缺口**：歌词纯逻辑 / 天气 / 词幕菜单 / 播放控制状态 / 频道 / 面板 / 顶栏六档 / 登录过渡已在 v3.12.4 补测；仍缺歌词 DOM 渲染与拖拽 seek、真实 ended 切歌、真实扫码登录、CSS 截图基线。
+- **剩余自动化缺口**：歌词纯逻辑 / 天气 / 词幕菜单 / 播放控制状态 / 频道 / 面板 / 顶栏六档 / 登录过渡已在 v3.12.4 补测；v3.13.0 主题/封面墙/唱盘惯性/开机动画仅手动验证与截图走查；仍缺歌词 DOM 渲染与拖拽 seek、真实 ended 切歌、真实扫码登录、CSS 截图基线。
+- **v3.13.0 主题边界**：Murmur 皮肤只在雨天台/深夜台切换场景视觉，未提供全局深色机箱主题/自动日夜切换；Spindle 封面为确定性 CSS 生成（不拉取网易云封面图）；封面墙默认关闭以保持列表与旧选择器兼容。
 - **移动端未适配**：当前仅 ≤1020px 纵向堆叠，无 mini player / bottom sheet / 手势；窄屏（<1100px / 1020 边界）待系统走查。
 - **登录界面已重做（v3.12.3）**：仅覆盖当前网页登录路径，Cookie/手机号/二维码无界面入口；登录状态流转与入场过渡无自动化测试/截图基线；演示视频为 mock 登录回调录制。
 - **P2 未落地**：动态副标题/自定义台、夜间深色机箱、队列推荐理由、反馈键升级。
 - **结构债**：歌词纯逻辑已拆出 `lyric-engine.js`；`console-ui.js` 仍含 UI 状态机 + 三渲染器 + 队列轮询，可继续按渲染器拆分；歌词 rAF 已改为页面隐藏/音频暂停时跳过（v3.12.4）。
 - **E2E 偶发**：full 套件偶发 TTS idle 等待超时（v3.12.4 已为浏览器 speechSynthesis 加看门狗修复根因；等待阈值仍保留 60s/120s 观察）。
 
-后续任务池（启动动画 / 悬浮窗 / 移动端；登录界面改版已随 v3.12.3 完成主体）与验收顺序见 [`docs/handoffs/HANDOFF-2026-12-24-v3.12.4.md`](../handoffs/HANDOFF-2026-12-24-v3.12.4.md)。
+后续任务池（悬浮窗 / 移动端；登录界面改版已随 v3.12.3 完成主体，启动动画已随 v3.13.0 完成）与验收顺序见 [`docs/handoffs/HANDOFF-2026-12-24-v3.13.0.md`](../handoffs/HANDOFF-2026-12-24-v3.13.0.md)。

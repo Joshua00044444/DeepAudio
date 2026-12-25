@@ -23,8 +23,76 @@
   <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M4 11V9a3 3 0 0 1 3-3h12"/><path d="m16 3 3 3-3 3"/><path d="M20 13v2a3 3 0 0 1-3 3H5"/><path d="m8 21-3-3 3-3"/><path d="M12 9.5v5.2M10.7 10.8 12 9.5l1.3 1.3"/></symbol>
 </svg>
 
-<!-- Login Overlay — v3.12.3 电台开机 / 连接网易云 -->
+<!-- Boot Overlay — v3.13.0 应用启动电台开机序列 -->
+<div id="boot-overlay" class="boot-overlay" role="status" aria-live="polite" aria-label="DeepAudio 正在开机">
+  <span class="boot-blackout" aria-hidden="true"></span>
+  <span class="boot-crt-line" aria-hidden="true"></span>
+  <div class="boot-shell">
+    <div class="screw s1"></div><div class="screw s2"></div>
+    <div class="screw s3"></div><div class="screw s4"></div>
+
+    <div class="boot-brand-row">
+      <div class="grille boot-grille" aria-hidden="true"></div>
+      <div class="boot-brand-text">
+        <div class="boot-brand-line">
+          <svg class="boot-logo" viewBox="0 0 40 26" aria-hidden="true">
+            <path d="M4 21a16 16 0 0 1 32 0" fill="none" stroke="#E84E1B" stroke-width="2.6" stroke-linecap="round"/>
+            <path d="M10 21a10 10 0 0 1 20 0" fill="none" stroke="#F26A38" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="20" cy="20.4" r="2.2" fill="#E84E1B"/>
+          </svg>
+          <span class="boot-brand-name">DEEPAUDIO</span>
+        </div>
+        <div class="boot-brand-sub">R-01 &nbsp;·&nbsp; PERSONAL AI RADIO</div>
+      </div>
+      <div class="boot-freq-pill"><span>FM</span><b id="boot-freq-top">88.0</b><small>MHz</small></div>
+    </div>
+
+    <div class="boot-display">
+      <span class="boot-scan-line" aria-hidden="true"></span>
+      <div class="boot-display-top">
+        <span class="boot-status" id="boot-status"><i id="boot-led"></i><b id="boot-phase">POWER ON</b></span>
+        <span class="boot-seq">BOOT SEQUENCE · R-01</span>
+      </div>
+      <div class="boot-main">
+        <div class="boot-main-left">
+          <div class="boot-kicker">TACTILE ANALOG HI-FI · PERSONAL RADIO</div>
+          <div class="boot-title">TUNE IN<br>TO YOUR RADIO</div>
+          <div class="boot-cn">正在为你调谐私人电台</div>
+        </div>
+        <div class="boot-main-right">
+          <div class="boot-freq-big"><b id="boot-freq">88.0</b><small>MHz</small></div>
+          <div class="boot-freq-cap" id="boot-station">POWER ON</div>
+        </div>
+      </div>
+      <div class="boot-tuner" aria-hidden="true">
+        <div class="boot-tuner-ticks"></div>
+        <div class="boot-needle" id="boot-needle"></div>
+        <div class="boot-tuner-labels"><span>88</span><span>92</span><span>96</span><span>100</span><span>104</span><span>108</span></div>
+      </div>
+      <div class="boot-display-foot">
+        <span id="boot-detail">WARMING UP</span>
+        <span>DA-R01 / BOOT</span>
+      </div>
+    </div>
+
+    <div class="boot-bottom">
+      <span class="boot-led-line" id="boot-bottom-line"><i></i><b id="boot-bottom-state">STANDBY</b></span>
+      <span class="boot-progress"><i id="boot-progress-bar"></i></span>
+      <span class="boot-code">REV 3.13.0</span>
+    </div>
+  </div>
+</div>
+
+<!-- Login Overlay — v3.13.0 阳光聆听室 / 连接网易云 -->
 <div id="login-overlay">
+  <div class="login-scene" aria-hidden="true">
+    <span class="login-sun"></span>
+    <span class="login-vinyl">
+      <span class="lv-grooves"></span>
+      <span class="lv-label"><b>DEEPAUDIO</b><small>R-01 · 33⅓ RPM</small></span>
+    </span>
+    <span class="login-moss"></span>
+  </div>
   <div class="login-shell" role="dialog" aria-modal="true" aria-labelledby="login-title">
     <div class="screw s1"></div><div class="screw s2"></div>
     <div class="screw s3"></div><div class="screw s4"></div>
@@ -152,6 +220,7 @@
         <div class="brand-sub">R-01 &nbsp;·&nbsp; PERSONAL AI RADIO</div>
         <div class="brand-cn">个人 AI 电台 · 懂你的耳朵</div>
       </div>
+      <div class="console-vinyl" id="console-vinyl" aria-hidden="true"><span class="cv-grooves"></span><span class="cv-label"></span></div>
     </header>
 
     <section class="display" aria-label="电台显示屏">
@@ -374,6 +443,7 @@
             <option value="local_likes">❤ 我喜爱的</option>
             <option value="daily">📻 今日推荐</option>
           </select>
+          <button id="btn-songs-view" class="toolbar-btn view-btn" type="button" aria-pressed="false" title="切换列表 / 唱片墙">▦ 封面墙</button>
           <span class="toolbar-count" id="songs-count"></span>
         </div>
         <div class="scroll-list" id="songs-list">
@@ -462,6 +532,7 @@
 
 </div>
 
+<script src="boot.js"></script>
 <script type="module" src="/lyric-engine.js"></script>
 <script src="playback-intent.js"></script>
 <script src="renderer.js"></script>

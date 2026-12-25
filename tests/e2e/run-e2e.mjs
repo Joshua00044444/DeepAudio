@@ -145,6 +145,7 @@ async function openPage(browser, { grantMic = false } = {}) {
   await page.waitForFunction(() => !document.querySelector('#app').classList.contains('hidden') && document.querySelector('#chat-messages')?.innerText.includes('欢迎回来'), { timeout: 15000 }).catch(async () => {
     await page.waitForFunction(() => !document.querySelector('#app').classList.contains('hidden'), { timeout: 5000 }).catch(() => {});
   });
+  await page.waitForFunction(() => !document.querySelector('#boot-overlay') || document.querySelector('#boot-overlay').classList.contains('hidden'), { timeout: 8000 }).catch(() => {});
   await sleep(300);
   return { page, errors };
 }
@@ -180,6 +181,13 @@ const chatText = (page) => page.evaluate(() => document.querySelector('#chat-mes
 async function waitTtsIdle(page, timeout = 20000) {
   await waitPage(page, () => typeof _ttsPending !== 'undefined' && _ttsPending === false && _ttsAudio === null && _ttsResumeMusic === false && _ttsPrevVolume === null, timeout, 'TTS idle');
   await sleep(200);
+}
+
+async function waitAppBootDone(page, timeout = 12000) {
+  await waitPage(page, () => !document.querySelector('#app')?.classList.contains('hidden')
+    && (!document.querySelector('#boot-overlay') || document.querySelector('#boot-overlay').classList.contains('hidden'))
+    && document.querySelector('#chat-messages')?.innerText.includes('欢迎回来'), timeout, '开机过渡完成');
+  await sleep(150);
 }
 
 // ---------------------------------------------------------------------------
@@ -304,7 +312,7 @@ async function runV3Flow(browser, artifacts) {
     const stored = await page.evaluate(() => ({ s: localStorage.getItem('da_scene'), e: localStorage.getItem('da_explore') }));
     assert(stored.s === 'midnight' && stored.e === '100', `localStorage 未持久化: ${JSON.stringify(stored)}`);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await waitPage(page, () => document.querySelector('#chat-messages')?.innerText.includes('欢迎回来，E2E 用户'), 8000, '刷新后登录');
+    await waitAppBootDone(page, 12000);
     const restored = await page.evaluate(() => ({
       s: document.querySelector('#scene-select').value,
       e: document.querySelector('#explore-select').value,
@@ -443,7 +451,7 @@ async function runV3Flow(browser, artifacts) {
     await page.keyboard.press('ArrowUp');
     await waitPage(page, () => document.querySelector('#lyric-mode-current')?.textContent === '台阶', 3000, '方向键切回台阶');
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await waitPage(page, () => document.querySelector('#chat-messages')?.innerText.includes('欢迎回来，E2E 用户'), 8000, '刷新后登录');
+    await waitAppBootDone(page, 12000);
     const restored = await page.evaluate(() => ({ cur: document.querySelector('#lyric-mode-current')?.textContent, ls: localStorage.getItem('da_lyric_mode') }));
     assert(restored.cur === '台阶' && restored.ls === 'steps', `刷新后未恢复词幕模式: ${JSON.stringify(restored)}`);
     return `引擎已加载，3 模式菜单/键盘循环/刷新保持 ${restored.cur}`;
@@ -453,7 +461,7 @@ async function runV3Flow(browser, artifacts) {
   await runCase('V3-11', '单曲循环/随机播放互斥并持久化，静音联动音频', async () => {
     await page.evaluate(() => { localStorage.removeItem('da_loop_one'); localStorage.removeItem('da_shuffle'); });
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await waitPage(page, () => document.querySelector('#chat-messages')?.innerText.includes('欢迎回来，E2E 用户'), 8000, '刷新后登录');
+    await waitAppBootDone(page, 12000);
     await page.click('#btn-loop');
     await sleep(120);
     const loopOn = await page.evaluate(() => ({
@@ -473,7 +481,7 @@ async function runV3Flow(browser, artifacts) {
     assert(shuffleOn.loop === 'false' && shuffleOn.shuffle === 'true', `随机播放未与循环互斥: ${JSON.stringify(shuffleOn)}`);
     assert(shuffleOn.l1 === '0' && shuffleOn.s1 === '1', `随机持久化异常: ${JSON.stringify(shuffleOn)}`);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await waitPage(page, () => document.querySelector('#chat-messages')?.innerText.includes('欢迎回来，E2E 用户'), 8000, '刷新后登录');
+    await waitAppBootDone(page, 12000);
     const restored = await page.evaluate(() => ({
       loop: document.querySelector('#btn-loop').getAttribute('aria-pressed'),
       shuffle: document.querySelector('#btn-shuffle').getAttribute('aria-pressed'),
@@ -511,14 +519,16 @@ async function runV3Flow(browser, artifacts) {
       disp: document.querySelector('#dispStation').textContent,
       open: document.querySelector('#channel-switcher').classList.contains('open'),
       ls: localStorage.getItem('da_scene'),
+      scene: document.body.dataset.scene,
     }));
     assert(rainy.cs === '雨天台' && rainy.disp === '雨天台', `切台展示未同步: ${JSON.stringify(rainy)}`);
+    assert(rainy.scene === 'rainy', `雨天台场景皮肤未激活: ${rainy.scene}`);
     assert(!rainy.open, '切台后频道浮层未关闭');
     assert(rainy.ls === 'rainy', `da_scene 未持久化: ${rainy.ls}`);
     await page.select('#scene-select', 'midnight');
     await sleep(150);
-    const restored = await page.evaluate(() => ({ cs: document.querySelector('#cs-name').textContent, ls: localStorage.getItem('da_scene') }));
-    assert(restored.cs === '深夜台' && restored.ls === 'midnight', `还原深夜台失败: ${JSON.stringify(restored)}`);
+    const restored = await page.evaluate(() => ({ cs: document.querySelector('#cs-name').textContent, ls: localStorage.getItem('da_scene'), scene: document.body.dataset.scene }));
+    assert(restored.cs === '深夜台' && restored.ls === 'midnight' && restored.scene === 'midnight', `还原深夜台失败: ${JSON.stringify(restored)}`);
     return `悬停展开 5 卡 → 雨天台同步显示舱/下拉/持久化 → 还原深夜台`;
   });
 
@@ -537,7 +547,7 @@ async function runV3Flow(browser, artifacts) {
     assert(collapsed.w > before.w + 150, `收起后主栏未变宽: ${before.w}→${collapsed.w}`);
     assert(collapsed.aria === 'false' && collapsed.ls === '1', `收起状态/持久化异常: ${JSON.stringify(collapsed)}`);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await waitPage(page, () => document.querySelector('#chat-messages')?.innerText.includes('欢迎回来，E2E 用户'), 8000, '刷新后登录');
+    await waitAppBootDone(page, 12000);
     const restored = await page.evaluate(() => ({ collapsed: document.querySelector('#app').classList.contains('console-collapsed'), display: getComputedStyle(document.querySelector('.console')).display }));
     assert(restored.collapsed && restored.display === 'none', `刷新后未保持收起: ${JSON.stringify(restored)}`);
     await page.click('#btn-jump-console');
@@ -952,7 +962,7 @@ async function runMainFlow(browser, artifacts) {
   await runCase('E2E-16', '播放中刷新页面恢复音频源并同步为 paused，点击可继续播放', async () => {
     const beforeTitle = await page.evaluate(() => document.querySelector('#track-title').textContent.trim());
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await waitPage(page, () => document.querySelector('#chat-messages')?.innerText.includes('欢迎回来'), 10000, '刷新后登录');
+    await waitAppBootDone(page, 12000);
     await waitPage(page, () => typeof audioPlayer !== 'undefined' && !!audioPlayer.src, 8000, '恢复音频源');
     const restored = await page.evaluate(async () => {
       await new Promise(r => setTimeout(r, 300));

@@ -122,6 +122,8 @@
 
   function syncSceneUI() {
     const st = stationFromSelect();
+    // ★ v3.13.0: 场景皮肤（Murmur 蓝调雨夜）——雨天台/深夜台切到深蓝夜色，其余保持阳光聆听室
+    try { document.body.dataset.scene = st.key; } catch {}
     const freqEl = $('#dispFreq');
     const stationEl = $('#dispStation');
     const tuneCap = $('#tuneCap');
@@ -601,6 +603,10 @@
       disp.classList.toggle('is-thinking', mode === 'thinking');
       disp.classList.toggle('is-playing', mode === 'playing');
     }
+    const consoleEl = $('.console');
+    if (consoleEl) consoleEl.classList.toggle('is-playing', mode === 'playing');
+    const vinyl = $('#console-vinyl');
+    if (vinyl) vinyl.classList.toggle('spinning', mode === 'playing');
     const nowMode = $('#now-mode-text');
     if (nowMode) {
       nowMode.textContent = mode === 'thinking' ? 'TUNING' : mode === 'playing' ? 'NOW PLAYING' : 'READY';
@@ -1340,6 +1346,19 @@
 
     // 歌词逐帧驱动（rAF ~30fps 节流）：卡拉OK填色 / 走带 / 换行
     requestAnimationFrame(lyricLoop);
+
+    // ★ v3.13.0: React Bits 式 Spotlight 氛围光——鼠标位置轻微改变聆听室顶光
+    let _spotRaf = 0;
+    window.addEventListener('pointermove', (e) => {
+      if (_spotRaf) return;
+      _spotRaf = requestAnimationFrame(() => {
+        _spotRaf = 0;
+        const x = Math.max(0, Math.min(100, (e.clientX / window.innerWidth) * 100)).toFixed(1);
+        const y = Math.max(0, Math.min(100, (e.clientY / window.innerHeight) * 100)).toFixed(1);
+        document.documentElement.style.setProperty('--sun-x', x + '%');
+        document.documentElement.style.setProperty('--sun-y', y + '%');
+      });
+    }, { passive: true });
   }
 
   // 暴露给 renderer.js 的极简钩子（仅读取状态 / 同步展示）

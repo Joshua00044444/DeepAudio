@@ -1,6 +1,6 @@
 # DeepAudio 文档索引
 
-> 当前版本：**v3.12.4**（2026-12-25）
+> 当前版本：**v3.13.0**（2026-12-25）
 > 文档根目录已按「产品 / 开发 / 设计 / 交接 / 归档」分类。新文档请放入对应目录并在本索引登记。
 
 ## 目录结构
@@ -16,15 +16,14 @@ docs/
 │   └── LOGIN-GUIDE.md        # 网易云登录指南（Puppeteer / Cookie / 二维码）
 ├── design/                   # 界面设计调研与评审
 │   ├── UI-REDESIGN-RESEARCH.md   # 界面风格调研（历史选型背景）
-│   └── UI-CONSOLE-REVIEW-v2.md   # v2 台面评审落地记录 + v2.2~v3.0 增量
+│   ├── UI-CONSOLE-REVIEW-v2.md   # v2 台面评审落地记录 + v2.2~v3.13 增量
+│   └── MOTIONSITES-EXPLORATION.md # MotionSites 启动特效与界面风格调研（v3.13.0）
 ├── handoffs/                 # 交接文档（按日期/版本）
-│   └── HANDOFF-2026-12-24-v3.12.4.md
-├── screenshots/              # 登录界面 / 过渡动画截图与演示视频（v3.12.3）
-│   ├── login-overlay-v3.12.3.png
-│   ├── login-overlay-v3.12.3-busy.png
-│   ├── login-overlay-v3.12.3-760.png
-│   ├── login-enter-1-tuning.png / login-enter-2-onair.png / login-enter-4-app.png
-│   └── login-enter-transition.mp4
+│   └── HANDOFF-2026-12-24-v3.13.0.md
+├── screenshots/              # 登录 / 过渡 / 开机动画 / v3.13 主题截图与视频
+│   ├── login-overlay-v3.12.3*.png / login-enter-*.png / login-enter-transition.mp4
+│   ├── boot-0-black-line.png ~ boot-5-mobile760.png / boot-sequence-preview.mp4
+│   └── v313-*.png            # 聆听室 / 登录页 / 雨天深夜皮肤 / 唱片墙
 └── archive/                  # 历史方案/分析/旧交接（只读参考）
     ├── BUGFIX-PLAN.md
     ├── CLI-DEVELOPMENT-PLAN.md
@@ -38,12 +37,13 @@ docs/
 
 | 我想了解 / 要做什么 | 先看 |
 | --- | --- |
-| 当前版本做到哪了、下一步做什么 | [`handoffs/HANDOFF-2026-12-24-v3.12.4.md`](./handoffs/HANDOFF-2026-12-24-v3.12.4.md) |
+| 当前版本做到哪了、下一步做什么 | [`handoffs/HANDOFF-2026-12-24-v3.13.0.md`](./handoffs/HANDOFF-2026-12-24-v3.13.0.md) |
 | 版本演进史、架构、API、模块、测试 | [`development/DEVELOPMENT.md`](./development/DEVELOPMENT.md) |
 | 产品需求与路线图 | [`product/REQUIREMENTS.md`](./product/REQUIREMENTS.md) |
 | 每个迭代的规约与验证清单 | [`product/UPDATE-LOOP.md`](./product/UPDATE-LOOP.md) |
 | 本轮电台界面改版细节（P0/P1/P2、歌词引擎） | [`design/UI-CONSOLE-REVIEW-v2.md`](./design/UI-CONSOLE-REVIEW-v2.md) |
 | 界面风格选型背景 | [`design/UI-REDESIGN-RESEARCH.md`](./design/UI-REDESIGN-RESEARCH.md) |
+| MotionSites 调研与 v3.13 主题来源 | [`design/MOTIONSITES-EXPLORATION.md`](./design/MOTIONSITES-EXPLORATION.md) |
 | 登录流程与故障排查 | [`development/LOGIN-GUIDE.md`](./development/LOGIN-GUIDE.md) |
 | 历史方案（已归档，不代表现状） | [`archive/`](./archive/) |
 

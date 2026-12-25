@@ -1331,6 +1331,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/style.css') return serveFile(res, 'style.css', 'text/css');
   if (url.pathname === '/renderer.js') return serveFile(res, 'renderer.js', 'application/javascript');
   if (url.pathname === '/console-ui.js') return serveFile(res, 'console-ui.js', 'application/javascript');
+  if (url.pathname === '/boot.js') return serveFile(res, 'boot.js', 'application/javascript');
   if (url.pathname === '/lyric-engine.js') return serveFile(res, 'lyric-engine.js', 'application/javascript');
   if (url.pathname === '/playback-intent.js') return serveFile(res, 'playback-intent.js', 'application/javascript');
   if (RENDERER_FONT_ROUTES[url.pathname]) {
