@@ -1,10 +1,10 @@
 # DeepAudio 个人 AI 电台 — 需求文档
 
-> 版本: v3.13.0  
+> 版本: v3.14.0  
 > 日期: 2026-12-25  
-> 文档状态: **v3.13.0 应用启动开机动画 + 阳光唱片聆听室主题已完成（单测 16 文件/94、v3 E2E 16、full E2E 20）；含 v3.12.0 界面大改版 / v3.12.1 面板收起 / v3.12.2 天气与顶栏修复 / v3.12.3 登录界面与入场动画 / v3.12.4 测试补课；v4.0.0 已取消，后续任务见交接文档**  
+> 文档状态: **v3.14.0 Murmur 真实场景系统（真实雨窗 / Galaxy 星空 / 流星 / 环境音 / 封面联动）已完成（单测 16 文件/95、v3 E2E 16、full E2E 20）；含 v3.12.0 界面大改版 / v3.12.1 面板收起 / v3.12.2 天气与顶栏修复 / v3.12.3 登录界面与入场动画 / v3.12.4 测试补课 / v3.13.0 启动开机动画与聆听室主题；v4.0.0 已取消，后续任务见交接文档**  
 > 对应开发文档: `../development/DEVELOPMENT.md`  
-> 交接文档: `../handoffs/HANDOFF-2026-12-24-v3.13.0.md`
+> 交接文档: `../handoffs/HANDOFF-2026-12-24-v3.14.0.md`
 
 ---
 
@@ -50,11 +50,26 @@
 | **v3.12.3** | **2026-12-25** | **界面增强** | **登录界面重做为「电台开机 / 连接网易云」双栏机壳（去 emoji、三步引导、状态 LED 四态、机械 START 键、响应式）；登录成功入场过渡：TUNING → ON AIR → 停顿约 300ms → 机壳退场 → 台面/手记分层滑入；演示视频 `docs/screenshots/login-enter-transition.mp4`** | ✅（新增自动化测试待补） |
 | **v3.12.4** | **2026-12-25** | **测试补课+Bug修复** | **歌词纯逻辑拆出 `lyric-engine.js` + 单测；新增 weather 单测；v3 E2E 扩至 16 用例（词幕/播放控制/频道浮层/面板收起/顶栏 1440–1024/登录过渡）；修复 `isWeatherUsable(null)` 误判、TTS 浏览器合成无 onend 卡死、歌词 rAF 隐藏/暂停空转** | ✅（测试补课完成） |
 | **v3.13.0** | **2026-12-25** | **体验增强（启动动效+主题）** | **启动开机动画（黑屏灯丝线 → 显示窗点亮 → 88→108 扫频 → LOCKING → ON AIR → 按登录态退场）；「阳光唱片聆听室」主题（Quietpress × Vinyl：天空蓝/苔藓绿/黑胶/Spotlight 环境光）；Murmur 雨天/深夜场景皮肤；Spindle 歌曲库封面墙（`#btn-songs-view`）；Vinyl Scrub 进度条黑胶手柄 + 惯性** | ✅（主题/动效自动化断言待补） |
+| **v3.14.0** | **2026-12-25** | **体验增强（真实场景皮肤）** | **Murmur 真实场景系统：雨天台真实雨窗（raindrop-fx WebGL2 雨滴 + 模糊封面远景/bokeh + 雨量三档 + 雨声/闪电）与深夜台真实星空（Galaxy shader vanilla 移植 + 215° 流星 + 弯月/夜虫）；SceneRenderer 双层 1.7s 过渡、懒加载/销毁、封面代理/取色、DPR≤1.5、hidden 暂停、自动降密、reduced-motion/无 WebGL 降级** | ✅（独立场景校验通过；常驻 E2E 断言待补） |
 | ~~v4.0.0~~ | ~~2027-01-15~~ | ~~架构升级~~ | ~~QQ 音乐等外部备选音源 Provider + 跨设备自动云同步~~ | ❌ 已取消（2026-12-24 用户决定） |
 
 ---
 
 ### 0.2 已发布版本明细
+
+#### v3.14.0 — Murmur 真实雨窗 / 星空场景系统（2026-12-25）
+
+**版本类型**：体验增强（场景皮肤升级）
+
+| 需求ID | 内容 | 状态 |
+|--------|------|------|
+| UI-018 | `SceneRenderer` + `#scene-stage`：三场景层结构、1.7s 交叉过渡、手动切换（无自动/跟随时间）、模块懒加载、切走销毁并释放 WebGL、加载竞态保护 | ✅ |
+| UI-019 | 雨天台真实雨窗：`raindrop-fx@1.0.8`（WebGL2）水滴物理；封面远景 blur 30px+ + 压暗 + bokeh；`#rain-intensity` 三档（细雨/中雨/大雨，`da_rain_intensity`）联动雨滴参数与雨声音量；20–40s 随机微闪电；面板水珠 | ✅ |
+| UI-020 | 深夜台真实星空：React Bits Galaxy shader vanilla WebGL2 移植（安静深夜参数 + 鼠标轻斥力）；每 8–15s 1 颗 215° 流星（上半屏、尾迹渐隐）；深空渐变 + 地平线雾光 + 8s 呼吸弯月 | ✅ |
+| UI-021 | 封面联动：`GET /api/cover?song_id=` 代理缓存；`updateNowPlaying` → `SceneRenderer.setTrack`；canvas 取色 → `--scene-accent*` 用于面板描边/进度条/雨窗色调（深夜降饱和）；切歌 2s 背景过渡 | ✅ |
+| UI-022 | 本地环境音：`rain-loop.wav` / `night-loop.wav`（12s 无缝循环）；首次用户手势前不播放；场景切换 1.7s crossfade、静音淡出、hidden 暂停、night 音量较中雨低 30% | ✅ |
+| UI-023 | 性能与降级：DPR≤1.5；hidden 暂停 WebGL/音频；FPS<45 自动降密；prefers-reduced-motion / 无 WebGL → 静态模糊封面 + CSS 雨丝 / CSS 星点；小玻璃件 blur(20px)（大面板 2/5px 偏差说明见设计文档） | ✅ |
+| DOC-002 | `docs/design/MURMUR-SCENES-v3.14.md`、对比/单场景/降级截图、文档与版本同步 | ✅ |
 
 #### v3.13.0 — 应用启动开机动画 + 阳光唱片聆听室主题（2026-12-25）
 
@@ -388,11 +403,12 @@
 | ✅ v3.12.3 | 2026-12-25 | 登录界面重做 + 入场动画 | 双栏电台机壳登录页（无 emoji / 三步 / LED 状态 / START 键）；TUNING → ON AIR → 停顿 → 机壳淡出 → 主界面分层入场；视频产出 | 模拟登录状态流转与时间线通过；视频 1440×900/30fps；自动化用例待补 |
 | ✅ v3.12.4 | 2026-12-25 | 测试补课 + 已知小问题修复 | `lyric-engine.js` 拆分 + 单测 7；weather 单测 5；v3 E2E 扩至 16；修复 isWeatherUsable(null)/TTS 看门狗/歌词 rAF 空转 | 单测 93/93、v3 E2E 16/16、full E2E 20/20；剩余缺口见交接文档 §3 |
 | ✅ v3.13.0 | 2026-12-25 | 启动开机动画 + 阳光唱片聆听室主题 | 黑屏 CRT 灯丝线 + 分段遥测刻度开机动画；Quietpress × Vinyl 聆听室主题；Murmur 场景皮肤；Spindle 封面墙；Vinyl Scrub 惯性；Spotlight 环境光 | 单测 94/94、v3 E2E 16/16（含 `body.dataset.scene`）、full E2E 20/20；截图与视频产出；主题/动效自动化断言待补 |
+| ✅ v3.14.0 | 2026-12-25 | Murmur 真实雨窗 / 星空场景系统 | raindrop-fx 雨窗 + 三档雨量 + 雨声/闪电；Galaxy 星空 + 流星 + 弯月/夜虫；SceneRenderer 双层过渡/懒加载/销毁；封面代理与取色；DPR/hidden/自动降密/reduced-motion/无 WebGL 降级 | 单测 95/95、v3 E2E 16/16、full E2E 20/20；独立 Puppeteer 场景检查通过；对比截图 `docs/screenshots/v314-scene-comparison.png`；场景常驻 E2E 断言待补 |
 | ✅ v3.12.x | 2026-12-25 | 测试补课 + 界面细节修复 | 歌词引擎/天气单测、新 UI E2E 扩至 16、天气/TTS/rAF 修复；界面不足持续记录 | 单测 94/94、v3 E2E 16/16、full E2E 20/20；已知不足见交接文档 §4 |
-| ⏳ 后续 | 待定 | 悬浮窗迷你播放器 / 移动端适配（登录界面 v3.12.3、启动动画 v3.13.0 已完成） | 见 `docs/handoffs/HANDOFF-2026-12-24-v3.13.0.md` §5（用户指定任务池） | 分阶段交付 |
+| ⏳ 后续 | 待定 | 悬浮窗迷你播放器 / 移动端适配（登录界面 v3.12.3、启动动画 v3.13.0、Murmur 真实场景 v3.14.0 已完成） | 见 `docs/handoffs/HANDOFF-2026-12-24-v3.14.0.md` §5（用户指定任务池）；场景跟进见 [`design/MURMUR-SCENES-v3.14.md`](../design/MURMUR-SCENES-v3.14.md) | 分阶段交付 |
 | ~~v4.0.0~~ | ~~2027-01-15~~ | ~~外部备选音源~~ | ~~抽象 `MusicSourceProvider`（NetEase 主源 + QQ 音乐备选）……~~ | ❌ 已取消（2026-12-24 用户决定，详见历史版本记录） |
 
-> 已完成：v3.5 桌面 GUI 增强（v3.9.0 补齐音量/进度/队列/Aurora，画像可视化改为 v3.11.2 电台历史统计）；原 v3.6 增量蒸馏随 v3.8.0 去蒸馏作废；v3.10.5 安全加固（Code Review 修复，2026-12-18）；v3.11.0 流式输出提前完成（2026-12-18，`chatStream` + say 增量解码器 + 整包兜底）；v3.11.1 场景/心情模板 + 探索度控制完成（2026-12-21，`scene-presets.js` + 候选池配额 + radio_sessions 持久化）；v3.11.2 电台历史统计可视化完成（2026-12-21，`radio-stats.js` 即时 SQL + 顶栏统计面板，守卫测试确保无蒸馏回归）；v3.11.3 讲解增强 + 歌名点播识别完成（2026-12-22，persona say 分级 + playNow + 截断修复安全网）；v3.11.4 讲解三档 + 流式 TTS + playNow 确认流完成（2026-12-24）；v3.12.0 界面大改版主体落地（2026-12-24，单测 81 用例 + v3 E2E 9 + full E2E 20 回归通过，新界面自动化覆盖待补）；v3.12.1 左侧台面收起/展开（`#btn-toggle-console` + `Ctrl+Alt+B` + 状态记忆）；v3.12.2 天气定位修复（ip-api + myip.ipip.net + Open-Meteo，去除「本地 未知 22°C」）+ 顶栏响应式修复（1021–1366px 0 重叠/0 溢出，单测 81 + E2E 9 + 20 全绿，新增自动化覆盖待补）；v3.12.3 登录界面重做（电台机壳双栏、去 emoji、三步引导、状态 LED、机械 START 键）+ 登录成功入场过渡（TUNING → ON AIR → 停顿约 300ms → 机壳淡出 → 台面/手记分层滑入，演示视频 `docs/screenshots/login-enter-transition.mp4`）；v3.12.4 测试补课（单测 16 文件/93 用例：歌词纯逻辑拆出 `lyric-engine.js` + 7 用例、weather 5 用例；v3 E2E 16 用例覆盖词幕/播放控制/频道浮层/面板收起/顶栏六档宽度/登录过渡；full E2E 20/20）+ 修复 `isWeatherUsable(null)` 误判、TTS 浏览器合成无 onend 看门狗、歌词 rAF 隐藏/暂停空转；v3.13.0 启动开机动画（`boot.js` 黑屏灯丝线 + 遥测刻度 + 按登录态退场）+「阳光唱片聆听室」主题（Quietpress × Vinyl：天空蓝/苔藓绿/黑胶实体/Spotlight 环境光）+ Murmur 雨天/深夜场景皮肤 + Spindle 歌曲库封面墙（`#btn-songs-view`）+ Vinyl Scrub 进度条黑胶手柄与惯性；单测 94/94、v3 E2E 16/16、full E2E 20/20。
+> 已完成：v3.5 桌面 GUI 增强（v3.9.0 补齐音量/进度/队列/Aurora，画像可视化改为 v3.11.2 电台历史统计）；原 v3.6 增量蒸馏随 v3.8.0 去蒸馏作废；v3.10.5 安全加固（Code Review 修复，2026-12-18）；v3.11.0 流式输出提前完成（2026-12-18，`chatStream` + say 增量解码器 + 整包兜底）；v3.11.1 场景/心情模板 + 探索度控制完成（2026-12-21，`scene-presets.js` + 候选池配额 + radio_sessions 持久化）；v3.11.2 电台历史统计可视化完成（2026-12-21，`radio-stats.js` 即时 SQL + 顶栏统计面板，守卫测试确保无蒸馏回归）；v3.11.3 讲解增强 + 歌名点播识别完成（2026-12-22，persona say 分级 + playNow + 截断修复安全网）；v3.11.4 讲解三档 + 流式 TTS + playNow 确认流完成（2026-12-24）；v3.12.0 界面大改版主体落地（2026-12-24，单测 81 用例 + v3 E2E 9 + full E2E 20 回归通过，新界面自动化覆盖待补）；v3.12.1 左侧台面收起/展开（`#btn-toggle-console` + `Ctrl+Alt+B` + 状态记忆）；v3.12.2 天气定位修复（ip-api + myip.ipip.net + Open-Meteo，去除「本地 未知 22°C」）+ 顶栏响应式修复（1021–1366px 0 重叠/0 溢出，单测 81 + E2E 9 + 20 全绿，新增自动化覆盖待补）；v3.12.3 登录界面重做（电台机壳双栏、去 emoji、三步引导、状态 LED、机械 START 键）+ 登录成功入场过渡（TUNING → ON AIR → 停顿约 300ms → 机壳淡出 → 台面/手记分层滑入，演示视频 `docs/screenshots/login-enter-transition.mp4`）；v3.12.4 测试补课（单测 16 文件/93 用例：歌词纯逻辑拆出 `lyric-engine.js` + 7 用例、weather 5 用例；v3 E2E 16 用例覆盖词幕/播放控制/频道浮层/面板收起/顶栏六档宽度/登录过渡；full E2E 20/20）+ 修复 `isWeatherUsable(null)` 误判、TTS 浏览器合成无 onend 看门狗、歌词 rAF 隐藏/暂停空转；v3.13.0 启动开机动画（`boot.js` 黑屏灯丝线 + 遥测刻度 + 按登录态退场）+「阳光唱片聆听室」主题（Quietpress × Vinyl：天空蓝/苔藓绿/黑胶实体/Spotlight 环境光）+ Murmur 雨天/深夜场景皮肤 + Spindle 歌曲库封面墙（`#btn-songs-view`）+ Vinyl Scrub 进度条黑胶手柄与惯性；单测 94/94、v3 E2E 16/16、full E2E 20/20；v3.14.0 Murmur 真实场景系统（雨天台 raindrop-fx 真实雨窗 + 模糊封面远景/bokeh + 三档雨量/雨声/闪电；深夜台 Galaxy 星空 vanilla 移植 + 215° 流星 + 弯月/夜虫；SceneRenderer 1.7s 双层过渡/懒加载/销毁；/api/cover 代理 + canvas 取色；DPR≤1.5、hidden 暂停、FPS 自动降密、reduced-motion/无 WebGL 降级；新增依赖 raindrop-fx@^1.0.8）；单测 95/95、v3 E2E 16/16、full E2E 20/20，独立场景检查通过。
 
 ---
 
@@ -555,6 +571,8 @@
 | DST-033 | TTS 浏览器合成看门狗 + 歌词 rAF 后台/暂停暂停 + isWeatherUsable 空值修复 | P1 | ✅ v3.12.4 |
 | DST-034 | 应用启动开机动画（黑屏灯丝线 → 显示窗点亮 → SIGNAL SCAN → LOCKING → ON AIR → 按登录态退场；reduced-motion；5s 兜底） | P1 | ✅ v3.13.0（自动化断言待补） |
 | DST-035 | 阳光聆听室主题 + Murmur 雨天/深夜场景皮肤 + Spindle 封面墙 + Vinyl Scrub 进度惯性 + Spotlight 环境光 | P1 | ✅ v3.13.0（自动化断言待补） |
+| DST-036 | Murmur 真实雨窗（raindrop-fx / 模糊封面+bokeh / 雨量三档 / 雨声 loop / 闪电）与真实星空（Galaxy shader / 流星 / 弯月 / 夜虫 loop） | P1 | ✅ v3.14.0（常驻 E2E 断言待补） |
+| DST-037 | 场景系统性能与降级（DPR≤1.5、hidden 暂停、FPS 自动降密、懒加载/销毁、reduced-motion/无 WebGL 降级、风格面板 2/5px 偏差记录） | P1 | ✅ v3.14.0 |
 
 ---
 

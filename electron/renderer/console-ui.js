@@ -514,6 +514,8 @@
       btn.title = state.muted ? '取消静音 (M)' : '静音 (M)';
     }
     syncVolumeKnob();
+    // ★ v3.14: 环境音（雨声/夜虫）跟随静音开关淡出/恢复
+    try { window.SceneRenderer?.setMuted?.(state.muted); } catch {}
     if (!silent) showToast(state.muted ? '已静音' : '已取消静音');
   }
 

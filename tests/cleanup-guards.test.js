@@ -105,7 +105,39 @@ describe('清理与文档校正守卫（v3.10.3）', () => {
     expect(doc).toMatch(/v3\.12\.4/);
     expect(doc).toMatch(/v3\.13\.0/);
     expect(doc).toMatch(/启动开机动画/);
+    expect(doc).toMatch(/v3\.14\.0/);
+    expect(doc).toMatch(/真实雨窗/);
     // v4.0.0（QQ 备选音源/云同步）已于 2026-12-24 由用户决定取消，不再要求排期
+  });
+
+  it('★ v3.14.0: Murmur 真实场景系统落地（SceneRenderer / 雨窗 / 星空 / 环境音 / 封面代理 / raindrop-fx）', () => {
+    const html = read('electron/renderer/index.html');
+    const main = read('electron/main.js');
+    const renderer = read('electron/renderer/renderer.js');
+    const consoleUi = read('electron/renderer/console-ui.js');
+    const sceneRenderer = read('electron/renderer/scene-renderer.js');
+    const rain = read('electron/renderer/scenes/rain-scene.js');
+    const midnight = read('electron/renderer/scenes/midnight-scene.js');
+    const pkg = JSON.parse(read('package.json'));
+    expect(html).toMatch(/id="scene-stage"/);
+    expect(html).toMatch(/id="scene-hud"/);
+    expect(html).toMatch(/id="rain-intensity"/);
+    expect(main).toMatch(/['"]\/api\/cover['"]/);
+    expect(main).toMatch(/\/scenes\/rain-scene\.js/);
+    expect(main).toMatch(/\/vendor\/raindrop-fx\.js/);
+    expect(renderer).toMatch(/SceneRenderer\?\.setTrack/);
+    expect(consoleUi).toMatch(/SceneRenderer\?\.setMuted/);
+    expect(sceneRenderer).toMatch(/dynamic import|import\(SCENE_URLS\[key\]\)/);
+    expect(sceneRenderer).toMatch(/da_rain_intensity/);
+    expect(sceneRenderer).toMatch(/prefers-reduced-motion/);
+    expect(rain).toMatch(/window\.RaindropFX/);
+    expect(rain).toMatch(/WEBGL_lose_context/);
+    expect(midnight).toMatch(/GALAXY_FRAGMENT/);
+    expect(midnight).toMatch(/meteorFly|meteor/);
+    expect(fs.existsSync(path.join(ROOT, 'electron/renderer/scenes/galaxy-shader.js'))).toBe(true);
+    expect(fs.existsSync(path.join(ROOT, 'electron/renderer/audio/rain-loop.wav'))).toBe(true);
+    expect(fs.existsSync(path.join(ROOT, 'electron/renderer/audio/night-loop.wav'))).toBe(true);
+    expect(pkg.dependencies['raindrop-fx']).toBeTruthy();
   });
 
   it('★ v3.13.0: 启动开机动画与聆听室主题落地（boot.js / 路由 / 场景皮肤 / 封面墙）', () => {

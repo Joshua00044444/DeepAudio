@@ -1,9 +1,9 @@
 # DeepAudio 更新迭代 Loop — v3.6 起的开发循环规约
 
-> 版本: v1.6（基于 v3.5.1 代码审查；迭代记录已更新至 v3.13.0，2026-12-25）
+> 版本: v1.7（基于 v3.5.1 代码审查；迭代记录已更新至 v3.14.0，2026-12-25）
 > 日期: 2026-12-25
 > 性质: 迭代开发循环规约 + 优先级 Backlog
-> 前置: `REQUIREMENTS.md`（需求）、`DEVELOPMENT.md`（版本演进史）；最新状态见 §7 迭代记录 #25
+> 前置: `REQUIREMENTS.md`（需求）、`DEVELOPMENT.md`（版本演进史）；最新状态见 §7 迭代记录 #26
 
 ---
 
@@ -114,7 +114,7 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 
 | 类别 | 命令/操作 | 预期 |
 |------|-----------|------|
-| 单测 | `npm run test:run` | 16 文件 / 94 用例全绿（lyric-engine / weather 单测 + v3.13.0 文档/启动守卫；歌词 DOM 渲染/真实切歌/真实登录仍未覆盖） |
+| 单测 | `npm run test:run` | 16 文件 / 95 用例全绿（lyric-engine / weather 单测 + v3.13.0/v3.14.0 文档与场景守卫；歌词 DOM 渲染/真实切歌/真实登录仍未覆盖） |
 | E2E | `npm run test:e2e` | 20 个用例全绿（自动启停服务、真实点击、截图、ASR fake mic；跑前确保 21370 空闲） |
 | E2E v3 | `npm run test:e2e:v3` | 16 个用例全绿（假登录 + 种子数据；含词幕/播放控制/频道/面板/顶栏/登录过渡/场景 dataset；自动等待开机遮罩结束） |
 | GUI 冒烟 | `npm start` → `curl localhost:21370/api/status` | HTTP 200 + JSON |
@@ -122,6 +122,7 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | 推荐链路 | GUI 输入"来点 Lo-Fi" | 1-3s 出 DJ 播报 + 3 张卡片；▶ 可播放 |
 | 界面走查（v3.12.0 起） | 词幕菜单/滚轮/键盘、三歌词模式、拖动 seek、上一首/循环/随机、静音、频道浮层、顶栏 1440–1020 多档宽度、面板收起/快捷键/刷新记忆/跳转展开、登录界面 busy/ok/error 状态与入场过渡（TUNING→ON AIR→停顿 300ms→退场→主界面） | 交互与布局符合设计记录；0 重叠 0 溢出；过渡时间线 hold≈734/exit≈1021/end≈1704ms；控制台无 pageerror |
 | 开机/主题走查（v3.13.0） | 启动黑屏灯丝线→扫频→ON AIR→已登录进台面/未登录进登录页、reduced-motion；雨天台/深夜台切换场景皮肤；歌曲库列表/封面墙切换与刷新记忆；进度条拖动松手惯性；登录页与空状态黑胶意象 | 开机序列与退场按登录态正确；场景皮肤切换不破布局；封面墙 1440 下 6 列、默认列表；拖动无回跳；控制台 0 pageerror |
+| 真实场景走查（v3.14.0） | 切雨天台：雨滴物理/模糊封面+bokeh/雨量三档/雨声首击后播放/静音/hidden/切歌 2s 过渡；切深夜台：Galaxy 星空/流星 8–15s/弯月/夜虫音量；切默认场景销毁并释放 WebGL；reduced-motion 与禁用 WebGL 降级 | 场景仅手动切换；首次手势前无音频；HUD 三档/持久化/音量联动；切走 2s 后 layer 为空；降级无报错；真机 60fps（低帧率自动 liteN） |
 | 天气 | `curl localhost:21370/api/weather` | 返回真实城市/天气/温度（如 `江苏 南京 晴 7°C`）；失败时 `available:false` 不伪造温度 |
 | 播放 | GUI ▶ / ⏮ / 循环 / 随机 | 正常出声、可 skip/pause/previous/replay |
 | 回归守卫 | 游客模式（跳过登录）切账号 | 数据不串扰；文档/死代码/密钥守卫通过 |
@@ -178,12 +179,14 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | #23 | v3.12.3 | 登录界面重做 + 登录成功入场动画 | `#login-overlay` 重做为双栏电台机壳：左侧格栅 + 橙色 Logo + 石板显示窗（READY/FM 88.0/TUNE IN/刻度指针），右侧三步引导 + 状态条 LED（idle/busy/ok/error）+ 机械 START 键 + 文字跳过链接；去 emoji、保留原 ids/轮询/取消流程；`runLoginEnterTransition()` 统一轮询成功/SSE `login-done`（防重入）：TUNING 扫频/扫描线 → ON AIR（LED 绿）→ 静止停顿 300ms → 机壳放大模糊淡出 + 台面/手记分层滑入；reduced-motion 压缩；CDP screencast + ffmpeg 产出演示视频 | 模拟登录状态流转与过渡时间线（hold≈734ms / exit≈1021ms / end≈1704ms）通过；`node --check renderer.js`；演示视频 1440×900 / 30fps / 6.5s（`docs/screenshots/login-enter-transition.mp4`）；`test:run` 81/81、`test:e2e:v3` 9/9、`test:e2e` 20/20（首次 18/20 为已知 TTS idle 偶发超时，重跑 20/20）；新增自动化测试待补 |
 | #24 | v3.12.4 | 测试补课 + 已知小问题修复 | 拆出 `electron/renderer/lyric-engine.js`（ESM + 浏览器全局，main.js 路由）并新增 7 用例单测；新增 weather 5 用例单测（mock fetch）；v3 E2E 扩至 16 用例（词幕/V3-11 循环随机静音/V3-12 频道浮层/V3-13 面板收起/V3-14 顶栏 1440–1024 六档/V3-15 登录过渡 mock/V3-16 错误检查）；修复 `isWeatherUsable(null)`（Number(null)=0 误判）、`speakWithBrowser` 看门狗（修复 TTS idle 卡死根因）、`lyricFrame` 隐藏/暂停跳过 | 单测 `npm run test:run` 16 文件/93 用例全绿；`test:e2e:v3` 16/16；`test:e2e` 20/20 首跑通过；`node --check` 通过；剩余缺口：歌词 DOM 拖拽/真实切歌/真实扫码/CSS 截图基线 |
 | #25 | v3.13.0 | 启动开机动画 + 阳光唱片聆听室主题 | 新增 `boot.js` + `#boot-overlay`（`/boot.js` 路由）：黑屏灯丝线→显示窗点亮→SIGNAL SCAN 88→108→LOCKING→ON AIR（分段遥测刻度）→按登录态退场（已登录进台面/未登录进登录机壳），5s 兜底 + reduced-motion；主题层（Quietpress × Vinyl）：天空蓝/苔藓绿/黑胶 token、登录页逆光太阳+黑胶+苔藓、`#console-vinyl` 旋转唱盘、空状态黑胶、鼠标环境顶光 `--sun-x/--sun-y`；`syncSceneUI()` 写 `body.dataset.scene`，rainy/midnight Murmur 蓝调玻璃皮肤；`#btn-songs-view` 列表/Spindle 封面墙（确定性 CSS 封面 + `da_songs_view`）；Vinyl Scrub 黑胶进度手柄 + 190ms 惯性；MotionSites 调研文档 | 单测 94/94（新增 v3.13.0 文档/启动守卫）、`test:e2e:v3` 16/16（V3-12 增 `body.dataset.scene` 断言）、`test:e2e` 20/20；E2E 增 `waitAppBootDone`；截图 `v313-*.png` / `boot-*.png`，视频 `boot-sequence-preview.mp4`；`node --check` 通过；剩余缺口：开机动画/封面墙/皮肤/惯性未入自动断言 |
+| #26 | v3.14.0 | Murmur 真实雨窗 / 星空场景系统 | 新增 `scene-renderer.js` + `#scene-stage`：手动切换触发的双层 1.7s 交叉过渡、模块动态 import 懒加载、切走 1.88s 销毁并 `WEBGL_lose_context` 释放、加载竞态保护、DPR≤1.5、hidden 暂停、FPS<45 自动降密（liteN）、reduced-motion/无 WebGL 降级；`scenes/rain-scene.js`：`raindrop-fx@^1.0.8` WebGL2 雨滴 + 封面模糊远景（blur≥30px/brightness .58/压暗/主色 soft-light/bokeh）+ 三档雨量 `#rain-intensity`（`da_rain_intensity`）+ 20–40s 微闪电 + `.glass-bead`；`scenes/midnight-scene.js` + `galaxy-shader.js`：React Bits Galaxy shader vanilla WebGL2 移植（安静参数 + 鼠标斥力）+ 流星 8–15s/215°（`meteor-overlay`）+ 弯月 8s 呼吸 + 地平线雾光；环境音 `audio/{rain,night}-loop.wav`（12s 合成循环，首击前不播、1.7s crossfade、雨量/静音/hidden 联动）；`/api/cover?song_id=` 代理缓存 + canvas 取色 `--scene-accent*`（深夜降饱和）+ 切歌 2s 分步重载背景（单 RaindropFX 实例规避 zogra 全局上下文花屏）；`scenes.css` 冷调玻璃面板/雨量 HUD；文档 `MURMUR-SCENES-v3.14.md` | 单测 95/95（新增 v3.14.0 场景守卫）；`test:e2e:v3` 16/16、`test:e2e` 20/20；独立 Puppeteer 检查：真实播放→封面→切歌、DPR2 canvas 2160×1350、雨量/静音/隐藏/快速切、销毁清空、reduced-motion 与 `--disable-webgl` 降级、流星可见；截图 `v314-scene-comparison.png` 等；剩余缺口：场景未入常驻 E2E、闪电节奏/真机 60fps 待实机确认、大面板 blur 2/5px 偏差 |
 
 **下一迭代排期**（对应 REQUIREMENTS §0.3）：
 
 - **v3.12.x 补课**：✅ 已完成主体（v3.12.4：歌词/天气单测、词幕/播放/频道/面板/顶栏/登录过渡 E2E）；剩余可补：歌词 DOM 渲染/拖拽 seek、真实 ended 切歌路径、真实扫码登录、CSS 截图基线。
 - **v3.13.0**：✅ 启动开机动画 + 阳光聆听室主题 / Murmur 场景皮肤 / Spindle 封面墙 / Vinyl Scrub / Spotlight 环境光已落地；剩余可补：开机动画/封面墙/皮肤/惯性的自动化断言与截图基线。
-- **后续任务池**（用户 2026-12-24 指定）：~~启动动画~~（v3.13.0 已完成）→ 悬浮窗小界面 → ~~网易云登录界面改版~~（v3.12.3 已完成主体）→ 移动端适配（详见 `docs/handoffs/HANDOFF-2026-12-24-v3.13.0.md` §5）。
+- **v3.14.0**：✅ Murmur 真实场景系统（雨窗/星空/流星/环境音/封面联动/降级）已落地；剩余可补：场景常驻 E2E、闪电节奏与真机 60fps 实测。
+- **后续任务池**（用户 2026-12-24 指定）：~~启动动画~~（v3.13.0 已完成）→ 悬浮窗小界面 → ~~网易云登录界面改版~~（v3.12.3 已完成主体）→ 移动端适配（详见 `docs/handoffs/HANDOFF-2026-12-24-v3.14.0.md` §5）。
 - ~~**v4.0.0（2027-01-15）**：QQ 音乐等外部备选音源 Provider + 跨设备云同步~~（❌ 2026-12-24 用户决定取消，后续任务待定）
 
 > 工程保障：已新增 `.github/workflows/ci.yml`（push/PR 自动跑单测；`workflow_dispatch` 可选 E2E，需配置 `DEEPSEEK_SECRETS_JSON` 与 `E2E_STATE_DB_B64` secrets，并上传 E2E 截图）。

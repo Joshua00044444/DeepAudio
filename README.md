@@ -30,7 +30,7 @@ npm start
 浏览器会自动打开 `http://localhost:21370`，登录网易云后即可使用。当前仅提供桌面 GUI 模式（CLI 版本已按规划移除）。
 
 - **文字对话**：底部输入框输入自然语言；可选择本次推荐数量（3 / 6 / 9 首）、**场景/心情模板**（自由台 / 通勤台 / 深夜台 / 雨天台 / 燃动台 / 专注台）与**探索度**（0 只听熟悉 → 100 大胆探索新音乐），选择会被记住并影响候选池构成与推荐风格
-- **v2 电台台面（v3.12.0 界面大改版 / v3.13.0 阳光聆听室主题）**：左侧触感模拟 Hi-Fi 电台机箱（显示舱 / ON AIR 三态 / 调谐刻度旋钮 / 机械开关 / 场景预设 / 播放控制 / 歌词屏）+ 右侧节目手记，两者始终同时展示；顶栏频道按钮悬停/点击切换场景电台；顶栏最左「切换面板」按钮（或 `Ctrl+Alt+B`）可收起/展开左栏，让手记占满整行；启动先播电台开机动画；雨天台/深夜台切换蓝调场景皮肤；歌曲库可切「封面墙」；进度条黑胶手柄带惯性拖动
+- **v2 电台台面（v3.12.0 界面大改版 / v3.13.0 阳光聆听室主题 / v3.14.0 Murmur 真实场景）**：左侧触感模拟 Hi-Fi 电台机箱（显示舱 / ON AIR 三态 / 调谐刻度旋钮 / 机械开关 / 场景预设 / 播放控制 / 歌词屏）+ 右侧节目手记，两者始终同时展示；顶栏频道按钮悬停/点击切换场景电台；顶栏最左「切换面板」按钮（或 `Ctrl+Alt+B`）可收起/展开左栏，让手记占满整行；启动先播电台开机动画；雨天台为「真实雨窗」（raindrop-fx 雨滴 + 专辑封面模糊远景/bokeh + 雨量三档 + 雨声/微闪电），深夜台为「真实星空」（Galaxy 星空 + 215° 流星 + 弯月 + 夜虫），封面主色联动玻璃面板/进度条；歌曲库可切「封面墙」；进度条黑胶手柄带惯性拖动。
 - **歌词屏「词幕」**：真实 LRC 歌词同步，三种呈现（流式卡拉OK走带 / 台阶居中三行 / 族群短语旗群）；单键词幕支持菜单、滚轮、键盘循环切换并记忆；支持点击/拖拽歌词 seek
 - **播放控制增强**：进度条点击与拖动 seek、上一首、单曲循环、随机播放（当前曲属于推荐批次时在批次内随机）、静音模式（同步 TTS/朗读与音量旋钮）
 - **语音对话**：点击 🎤 开始说话，再次点击结束 → DeepSeek ASR 识别并自动发送 → AI 回答自动通过 DeepSeek TTS 朗读（🔊 可开关）
@@ -162,7 +162,7 @@ deepaudio/
 │   ├── product/               #   需求（REQUIREMENTS.md）与迭代规约（UPDATE-LOOP.md）
 │   ├── development/           #   开发文档（DEVELOPMENT.md）与登录指南（LOGIN-GUIDE.md）
 │   ├── design/                #   界面调研与台面评审记录
-│   ├── handoffs/              #   交接文档（当前：HANDOFF-2026-12-24-v3.13.0.md）
+│   ├── handoffs/              #   交接文档（当前：HANDOFF-2026-12-24-v3.14.0.md）
 │   └── archive/               #   历史方案/分析/旧交接
 ├── config/
 │   ├── secrets.json           # DeepSeek API Key（gitignore，不进仓库）
@@ -178,7 +178,7 @@ deepaudio/
 │       ├── renderer.js        # 前端逻辑（fetch + SSE + HTML5 Audio + 流式播报气泡 + 语音对话）
 │       ├── style.css          # v2 视觉体系 + 歌词三渲染器 + 响应式
 │       └── fonts/             # 自托管 woff2 字体（Space Grotesk / Inter / JetBrains Mono）
-├── tests/                     # vitest 单元测试（16 文件/94 用例）+ tests/e2e 可重复浏览器回归脚本
+├── tests/                     # vitest 单元测试（16 文件/95 用例）+ tests/e2e 可重复浏览器回归脚本
 ├── layer1-external/           # 第一层：外部上下文
 │   ├── ncm/                   # 网易云账号对接（登录/同步/单飞同步服务/每日推荐/cookie）
 │   ├── brain/                 # DeepSeek API 封装（对话 chatStream 流式/整包 / ASR / TTS）
@@ -227,12 +227,12 @@ deepaudio/
 ## 测试
 
 ```bash
-npm run test:run      # 单元测试（vitest，16 文件 / 94 用例）
+npm run test:run      # 单元测试（vitest，16 文件 / 95 用例）
 npm run test:e2e      # 可重复浏览器 E2E（20 用例，自动启停服务/备份恢复 state.db/真实点击/截图）
 npm run test:e2e:v3   # v3 专项 E2E（16 用例，假登录+种子数据，无需真实账号与 API Key）
 ```
 
-> ✅ v3.12.4 已补齐歌词纯逻辑/天气单测与词幕/播放控制/频道浮层/面板收起/顶栏六档/登录过渡 E2E；v3.13.0 新增启动开机动画与阳光聆听室主题/场景皮肤/唱片墙（E2E 仅等待开机结束 + 场景 data-scene 断言）；仍缺歌词 DOM 渲染/拖拽 seek、真实 ended 切歌、真实扫码登录、封面墙/主题截图基线。
+> ✅ v3.12.4 已补齐歌词纯逻辑/天气单测与词幕/播放控制/频道浮层/面板收起/顶栏六档/登录过渡 E2E；v3.13.0 新增启动开机动画与阳光聆听室主题/场景皮肤/唱片墙；v3.14.0 新增场景守卫（95 用例）并升级 Murmur 真实雨窗/星空（独立 Puppeteer 检查，未入常驻 E2E）；仍缺歌词 DOM 渲染/拖拽 seek、真实 ended 切歌、真实扫码登录、封面墙/主题/场景截图基线与场景常驻 E2E。
 
 E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifacts/`（已 gitignore）。
 
@@ -240,7 +240,7 @@ E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifac
 
 工作流：`.github/workflows/ci.yml`
 
-- **push / pull_request**：自动运行 `npm ci` + `npm run test:run`（94 个单测用例）。
+- **push / pull_request**：自动运行 `npm ci` + `npm run test:run`（95 个单测用例）。
 - **可选 E2E**：手动触发 `workflow_dispatch` 并勾选 `run_e2e=true`，需在仓库 Secrets 配置：
   - `DEEPSEEK_SECRETS_JSON`：`config/secrets.json` 的完整 JSON 内容（DeepSeek API Key / Base URL / Model）
   - `E2E_STATE_DB_B64`：本机已登录 `layer2-local-brain/state.db` 的 base64（⚠️ 含网易云 Cookie 明文，仅用于自动登录与同步；请仅在私有仓库配置）
@@ -251,8 +251,9 @@ E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifac
 
 ## 版本
 
-当前版本：**v3.13.0**（2026-12-25）
+当前版本：**v3.14.0**（2026-12-25）
 
+- **v3.14.0** Murmur 真实场景系统：雨天台升级「真实雨窗」（`raindrop-fx` WebGL2 雨滴 + 专辑封面模糊远景/bokeh + 雨量三档滑杆 + 本地雨声 + 随机微闪电）；深夜台升级「真实星空」（React Bits Galaxy shader 的 vanilla WebGL2 移植 + 每 8–15s 一颗 215° 流星 + 弯月呼吸光晕 + 本地夜虫/微风）；`SceneRenderer` 统一 1.7s 双层过渡、懒加载/销毁、DPR≤1.5、hidden 暂停、FPS 自动降密、reduced-motion / 无 WebGL 降级；`/api/cover` 封面代理 + canvas 取色联动面板/进度条；对比截图 `docs/screenshots/v314-scene-comparison.png`，设计详见 `docs/design/MURMUR-SCENES-v3.14.md`。新增依赖 `raindrop-fx@^1.0.8`
 - **v3.13.0** 开机动画 + 阳光唱片聆听室主题：启动黑屏灯丝线 → 显示窗点亮 → 88→108 扫频 → LOCKING → ON AIR → 按登录态退场（已登录进台面 / 未登录进登录机壳）；晴天天空蓝/苔藓绿/黑胶实体融入陶瓷台面与登录页；雨天台/深夜台切换 Murmur 蓝调玻璃皮肤；歌曲库新增「封面墙」（`#btn-songs-view`，列表仍为默认）；进度条黑胶手柄 + 松手惯性（Vinyl Scrub）；鼠标环境顶光（Spotlight）。截图见 `docs/screenshots/v313-*.png` 与 `boot-*.png`，调研见 `docs/design/MOTIONSITES-EXPLORATION.md`
 - **v3.12.4** 测试补课 + 小问题修复：拆出 `lyric-engine.js` 并补歌词/天气单测（16 文件/93 用例）；v3 E2E 扩至 16 用例（词幕/播放控制/频道/面板/顶栏六档/登录过渡）；修复 `isWeatherUsable(null)`、TTS 浏览器合成看门狗、歌词 rAF 空转
 - **v3.12.3** 登录界面重做 + 入场动画：登录页改为电台开机双栏机壳（去 emoji、三步引导、状态 LED、机械 START 键）；登录成功后 `TUNING → ON AIR → 停顿一拍 → 机壳淡出 → 台面/手记滑入`，含演示视频 `docs/screenshots/login-enter-transition.mp4`
@@ -266,7 +267,7 @@ E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifac
 - **v3.11.0** 流式输出：DJ 播报首句 <1.5s 上屏，流式失败自动回退整包模式
 - **v3.10.5** 安全加固：回环绑定、音频代理白名单（SSRF）、注入转义、备份事务化、死代码清理
 
-详见 [`docs/development/DEVELOPMENT.md`](docs/development/DEVELOPMENT.md) 完整版本演进史，以及 [`docs/handoffs/HANDOFF-2026-12-24-v3.13.0.md`](docs/handoffs/HANDOFF-2026-12-24-v3.13.0.md) 最新交接与任务池；文档总索引见 [`docs/README.md`](docs/README.md)。
+详见 [`docs/development/DEVELOPMENT.md`](docs/development/DEVELOPMENT.md) 完整版本演进史，以及 [`docs/handoffs/HANDOFF-2026-12-24-v3.14.0.md`](docs/handoffs/HANDOFF-2026-12-24-v3.14.0.md) 最新交接与任务池；文档总索引见 [`docs/README.md`](docs/README.md)。
 
 ---
 

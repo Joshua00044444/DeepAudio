@@ -2,8 +2,8 @@
 
 > 日期: 2026-12-24
 > 范围: `electron/renderer/` 真实界面（v2「触感模拟 Hi-Fi 电台台面 × 节目手记」）
-> 状态: P0 与 P1 已全部落地并通过回归；v2.2~v3.0 增量已随 **v3.12.0** 发布；v3.12.4 已补界面自动化回归；v3.13.0 已落地启动开机动画与「阳光唱片聆听室」主题；P2 与加分项留待后续迭代
-> 交接文档: [`../handoffs/HANDOFF-2026-12-24-v3.13.0.md`](../handoffs/HANDOFF-2026-12-24-v3.13.0.md)
+> 状态: P0 与 P1 已全部落地并通过回归；v2.2~v3.0 增量已随 **v3.12.0** 发布；v3.12.4 已补界面自动化回归；v3.13.0 已落地启动开机动画与「阳光唱片聆听室」主题；v3.14.0 已将 Murmur 皮肤升级为真实雨窗 / 星空场景（见 [`MURMUR-SCENES-v3.14.md`](./MURMUR-SCENES-v3.14.md)）；P2 与加分项留待后续迭代
+> 交接文档: [`../handoffs/HANDOFF-2026-12-24-v3.14.0.md`](../handoffs/HANDOFF-2026-12-24-v3.14.0.md)
 
 ## 背景
 
@@ -101,23 +101,34 @@ v2 真实界面迁移后，收到一轮实机评审，按 P0（硬伤）/ P1（�
 - **Vinyl Scrub**：进度手柄黑胶化 + 播放旋转；拖动松手按末速 190ms 惯性滑行（`coasting`，±0.18 限制），保留点击 seek 与防回跳。
 - **验证**：单测 16 文件/94 用例（含 v3.13.0 守卫）；v3 E2E 16/16（V3-12 增加 `body.dataset.scene` 断言、`waitAppBootDone` 适配开机遮罩）；full E2E 20/20；截图 `docs/screenshots/v313-*.png`、`boot-*.png`、`boot-sequence-preview.mp4`。
 
+### v3.14.0 增量（2026-12-25 Murmur 真实场景系统）
+
+- **场景架构**：`scene-renderer.js` 管理 `#scene-stage` 双层（1.7s 交叉过渡）、模块懒加载/销毁、WebGL 上下文释放、DPR≤1.5、`document.hidden` 暂停、FPS<45 自动降密、加载竞态保护；仅手动切换雨天台/深夜台触发。
+- **雨天台**：`scenes/rain-scene.js` + `raindrop-fx@1.0.8` WebGL2 雨滴；远景 = 封面（`/api/cover?song_id=`）放大 + blur 30px+ + 压暗 + 主色叠加 + bokeh；雨量三档滑杆 `#rain-intensity`（细雨/中雨/大雨，`da_rain_intensity`）联动雨滴参数与 `/audio/rain-loop.wav` 音量；20–40s 微闪电；`.glass-bead` 面板水珠；降级为静态封面 canvas + CSS 雨丝。
+- **深夜台**：`scenes/midnight-scene.js` + `scenes/galaxy-shader.js`（React Bits Galaxy shader vanilla WebGL2 移植，安静深夜参数 + 鼠标轻斥力）；每 8–15s 一颗 215° 流星（`body > .meteor-overlay` 在玻璃之上）；弯月 8s 呼吸光晕 + 地平线雾光 + `/audio/night-loop.wav`（较中雨低 30%）；降级为 CSS 星点 + 闪烁。
+- **封面联动**：canvas 取色 → `--scene-accent*` 用于面板描边、进度条、雨窗色调（深夜降饱和）；切歌 2s 分步重载背景（单 RaindropFX 实例，避免 zogra 全局上下文花屏）。
+- **玻璃面板**：`scenes.css` 冷调玻璃/内发光描边/深色磨砂卡片与浅色文字；HUD/输入框/浮层 `blur(20px) saturate(1.2)`；大面板因全屏覆盖改用 `blur(2px)`/`blur(5px)` 以便物理层可见（偏差与理由见设计文档 §6）。
+- **验证**：单测 16 文件/95 用例；v3 E2E 16/16；full E2E 20/20；独立 Puppeteer 场景检查（真实播放→封面→切歌、DPR、雨量/静音/隐藏、快速切、销毁、reduced-motion/无 WebGL 降级、流星）；截图 `docs/screenshots/v314-scene-comparison.png`、`v314-rainy-window.png`、`v314-midnight-galaxy.png`、`v314-*-fallback.png`。
+
 ## 验证
 
-- `npm run test:run`: 94 / 94 通过（16 文件，含 v3.13.0 文档/启动守卫）
+- `npm run test:run`: 95 / 95 通过（16 文件，含 v3.13.0 文档/启动守卫 + v3.14.0 场景守卫）
 - `npm run test:e2e:v3`: 16 / 16 通过
 - `npm run test:e2e`: 20 / 20 通过
-- 手动验证：ON AIR 三态、换台/旋钮/静音联动、歌词三样式与真实 LRC 同步、词幕菜单/滚轮/键盘切换耗时 ms 级、流式逐字填色+固定40%播放头+走带、台阶三行居中/三角播放头/点击 seek、族群当前旗唯一描边+点击 seek、credit/间奏状态、进度拖动至 70% 且不回调、单曲循环立即重播、随机播放命中推荐批次歌曲、`/api/lyric` 返回、频道按钮悬停浮层与切换同步、1440/1280/1100 顶栏同高无重叠、800px 下双栏同时展示且定位跳转可用、无横向溢出与控制台错误；v3.13.0：开机黑屏→扫频→ON AIR→已登录/未登录退场、reduced-motion、雨天/深夜皮肤、封面墙切换与 100 项/6 列、进度惯性、登录页/空状态黑胶场景截图走查均无 pageerror。
+- 手动验证：ON AIR 三态、换台/旋钮/静音联动、歌词三样式与真实 LRC 同步、词幕菜单/滚轮/键盘切换耗时 ms 级、流式逐字填色+固定40%播放头+走带、台阶三行居中/三角播放头/点击 seek、族群当前旗唯一描边+点击 seek、credit/间奏状态、进度拖动至 70% 且不回调、单曲循环立即重播、随机播放命中推荐批次歌曲、`/api/lyric` 返回、频道按钮悬停浮层与切换同步、1440/1280/1100 顶栏同高无重叠、800px 下双栏同时展示且定位跳转可用、无横向溢出与控制台错误；v3.13.0：开机黑屏→扫频→ON AIR→已登录/未登录退场、reduced-motion、雨天/深夜皮肤、封面墙切换与 100 项/6 列、进度惯性、登录页/空状态黑胶场景截图走查均无 pageerror；v3.14.0：真实雨窗/星空、雨量三档与雨声、首击前静音、静音/hidden/切歌过渡、降级与流星截图走查无 pageerror。
 
 ## 后续待办（P2 / 加分项，未在本轮实现）
 
 - **P2-8 个性化台**：用已有 `radio_sessions.style` / 最近推荐 `reason` 做动态副标题；长按预设键自定义台（需要新交互与持久化）。
-- **P2-9 夜间主题**：v3.13.0 已为深夜台/雨天台增加 Murmur 场景皮肤（冷调玻璃纸页 + 深夜星空/蓝调雨窗），但仍是场景联动而非全局深色机箱 token / 自动日切换；如需全局夜间模式可继续。
+- **P2-9 夜间主题**：v3.13.0 已为深夜台/雨天台增加 Murmur 场景皮肤，v3.14.0 升级为真实雨窗 / Galaxy 星空（见设计文档 `MURMUR-SCENES-v3.14.md`），但仍是手动场景联动而非全局深色机箱 token / 自动日切换；如需全局夜间模式可继续。
 - **加分项**：UP NEXT 展示推荐理由（需队列携带 `reason`）；收藏/跳过升级机械反馈键（现有 `#btn-like` / `#btn-dislike` 已有反馈 API，可改外观）。
 
 ## 涉及文件
 
 - `electron/renderer/index.html`：台面显示舱重构、视图切换入口、旋钮量程、场景选项文案统一、开机遮罩、登录场景、`#console-vinyl`、`#btn-songs-view`
 - `electron/renderer/boot.js`（v3.13.0）：启动开机动画（黑屏灯丝线/扫频/ON AIR/按登录态退场）
+- `electron/renderer/scene-renderer.js` + `scenes/*.js` + `scenes.css` + `audio/*.wav`（v3.14.0）：Murmur 真实场景系统（雨窗/星空/环境音/降级）
+- `docs/design/MURMUR-SCENES-v3.14.md`（v3.14.0）：场景系统设计、参数、依赖与偏差
 - `electron/renderer/style.css`：三态 ON AIR、机械开关、视图切换、曲目主角排版、范围标识；v3.13.0 聆听室主题/Murmur 场景皮肤/Spindle 封面墙/Vinyl Scrub
 - `electron/renderer/console-ui.js`：三态状态机、非互斥定位跳转、静音/音量联动、歌词引擎（LRC 解析/三样式/同步/缓存）、场景 dataset、环境顶光、唱盘旋转
 - `electron/renderer/renderer.js`：LLM 编排中状态钩子、开关状态类、静音 TTS 支持、登录过渡、boot 接入、封面墙、进度惯性

@@ -5,8 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>DeepAudio</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="scenes.css">
 </head>
 <body>
+
+<!-- Scene Stage — v3.14 Murmur 真实场景皮肤（雨窗 / 星空双层交叉过渡；默认透明露出聆听室） -->
+<div id="scene-stage" class="scene-stage" aria-hidden="true">
+  <div class="scene-layer scene-layer-rainy" data-layer="rainy"></div>
+  <div class="scene-layer scene-layer-midnight" data-layer="midnight"></div>
+</div>
+<!-- 雨天台雨量控制（仅 rainy 场景显示） -->
+<div id="scene-hud" class="scene-hud" role="group" aria-label="雨量" data-level="1">
+  <div class="scene-hud-head">
+    <span class="scene-hud-label">RAIN · 雨量</span>
+    <output id="rain-intensity-label" for="rain-intensity">中雨</output>
+  </div>
+  <input id="rain-intensity" class="rain-range" type="range" min="0" max="2" step="1" value="1" aria-label="雨量档位" title="雨量：细雨 / 中雨 / 大雨">
+  <div class="rain-ticks" aria-hidden="true"><span>细雨</span><span>中雨</span><span>大雨</span></div>
+</div>
 
 <!-- SVG icon definitions -->
 <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -78,7 +94,7 @@
     <div class="boot-bottom">
       <span class="boot-led-line" id="boot-bottom-line"><i></i><b id="boot-bottom-state">STANDBY</b></span>
       <span class="boot-progress"><i id="boot-progress-bar"></i></span>
-      <span class="boot-code">REV 3.13.0</span>
+      <span class="boot-code">REV 3.14.0</span>
     </div>
   </div>
 </div>
@@ -535,6 +551,7 @@
 <script src="boot.js"></script>
 <script type="module" src="/lyric-engine.js"></script>
 <script src="playback-intent.js"></script>
+<script src="scene-renderer.js"></script>
 <script src="renderer.js"></script>
 <script src="console-ui.js"></script>
 </body>

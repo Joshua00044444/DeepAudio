@@ -102,6 +102,24 @@ function serveBinaryFile(res, path, contentType) {
   }
 }
 
+// ★ v3.14: 仅从固定 node_modules 相对路径提供浏览器端依赖（如 raindrop-fx UMD bundle）
+function serveVendorFile(res, relPath, contentType) {
+  const fullPath = join(__dirname, '..', 'node_modules', relPath);
+  if (existsSync(fullPath)) {
+    res.writeHead(200, { 'Content-Type': contentType, 'Cache-Control': 'public, max-age=86400' });
+    res.end(readFileSync(fullPath));
+  } else {
+    res.writeHead(404);
+    res.end('Not found');
+  }
+}
+
+// ★ v3.14: 专辑封面代理缓存（song_id → 图片字节），供雨天雨窗远景与取色使用
+const _coverCache = new Map();
+function _validCoverUploadHost(hostname) {
+  return /(^|\.)(music\.126\.net|126\.net|nos\.netease\.com)$/i.test(String(hostname || ''));
+}
+
 const RENDERER_FONT_ROUTES = {
   '/fonts/inter-latin.woff2': 'inter-latin.woff2',
   '/fonts/jetbrains-mono-latin.woff2': 'jetbrains-mono-latin.woff2',
@@ -1145,6 +1163,52 @@ async function handleAPI(req, res, body) {
       }
     }
 
+    // ★ v3.14: 专辑封面代理（同源 → 可供前景 canvas 取色，且避免第三方图片 CORS）
+    if (path === '/api/cover') {
+      const songId = String(url.searchParams.get('song_id') || '').trim();
+      if (!/^\d+$/.test(songId)) { res.writeHead(404); res.end(); return; }
+      const cached = _coverCache.get(songId);
+      if (cached) {
+        res.writeHead(200, { 'Content-Type': cached.ct, 'Cache-Control': 'public, max-age=86400', 'Access-Control-Allow-Origin': '*' });
+        return res.end(cached.buf);
+      }
+      try {
+        const { getSongDetail } = await import('../layer1-external/music/netease.js');
+        const songs = await getSongDetail([songId]);
+        const s = songs?.[0] || {};
+        const pic = s.al?.picUrl || s.album?.picUrl || '';
+        let target = null;
+        try { target = new URL(String(pic).replace(/^http:/i, 'https:')); } catch { target = null; }
+        if (!target || !_validCoverUploadHost(target.hostname)) { res.writeHead(404); res.end(); return; }
+        const candidates = [target.href];
+        if (/^http:/i.test(String(pic))) candidates.push(String(pic));
+        let upstream = null;
+        for (const c of candidates) {
+          try {
+            const r = await fetch(c, {
+              signal: AbortSignal.timeout(8000),
+              headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/' },
+            });
+            if (r.ok) { upstream = r; break; }
+          } catch { /* try next */ }
+        }
+        if (!upstream) { res.writeHead(404); res.end(); return; }
+        const ct = upstream.headers.get('content-type') || 'image/jpeg';
+        if (!ct.startsWith('image/')) { res.writeHead(404); res.end(); return; }
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        _coverCache.set(songId, { buf, ct });
+        if (_coverCache.size > 160) {
+          const firstKey = _coverCache.keys().next().value;
+          _coverCache.delete(firstKey);
+        }
+        res.writeHead(200, { 'Content-Type': ct, 'Cache-Control': 'public, max-age=86400', 'Access-Control-Allow-Origin': '*' });
+        return res.end(buf);
+      } catch (e) {
+        logger.warn('cover: failed', { songId, error: e.message });
+        res.writeHead(404); res.end(); return;
+      }
+    }
+
     // ★ v3.10.0/v3.10.3: 相似歌曲（种子电台）
     if (path === '/api/similar') {
       const songId = url.searchParams.get('song_id');
@@ -1329,11 +1393,20 @@ const server = http.createServer((req, res) => {
   // Static files
   if (url.pathname === '/' || url.pathname === '/index.html') return serveFile(res, 'index.html', 'text/html');
   if (url.pathname === '/style.css') return serveFile(res, 'style.css', 'text/css');
+  if (url.pathname === '/scenes.css') return serveFile(res, 'scenes.css', 'text/css');
   if (url.pathname === '/renderer.js') return serveFile(res, 'renderer.js', 'application/javascript');
   if (url.pathname === '/console-ui.js') return serveFile(res, 'console-ui.js', 'application/javascript');
   if (url.pathname === '/boot.js') return serveFile(res, 'boot.js', 'application/javascript');
   if (url.pathname === '/lyric-engine.js') return serveFile(res, 'lyric-engine.js', 'application/javascript');
   if (url.pathname === '/playback-intent.js') return serveFile(res, 'playback-intent.js', 'application/javascript');
+  // ★ v3.14: 场景渲染器（SceneRenderer + 懒加载雨窗/星空模块/音频/raindrop-fx）
+  if (url.pathname === '/scene-renderer.js') return serveFile(res, 'scene-renderer.js', 'application/javascript');
+  if (url.pathname === '/scenes/rain-scene.js') return serveFile(res, 'scenes/rain-scene.js', 'application/javascript');
+  if (url.pathname === '/scenes/midnight-scene.js') return serveFile(res, 'scenes/midnight-scene.js', 'application/javascript');
+  if (url.pathname === '/scenes/galaxy-shader.js') return serveFile(res, 'scenes/galaxy-shader.js', 'application/javascript');
+  if (url.pathname === '/audio/rain-loop.wav') return serveBinaryFile(res, 'audio/rain-loop.wav', 'audio/wav');
+  if (url.pathname === '/audio/night-loop.wav') return serveBinaryFile(res, 'audio/night-loop.wav', 'audio/wav');
+  if (url.pathname === '/vendor/raindrop-fx.js') return serveVendorFile(res, 'raindrop-fx/bundle/index.js', 'application/javascript');
   if (RENDERER_FONT_ROUTES[url.pathname]) {
     return serveBinaryFile(res, 'fonts/' + RENDERER_FONT_ROUTES[url.pathname], 'font/woff2');
   }

@@ -529,6 +529,8 @@ async function api(path, data) {
 // Now Playing
 // ---------------------------------------------------------------------------
 function updateNowPlaying(s) {
+  // ★ v3.14: 场景皮肤跟随当前曲目（雨天雨窗远景封面 / 封面主色 → 玻璃面板与进度条强调色）
+  try { window.SceneRenderer?.setTrack?.(s.current || null); } catch {}
   if (!s.current) {
     $('#track-title').textContent = 'DeepAudio';
     $('#track-artist').textContent = s.state === 'idle' ? '准备就绪' : s.state;

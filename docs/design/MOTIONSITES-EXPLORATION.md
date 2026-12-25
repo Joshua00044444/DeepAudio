@@ -1,6 +1,6 @@
 # MotionSites 探索记录 — v3.13.0 启动特效与界面风格候选
 
-> ✅ **状态（2026-12-25）**：本文推荐方案已落地为 v3.13.0——启动动画取 CRT + Uplink Loader 机制；界面采用 Quietpress（Audio Showcase）× Vinyl 的「阳光唱片聆听室」主方向；Murmur 作为雨天/深夜场景皮肤；Spindle 封面墙（`#btn-songs-view`）；DawnUI Vinyl Scrub 进度条惯性；React Bits Spotlight 式鼠标环境顶光。落地说明见 [`handoffs/HANDOFF-2026-12-24-v3.13.0.md`](../handoffs/HANDOFF-2026-12-24-v3.13.0.md) §1.6 与 [`UI-CONSOLE-REVIEW-v2.md`](./UI-CONSOLE-REVIEW-v2.md)「v3.13.0 增量」。
+> ✅ **状态（2026-12-25）**：本文推荐方案已落地为 v3.13.0——启动动画取 CRT + Uplink Loader 机制；界面采用 Quietpress（Audio Showcase）× Vinyl 的「阳光唱片聆听室」主方向；Murmur 作为雨天/深夜场景皮肤；Spindle 封面墙（`#btn-songs-view`）；DawnUI Vinyl Scrub 进度条惯性；React Bits Spotlight 式鼠标环境顶光。v3.14.0 进一步把 Murmur 场景皮肤升级为真实雨窗（raindrop-fx）与真实星空（Galaxy shader vanilla 移植 + 流星），见 [`MURMUR-SCENES-v3.14.md`](./MURMUR-SCENES-v3.14.md)。落地说明见 [`handoffs/HANDOFF-2026-12-24-v3.14.0.md`](../handoffs/HANDOFF-2026-12-24-v3.14.0.md) §1.6/§1.7 与 [`UI-CONSOLE-REVIEW-v2.md`](./UI-CONSOLE-REVIEW-v2.md)「v3.13.0 / v3.14.0 增量」。
 
 > 日期：2026-12-25
 > 来源：[MotionSites](https://motionsites.org/)（Website / App / Sections / Motion / Loader 目录）
