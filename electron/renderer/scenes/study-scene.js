@@ -112,13 +112,22 @@ export async function create(api) {
   root.className = 'study-scene';
   root.innerHTML = `
     <div class="study-bg-layers"></div>
-    <canvas class="study-aurora" aria-hidden="true"></canvas>
     <div class="study-aurora-fallback" aria-hidden="true"></div>
     <canvas class="study-dust" aria-hidden="true"></canvas>
   `;
-  layer.appendChild(root);
   const bgLayers = root.querySelector('.study-bg-layers');
-  const auroraCanvas = root.querySelector('.study-aurora');
+  const auroraCanvas = document.createElement('canvas');
+  auroraCanvas.className = 'study-aurora';
+  auroraCanvas.setAttribute('aria-hidden', 'true');
+  {
+    // 插入 DOM 前先定好初始低分辨率尺寸，避免挂载后设置 canvas.width 触发同步重绘
+    const vw = Math.max(1, window.innerWidth || 1280), vh = Math.max(1, window.innerHeight || 800);
+    const w = Math.min(680, Math.max(360, Math.round(vw * 0.45)));
+    auroraCanvas.width = w;
+    auroraCanvas.height = Math.max(1, Math.round(w * vh / vw));
+  }
+  root.insertBefore(auroraCanvas, root.querySelector('.study-aurora-fallback'));
+  layer.appendChild(root);
   const dustCanvas = root.querySelector('.study-dust');
 
   const haloEl = document.createElement('div');
@@ -128,6 +137,8 @@ export async function create(api) {
 
   let bgCanvases = [];
   let auroraGl = null;
+  let auroraPending = false;
+  let dustSprite = null;
   let raf = 0;
   let resizeTimer = 0;
   let lastT = 0;
@@ -140,8 +151,9 @@ export async function create(api) {
   // ── 深青封面背景 ──
   function bgSize() {
     const vw = Math.max(320, window.innerWidth || 1280), vh = Math.max(240, window.innerHeight || 800);
-    const bw = Math.min(1280, Math.max(640, Math.round(vw * 0.88)));
-    return { bw, bh: Math.max(360, Math.round(bw * vh / vw)) };
+    // 背景经过重度模糊：用低分辨率合成后由浏览器放大，切台合成耗时降到约 1/5
+    const bw = Math.min(560, Math.max(360, Math.round(vw * 0.4)));
+    return { bw, bh: Math.max(200, Math.round(bw * vh / vw)) };
   }
   function faintAccent(v) {
     const p = v && v.palette && v.palette.accent;
@@ -161,7 +173,7 @@ export async function create(api) {
       const sc = Math.max(w / iw, h / ih) * 1.1;
       const dw = iw * sc, dh = ih * sc, dx = (w - dw) / 2, dy = (h - dh) / 2;
       ctx.save();
-      try { ctx.filter = `blur(${Math.max(32, h * 0.052)}px) brightness(.5) saturate(.3)`; } catch {}
+      try { ctx.filter = `blur(${Math.max(12, h * 0.045)}px) brightness(.5) saturate(.3)`; } catch {}
       ctx.globalAlpha = 0.55;
       ctx.drawImage(img, dx, dy, dw, dh);
       ctx.restore();
@@ -218,10 +230,20 @@ export async function create(api) {
   function resizeAurora() {
     if (!auroraGl) return;
     const vw = Math.max(1, window.innerWidth), vh = Math.max(1, window.innerHeight);
-    const s = Math.min(window.devicePixelRatio || 1, DPR_MAX);
-    const w = Math.max(1, Math.round(vw * s)), h = Math.max(1, Math.round(vh * s));
+    // 极光为柔和大面积渐变：内部按约 0.45x 宽度渲染后放大（每像素 9 次 snoise，降分辨率收益最大）
+    const w = Math.min(680, Math.max(360, Math.round(vw * 0.45)));
+    const h = Math.max(1, Math.round(w * vh / vw));
     if (auroraCanvas.width !== w || auroraCanvas.height !== h) { auroraCanvas.width = w; auroraCanvas.height = h; }
     auroraGl.gl.viewport(0, 0, w, h);
+  }
+  function scheduleAurora() {
+    if (auroraGl || auroraPending || reduced || disposed) return;
+    auroraPending = true;
+    requestAnimationFrame(() => setTimeout(() => {
+      auroraPending = false;
+      if (disposed || paused || reduced || auroraGl) return;
+      if (initAurora()) { seedDust(); wake(); }
+    }, 0));
   }
   function initAurora() {
     if (auroraGl || reduced) return !!auroraGl;
@@ -238,6 +260,8 @@ export async function create(api) {
       auroraGl = { gl, prog, u, time: 0, destroyed: false };
       resizeAurora();
       mode = 'webgl';
+      root.dataset.mode = 'webgl';
+      layer.dataset.mode = 'webgl';
       root.classList.remove('is-fallback');
       if (fallbackReason) { delete layer.dataset.fallback; fallbackReason = ''; }
       api.onReady && api.onReady();
@@ -260,10 +284,24 @@ export async function create(api) {
 
   // ── 浮尘（极稀疏、无鼠标互动） ──
   function resizeDust() {
-    const s = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+    const s = Math.min(window.devicePixelRatio || 1, 1);
     const w = Math.max(1, Math.round((window.innerWidth || 1280) * s));
     const h = Math.max(1, Math.round((window.innerHeight || 800) * s));
     if (dustCanvas.width !== w || dustCanvas.height !== h) { dustCanvas.width = w; dustCanvas.height = h; }
+  }
+  function getDustSprite() {
+    if (dustSprite) return dustSprite;
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    const x = c.getContext('2d');
+    if (x) {
+      const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, 'rgba(222, 244, 238, 1)');
+      g.addColorStop(0.5, 'rgba(196, 230, 222, .55)');
+      g.addColorStop(1, 'rgba(180, 220, 210, 0)');
+      x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+    }
+    dustSprite = c;
+    return c;
   }
   function dustTarget() {
     const base = (LEVELS[atm] || LEVELS[1]).dust;
@@ -292,7 +330,7 @@ export async function create(api) {
     const ctx = dustCanvas.getContext('2d'); if (!ctx) return;
     ctx.clearRect(0, 0, w, h);
     const t = now / 1000;
-    const s = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+    const s = 1;
     for (const p of dustParticles) {
       // speed 0.1：极慢漂移
       p.x += p.vx * 0.1 * 0.12 * dt;
@@ -303,13 +341,11 @@ export async function create(api) {
       const alpha = Math.min(0.6, p.a * 1.28) * tw;
       if (alpha <= 0.008) continue;
       const px = p.x * w, py = p.y * h, rr = p.r * s * 1.1;
-      const g = ctx.createRadialGradient(px, py, 0, px, py, rr * 2.4);
-      g.addColorStop(0, `rgba(214, 238, 232, ${alpha})`);
-      g.addColorStop(0.5, `rgba(190, 226, 218, ${alpha * 0.5})`);
-      g.addColorStop(1, 'rgba(180, 220, 210, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(px, py, rr * 2.4, 0, Math.PI * 2); ctx.fill();
+      const size = rr * 4.8;
+      ctx.globalAlpha = Math.min(0.7, alpha);
+      ctx.drawImage(getDustSprite(), px - size / 2, py - size / 2, size, size);
     }
+    ctx.globalAlpha = 1;
   }
 
   // ── 呼吸光晕开关 ──
@@ -368,6 +404,8 @@ export async function create(api) {
     if (mode === 'fallback' && fallbackReason === reason) return;
     fallbackReason = reason;
     mode = 'fallback';
+    root.dataset.mode = 'fallback';
+    layer.dataset.mode = 'fallback';
     root.classList.add('is-fallback');
     stopLoop();
     destroyAurora();
@@ -379,7 +417,11 @@ export async function create(api) {
   function upgradeFromFallback() {
     if (reduced || disposed) return;
     fallbackReason = '';
-    if (initAurora()) { resizeDust(); seedDust(); wake(); }
+    mode = 'boot';
+    root.classList.remove('is-fallback');
+    root.dataset.mode = 'boot';
+    layer.dataset.mode = 'boot';
+    scheduleAurora();
   }
 
   // ── 生命周期接口 ──
@@ -404,6 +446,7 @@ export async function create(api) {
     paused = !!next;
     if (paused) stopLoop();
     else if (mode === 'webgl') wake();
+    else if (mode === 'boot') scheduleAurora();
   }
   function setReduced(next) {
     const val = !!next;
@@ -428,7 +471,10 @@ export async function create(api) {
   if (reduced) {
     switchToFallback('reduced');
   } else {
-    if (initAurora()) { seedDust(); wake(); }
+    // 先显示静态深青背景，WebGL 极光延迟到下一帧初始化
+    root.dataset.mode = 'boot';
+    layer.dataset.mode = 'boot';
+    scheduleAurora();
   }
   applyHalo();
 

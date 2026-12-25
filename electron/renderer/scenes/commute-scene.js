@@ -30,6 +30,7 @@ uniform float uTime;
 uniform float uAngle;
 uniform float uIntensity;
 uniform float uDensity;
+uniform float uBokeh;
 out vec4 fragColor;
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p){ vec2 i=floor(p), f=p-i; vec2 w=f*f*f*(f*(f*6.0-15.0)+10.0); return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),w.x), mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),w.x), w.y); }
@@ -57,7 +58,21 @@ void main(){
   float light = (beams * cone * 1.6 + glow * smoothstep(1.05, 0.0, abs(a))) * falloff * haze * uIntensity;
   vec3 warm = mix(vec3(1.0, 0.84, 0.6), vec3(1.0, 0.68, 0.34), 0.68);
   float alpha = clamp(light, 0.0, 0.64);
-  fragColor = vec4(warm * alpha, alpha);
+  // 晨光城市散景：4 个柔和暖光斑缓慢向左漂移（在光束 shader 内完成，替代全屏 DOM 渐变动画）
+  float bok = 0.0;
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i);
+    vec2 c = vec2(fract(0.22 + fi * 0.27 - uTime * uBokeh * (0.65 + fi * 0.18)), 0.27 + fract(fi * 0.37 + 0.11) * 0.5);
+    vec2 d = (uv - c) * vec2(aspect, 1.0);
+    float rr = 0.026 + fract(fi * 0.61 + 0.2) * 0.032;
+    float g = smoothstep(rr * 2.6, rr * 0.12, length(d));
+    bok += g * g * (0.82 + 0.18 * sin(uTime * 0.5 + fi * 1.7));
+  }
+  float bokA = clamp(bok * 0.17, 0.0, 0.5);
+  vec3 bokCol = vec3(1.0, 0.85, 0.6) * bokA;
+  float outA = alpha + bokA * (1.0 - alpha);
+  vec3 outC = warm * alpha + bokCol * (1.0 - alpha);
+  fragColor = vec4(outC, outA);
 }`;
 
 export async function create(api) {
@@ -90,6 +105,12 @@ export async function create(api) {
   raysOverlay.setAttribute('aria-hidden', 'true');
   const raysCanvas = document.createElement('canvas');
   raysCanvas.className = 'commute-rays';
+  {
+    // 在插入 DOM 前完成初次尺寸设置，避免挂载后改 canvas.width 触发整页重排/重绘
+    const s = Math.min(window.devicePixelRatio || 1, 1) * 0.75;
+    raysCanvas.width = Math.max(1, Math.round((window.innerWidth || 1280) * s));
+    raysCanvas.height = Math.max(1, Math.round((window.innerHeight || 800) * s));
+  }
   raysOverlay.appendChild(raysCanvas);
   document.body.appendChild(raysOverlay);
 
@@ -104,6 +125,8 @@ export async function create(api) {
   let bgTimer = 0;
   let raysGl = null;
   let raysRaf = 0;
+  let raysPending = false;
+  let dustSprite = null;
   let dustRaf = 0;
   let sweepTimer = 0;
   let sweepOffTimer = 0;
@@ -118,8 +141,9 @@ export async function create(api) {
   // ── 晨光封面背景 ──
   function bgSize() {
     const vw = Math.max(320, window.innerWidth || 1280), vh = Math.max(240, window.innerHeight || 800);
-    const bw = Math.min(1280, Math.max(640, Math.round(vw * 0.88)));
-    return { bw, bh: Math.max(360, Math.round(bw * vh / vw)) };
+    // 背景经过重度模糊：用低分辨率合成后由浏览器放大，切台合成耗时降到约 1/5
+    const bw = Math.min(560, Math.max(360, Math.round(vw * 0.4)));
+    return { bw, bh: Math.max(200, Math.round(bw * vh / vw)) };
   }
   function warmAccent(v) {
     const p = v && v.palette && v.palette.accent;
@@ -141,7 +165,7 @@ export async function create(api) {
       const dw = iw * sc, dh = ih * sc, dx = (w - dw) / 2, dy = (h - dh) / 2;
       ctx.save();
       // 晨光滤镜：偏暖、提亮（浅色/冷色封面也会被染成清晨金色）
-      try { ctx.filter = `blur(${Math.max(30, h * 0.045)}px) brightness(1.1) saturate(1.28) sepia(.38) hue-rotate(-14deg)`; } catch {}
+      try { ctx.filter = `blur(${Math.max(11, h * 0.04)}px) brightness(1.1) saturate(1.28) sepia(.38) hue-rotate(-14deg)`; } catch {}
       ctx.globalAlpha = 0.9;
       ctx.drawImage(img, dx, dy, dw, dh);
       ctx.restore();
@@ -220,10 +244,12 @@ export async function create(api) {
       gl.deleteShader(vs); gl.deleteShader(fs);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link');
       const u = {};
-      for (const name of ['uResolution', 'uTime', 'uAngle', 'uIntensity', 'uDensity']) u[name] = gl.getUniformLocation(prog, name);
+      for (const name of ['uResolution', 'uTime', 'uAngle', 'uIntensity', 'uDensity', 'uBokeh']) u[name] = gl.getUniformLocation(prog, name);
       raysGl = { gl, prog, u, time: 0, last: 0, running: false, starting: false };
       resizeRays();
       mode = 'webgl';
+      root.dataset.mode = 'webgl';
+      layer.dataset.mode = 'webgl';
       root.classList.remove('is-fallback');
       raysOverlay.classList.remove('is-off');
       if (fallbackReason) { delete layer.dataset.fallback; fallbackReason = ''; }
@@ -237,10 +263,20 @@ export async function create(api) {
       return false;
     }
   }
+  function scheduleRays() {
+    if (raysGl || raysPending || reduced || disposed) return;
+    raysPending = true;
+    requestAnimationFrame(() => setTimeout(() => {
+      raysPending = false;
+      if (disposed || paused || reduced || raysGl) return;
+      initRays();
+    }, 0));
+  }
   function resizeRays() {
     if (!raysGl) return;
     const vw = Math.max(1, window.innerWidth), vh = Math.max(1, window.innerHeight);
-    const s = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+    // 光束柔和，内部固定按 CSS 尺寸 0.75x 渲染后放大（≤ DPR_MAX 上限，高 DPI 下同样轻量）
+    const s = Math.min(window.devicePixelRatio || 1, 1) * 0.75;
     const w = Math.max(1, Math.round(vw * s)), h = Math.max(1, Math.round(vh * s));
     if (raysCanvas.width !== w || raysCanvas.height !== h) { raysCanvas.width = w; raysCanvas.height = h; }
     raysGl.gl.viewport(0, 0, w, h);
@@ -255,6 +291,7 @@ export async function create(api) {
     g.gl.uniform1f(g.u.uAngle, RAY_ANGLE + Math.sin((g.time * Math.PI * 2) / 34) * 0.075);
     g.gl.uniform1f(g.u.uIntensity, 1.06 * (1 - degrade * 0.15));
     g.gl.uniform1f(g.u.uDensity, degrade >= 1 ? 0.55 : 1.0);
+    g.gl.uniform1f(g.u.uBokeh, [0.014, 0.022, 0.032][speed] * (degrade >= 2 ? 0.5 : 1));
     g.gl.clearColor(0, 0, 0, 0); g.gl.clear(g.gl.COLOR_BUFFER_BIT);
     g.gl.drawArrays(g.gl.TRIANGLES, 0, 3);
   }
@@ -299,10 +336,25 @@ export async function create(api) {
 
   // ── 光尘粒子（2D canvas overlay，仅光束区域内可见） ──
   function resizeDust() {
-    const s = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+    const s = Math.min(window.devicePixelRatio || 1, 1);
     const w = Math.max(1, Math.round((window.innerWidth || 1280) * s));
     const h = Math.max(1, Math.round((window.innerHeight || 800) * s));
     if (dustCanvas.width !== w || dustCanvas.height !== h) { dustCanvas.width = w; dustCanvas.height = h; }
+  }
+  function getDustSprite() {
+    if (dustSprite) return dustSprite;
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    const x = c.getContext('2d');
+    if (x) {
+      const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, 'rgba(255, 248, 226, 1)');
+      g.addColorStop(0.32, 'rgba(255, 228, 178, .78)');
+      g.addColorStop(0.68, 'rgba(255, 216, 156, .24)');
+      g.addColorStop(1, 'rgba(255, 214, 150, 0)');
+      x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+    }
+    dustSprite = c;
+    return c;
   }
   function dustTarget() {
     const base = [78, 66, 54][speed] || 78;
@@ -364,15 +416,13 @@ export async function create(api) {
       const alpha = p.a * mask * tw;
       if (alpha <= 0.01) continue;
       const px = p.x * w, py = p.y * h;
-      const radius = p.r * (window.devicePixelRatio || 1) * 1.2;
-      const g = ctx.createRadialGradient(px, py, 0, px, py, radius * 2.8);
-      g.addColorStop(0, `rgba(255, 244, 216, ${Math.min(1, alpha * 1.25)})`);
-      g.addColorStop(0.38, `rgba(255, 224, 170, ${alpha * 0.72})`);
-      g.addColorStop(1, 'rgba(255, 214, 150, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(px, py, radius * 2.8, 0, Math.PI * 2); ctx.fill();
+      const radius = p.r * 1.2;
+      const size = radius * 5.6;
+      ctx.globalAlpha = Math.min(1, alpha * 1.25);
+      ctx.drawImage(getDustSprite(), px - size / 2, py - size / 2, size, size);
     }
     ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
     dustRaf = requestAnimationFrame(dustTick);
   }
   function resumeDust() {
@@ -406,6 +456,8 @@ export async function create(api) {
     if (mode === 'fallback' && fallbackReason === reason) return;
     fallbackReason = reason;
     mode = 'fallback';
+    root.dataset.mode = 'fallback';
+    layer.dataset.mode = 'fallback';
     root.classList.add('is-fallback');
     raysOverlay.classList.add('is-off');
     dustOverlay.classList.add('is-off');
@@ -417,7 +469,12 @@ export async function create(api) {
   function upgradeFromFallback() {
     if (reduced || disposed) return;
     fallbackReason = '';
-    if (initRays()) { resizeDust(); seedDust(dustTarget()); resumeDust(); }
+    mode = 'boot';
+    root.classList.remove('is-fallback');
+    root.dataset.mode = 'boot';
+    layer.dataset.mode = 'boot';
+    raysOverlay.classList.remove('is-off');
+    scheduleRays();
   }
 
   // ── 生命周期接口 ──
@@ -441,6 +498,7 @@ export async function create(api) {
     paused = !!next;
     if (paused) { pauseRays(); pauseDust(); }
     else if (mode === 'webgl') resumeRays();
+    else if (mode === 'boot') scheduleRays();
   }
   function setReduced(next) {
     const val = !!next;
@@ -466,9 +524,11 @@ export async function create(api) {
   if (reduced) {
     switchToFallback('reduced');
   } else {
+    // 先显示静态晨光背景，WebGL 光束/光尘延迟到下一帧初始化，切台瞬间不阻塞
+    root.dataset.mode = 'boot';
+    layer.dataset.mode = 'boot';
     seedDust(dustTarget());
-    if (!initRays()) { /* switchToFallback 已处理 */ }
-    else { resumeDust(); }
+    scheduleRays();
   }
   scheduleSweep();
 

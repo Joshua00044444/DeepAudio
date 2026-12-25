@@ -92,3 +92,16 @@
 
 - 新增：`electron/renderer/scenes/commute-scene.js`、`workout-scene.js`、`study-scene.js`；`electron/renderer/audio/{commute,workout,study}-loop.wav`；本文档；截图 `v315-*.png`、`v315-five-scenes-comparison.png`
 - 修改：`electron/renderer/scene-renderer.js`（五场景编排、HUD、环境音、封面调色、单实例暂停）、`electron/renderer/scenes.css`（三台皮肤 + HUD + overlay + 暗色选择器扩展到 workout/study）、`electron/renderer/index.html`（三层 stage + 三个 HUD）、`electron/renderer/renderer.js`（`window.DeepAudioAudio` 音频图引用）、`electron/renderer/console-ui.js`（频率 88.1 / 101.7）、`electron/main.js`（场景/音频路由）、`tests/cleanup-guards.test.js`、文档同步。
+
+---
+
+## 附：v3.14.0 整合发布性能修订（2026-12-25）
+
+> 以下实现细节已在整合发布中更新，优先于上文早期像素尺寸/模糊描述；完整实测与取舍见 [`SCENE-PERF-TESTS-v3.14.md`](./SCENE-PERF-TESTS-v3.14.md)。
+
+- **背景合成**：所有 canvas 背景统一按视口约 0.4 倍宽合成（上限 560px），模糊半径按比例缩小（屏幕放大后等效观感不变）；不再每次切台做 1280px 全尺寸 2D 高斯模糊。
+- **WebGL 延迟初始化**：先显示静态背景，下一帧再创建 WebGL/编译着色器；首次场景激活后空闲预热模块脚本与 raindrop bundle（不创建 GL）。
+- **内部分辨率**：雨窗 `CSS×0.85`（DPR 上限 1.25）并等首帧绘制 3 帧后 0.9s 淡入；Galaxy `CSS×0.6` + 3 层 + 4 色预置星色 `PALETTE`；Aurora 约 `CSS×0.45`（max 680px）；通勤光束与燃动灯束 `0.75×`；2D 粒子改用预渲染精灵（光尘/火星/浮尘）。
+- **雨窗常驻单例**：`raindrop-fx/zogra-renderer` 全局 GL 资源导致销毁后二次创建黑屏 → `PERSISTENT_KEYS=["rainy"]`，切走只暂停并隐藏，保留唯一实例/上下文；资源只加载一次，由自建 rAF 调 `fx.update()` 驱动；其余四台仍按 1.88s 销毁。**后续不要给雨窗加回销毁重建**。
+- **合成 / 玻璃**：五台大面板均移除 `backdrop-filter`（小 HUD/callin-box/浮层保持 20px）；通勤台 bokeh 漂移移入光束 shader（`uBokeh`），移除 rays overlay 的 `mix-blend-mode: screen`，CSS bokeh 仅降级时静态展示。
+- **验证**：常驻 `scenes` E2E 8 用例（`npm run test:e2e:scenes`）覆盖五台切换、雨窗二次进入、HUD、性能、封面联动/封面墙、reduced-motion/无 WebGL、开机动画；实测见 `SCENE-PERF-TESTS-v3.14.md` §3。

@@ -25,6 +25,9 @@
   const AMBIENT_MS = 1700;
   const RAIN_KEY = 'da_rain_intensity';
   const SCENE_KEYS = ['rainy', 'midnight', 'commute', 'workout', 'study'];
+  // raindrop-fx / zogra-renderer 存在模块级全局 WebGL 资源：销毁后重建第二个实例会黑屏。
+  // 雨窗因此保留唯一常驻实例（切走时暂停 rAF 并隐藏，切回即时恢复）；其余四台仍按 1.88s 销毁上下文。
+  const PERSISTENT_KEYS = new Set(['rainy']);
   const SCENE_URLS = {
     rainy: '/scenes/rain-scene.js',
     midnight: '/scenes/midnight-scene.js',
@@ -392,8 +395,18 @@
         };
         const instance = await mod.create(api);
         if (!instance) { entry.layer.dataset.ready = 'error'; entry.loading = null; return; }
-        // 只要层当前仍处于激活态（包括切走又切回导致的 epoch 变化）就接管；否则销毁释放
+        // 只要层当前仍处于激活态（包括切走又切回导致的 epoch 变化）就接管；
+        // 常驻场景（雨窗）即使在初始化期间被切走也保留实例并暂停，供下次切回复用，避免二次实例黑屏
         if (!entry.layer.classList.contains('is-active')) {
+          if (PERSISTENT_KEYS.has(key)) {
+            entry.instance = instance;
+            entry.layer.dataset.ready = '1';
+            applyParams(key, instance);
+            if (state.visual) { try { instance.setVisual(state.visual); } catch {} }
+            try { instance.setPaused(true); } catch {}
+            entry.loading = null;
+            return;
+          }
           try { instance.destroy(); } catch {}
           entry.loading = null;
           return;
@@ -421,7 +434,11 @@
     // 五个场景同一时刻只允许一个在渲染：离开的场景立即暂停 rAF / WebGL / AnalyserNode 读取，
     // 保留最后一帧由 CSS opacity 淡出（仍为 1.7s 交叉过渡），1.88s 后销毁上下文
     try { entry.instance?.setPaused?.(true); } catch {}
-    if (entry.leaveTimer) clearTimeout(entry.leaveTimer);
+    if (entry.leaveTimer) { clearTimeout(entry.leaveTimer); entry.leaveTimer = null; }
+    if (PERSISTENT_KEYS.has(key)) {
+      // 雨窗单例复用：仅暂停 + 隐藏（CSS visibility），不清空 DOM/销毁 WebGL 上下文
+      return;
+    }
     entry.leaveTimer = setTimeout(() => {
       entry.leaveTimer = null;
       if (entry.layer.classList.contains('is-active')) return;
@@ -434,6 +451,7 @@
       delete entry.layer.dataset.ready;
       delete entry.layer.dataset.fallback;
       delete entry.layer.dataset.perf;
+      delete entry.layer.dataset.mode;
     }, TRANSITION_MS + 180);
   }
 
@@ -463,6 +481,7 @@
 
   function syncScene(force = false) {
     const desired = computeDesired();
+    if (desired) maybePreloadScenes();
     if (!force && desired === state.desired && state.scene === desired) { refreshBodyClasses(); syncAmbientTargets(); return; }
     const prev = state.scene;
     state.desired = desired;
@@ -479,12 +498,32 @@
     syncAmbientTargets();
   }
 
-  function scheduleSync(delay = 30) {
+  function scheduleSync(delay = 0) {
     if (state.syncTimer) return;
     state.syncTimer = setTimeout(() => {
       state.syncTimer = 0;
       syncScene();
     }, delay);
+  }
+
+  // v3.16 性能：应用就绪后的空闲时段预热场景 JS 模块与 raindrop-fx 脚本（不创建任何 WebGL 上下文），
+  // 让首次/后续切台不再支付脚本解析与下载成本；真正渲染仍在切台时按需初始化。
+  let _preloaded = false;
+  function maybePreloadScenes() {
+    if (_preloaded || !isAppRevealed()) return;
+    _preloaded = true;
+    const run = () => {
+      for (const key of SCENE_KEYS) {
+        import(SCENE_URLS[key]).catch(() => {});
+      }
+      loadScriptOnce('/vendor/raindrop-fx.js').catch(() => {});
+    };
+    setTimeout(() => {
+      if ('requestIdleCallback' in window) {
+        try { window.requestIdleCallback(run, { timeout: 2500 }); return; } catch {}
+      }
+      run();
+    }, 900);
   }
 
   // ── Scene HUDs（雨量 / 车速 / 能量 / 氛围 + 呼吸光晕开关） ──
@@ -818,6 +857,7 @@
       hidden: state.hidden,
       reduced: state.reduced,
       trackKey: state.trackKey,
+      trackTitle: state.visual?.title || '',
       visualReady: !!(state.visual && !state.visual.loading && state.visual.image),
       fallback: !!(state.visual && state.visual.fallback),
       palette: state.palette,

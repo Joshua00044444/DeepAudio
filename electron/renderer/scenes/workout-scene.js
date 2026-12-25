@@ -74,12 +74,20 @@ export async function create(api) {
   root.className = 'workout-scene';
   root.innerHTML = `
     <div class="workout-bg-layers"></div>
-    <canvas class="workout-beams" aria-hidden="true"></canvas>
     <div class="workout-fallback-beams" aria-hidden="true"></div>
   `;
-  layer.appendChild(root);
   const bgLayers = root.querySelector('.workout-bg-layers');
-  const beamsCanvas = root.querySelector('.workout-beams');
+  const beamsCanvas = document.createElement('canvas');
+  beamsCanvas.className = 'workout-beams';
+  beamsCanvas.setAttribute('aria-hidden', 'true');
+  {
+    // 插入 DOM 前先定好初始尺寸，避免挂载后设置 canvas.width 触发整页同步重绘
+    const bs = Math.min(window.devicePixelRatio || 1, 1) * 0.75;
+    beamsCanvas.width = Math.max(1, Math.round((window.innerWidth || 1280) * bs));
+    beamsCanvas.height = Math.max(1, Math.round((window.innerHeight || 800) * bs));
+  }
+  root.insertBefore(beamsCanvas, root.querySelector('.workout-fallback-beams'));
+  layer.appendChild(root);
 
   const emberOverlay = document.createElement('div');
   emberOverlay.className = 'workout-ember-overlay';
@@ -90,6 +98,8 @@ export async function create(api) {
 
   let bgCanvases = [];
   let beamsGl = null;
+  let beamsPending = false;
+  let emberSprites = null;
   let raf = 0;
   let resizeTimer = 0;
   let lastT = 0;
@@ -110,8 +120,9 @@ export async function create(api) {
   // ── 远景：封面 + 霓虹雾光 ──
   function bgSize() {
     const vw = Math.max(320, window.innerWidth || 1280), vh = Math.max(240, window.innerHeight || 800);
-    const bw = Math.min(1280, Math.max(640, Math.round(vw * 0.88)));
-    return { bw, bh: Math.max(360, Math.round(bw * vh / vw)) };
+    // 背景经过重度模糊：用低分辨率合成后由浏览器放大，切台合成耗时降到约 1/5
+    const bw = Math.min(560, Math.max(360, Math.round(vw * 0.4)));
+    return { bw, bh: Math.max(200, Math.round(bw * vh / vw)) };
   }
   function neonAccent(v) {
     const p = v && v.palette && v.palette.accent;
@@ -131,7 +142,7 @@ export async function create(api) {
       const sc = Math.max(w / iw, h / ih) * 1.1;
       const dw = iw * sc, dh = ih * sc, dx = (w - dw) / 2, dy = (h - dh) / 2;
       ctx.save();
-      try { ctx.filter = `blur(${Math.max(26, h * 0.04)}px) brightness(.52) saturate(1.15)`; } catch {}
+      try { ctx.filter = `blur(${Math.max(10, h * 0.036)}px) brightness(.52) saturate(1.15)`; } catch {}
       ctx.globalAlpha = 0.6;
       ctx.drawImage(img, dx, dy, dw, dh);
       ctx.restore();
@@ -191,10 +202,20 @@ export async function create(api) {
   function resizeBeams() {
     if (!beamsGl) return;
     const vw = Math.max(1, window.innerWidth), vh = Math.max(1, window.innerHeight);
-    const s = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+    // 舞台灯束为柔和光锥：固定 0.75x CSS 内部分辨率（≤ DPR_MAX 上限），高 DPI 下同样轻量
+    const s = Math.min(window.devicePixelRatio || 1, 1) * 0.75;
     const w = Math.max(1, Math.round(vw * s)), h = Math.max(1, Math.round(vh * s));
     if (beamsCanvas.width !== w || beamsCanvas.height !== h) { beamsCanvas.width = w; beamsCanvas.height = h; }
     beamsGl.gl.viewport(0, 0, w, h);
+  }
+  function scheduleBeams() {
+    if (beamsGl || beamsPending || reduced || disposed) return;
+    beamsPending = true;
+    requestAnimationFrame(() => setTimeout(() => {
+      beamsPending = false;
+      if (disposed || paused || reduced || beamsGl) return;
+      if (initBeams()) wake();
+    }, 0));
   }
   function initBeams() {
     if (beamsGl || reduced) return !!beamsGl;
@@ -211,6 +232,8 @@ export async function create(api) {
       beamsGl = { gl, prog, u, time: 0, destroyed: false };
       resizeBeams();
       mode = 'webgl';
+      root.dataset.mode = 'webgl';
+      layer.dataset.mode = 'webgl';
       root.classList.remove('is-fallback');
       emberOverlay.classList.remove('is-off');
       if (fallbackReason) { delete layer.dataset.fallback; fallbackReason = ''; }
@@ -275,12 +298,30 @@ export async function create(api) {
 
   // ── 火星余烬（2D overlay） ──
   function resizeEmbers() {
-    const s = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+    const s = Math.min(window.devicePixelRatio || 1, 1);
     const w = Math.max(1, Math.round((window.innerWidth || 1280) * s));
     const h = Math.max(1, Math.round((window.innerHeight || 800) * s));
     if (emberCanvas.width !== w || emberCanvas.height !== h) { emberCanvas.width = w; emberCanvas.height = h; }
   }
-  function spawnEmber(s) {
+  function getEmberSprite(col) {
+    if (!emberSprites) emberSprites = new Map();
+    const key = col.join(',');
+    let sp = emberSprites.get(key);
+    if (sp) return sp;
+    sp = document.createElement('canvas'); sp.width = 64; sp.height = 64;
+    const x = sp.getContext('2d');
+    if (x) {
+      const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, 'rgba(255, 218, 158, .9)');
+      g.addColorStop(0.3, `rgba(${col[0]}, ${col[1]}, ${col[2]}, .72)`);
+      g.addColorStop(0.66, `rgba(${col[0]}, ${col[1]}, ${col[2]}, .2)`);
+      g.addColorStop(1, `rgba(${col[0]}, ${col[1]}, ${col[2]}, 0)`);
+      x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+    }
+    emberSprites.set(key, sp);
+    return sp;
+  }
+  function spawnEmber() {
     if (embers.length >= 96) return;
     const rnd = Math.random;
     const hue = rnd();
@@ -291,7 +332,7 @@ export async function create(api) {
       vy: -(0.038 + rnd() * 0.07),
       sway: 0.005 + rnd() * 0.014,
       ph: rnd() * Math.PI * 2,
-      size: (1.2 + rnd() * 1.9) * s, // 1.2~3.1px（CSS 像素）
+      size: 1.2 + rnd() * 1.9, // 1.2~3.1px
       life: 0,
       dur: 2.3 + rnd() * 2.3,
       col: hue < 0.5 ? [255, 106, 42] : (hue < 0.82 ? [255, 166, 96] : [255, 62, 30]),
@@ -314,19 +355,16 @@ export async function create(api) {
       const alpha = clamp(e.alpha * fade * fade, 0, 1);
       const px = e.x * w, py = e.y * h;
       const rr = Math.max(1, e.size * (1 - e.life * 0.32));
-      // 外圈暖色光晕
-      const glowR = rr * 3.4;
-      const g = ctx.createRadialGradient(px, py, 0, px, py, glowR);
-      g.addColorStop(0, `rgba(255, 214, 150, ${alpha * 0.85})`);
-      g.addColorStop(0.32, `rgba(${e.col[0]}, ${e.col[1]}, ${e.col[2]}, ${alpha * 0.62})`);
-      g.addColorStop(1, `rgba(${e.col[0]}, ${e.col[1]}, ${e.col[2]}, 0)`);
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(px, py, glowR, 0, Math.PI * 2); ctx.fill();
+      // 外圈暖色光晕（预渲染精灵，避免逐帧创建 radialGradient）
+      const glowR = rr * 3.6;
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(getEmberSprite(e.col), px - glowR, py - glowR, glowR * 2, glowR * 2);
       // 高亮火星核
-      ctx.fillStyle = `rgba(255, 236, 206, ${alpha})`;
+      ctx.fillStyle = 'rgba(255, 236, 206, 1)';
       ctx.beginPath(); ctx.arc(px, py, rr, 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
   }
 
   // ── 主循环（灯束 + 节拍 + 火星） ──
@@ -388,7 +426,7 @@ export async function create(api) {
     spawnAcc += rawDt * 17 * lv.ember * (0.55 + 0.9 * env);
     const cap = degrade >= 2 ? 48 : (degrade === 1 ? 72 : 96);
     let burst = 0;
-    while (spawnAcc >= 1 && burst < 8) { spawnAcc -= 1; burst++; if (embers.length < cap) spawnEmber(Math.min(window.devicePixelRatio || 1, DPR_MAX)); }
+    while (spawnAcc >= 1 && burst < 8) { spawnAcc -= 1; burst++; if (embers.length < cap) spawnEmber(1); }
     if (spawnAcc > 4) spawnAcc = 4;
     drawEmbers(rawDt, now);
 
@@ -418,6 +456,8 @@ export async function create(api) {
     if (mode === 'fallback' && fallbackReason === reason) return;
     fallbackReason = reason;
     mode = 'fallback';
+    root.dataset.mode = 'fallback';
+    layer.dataset.mode = 'fallback';
     root.classList.add('is-fallback');
     emberOverlay.classList.add('is-off');
     stopLoop();
@@ -429,7 +469,11 @@ export async function create(api) {
   function upgradeFromFallback() {
     if (reduced || disposed) return;
     fallbackReason = '';
-    if (initBeams()) { resizeEmbers(); wake(); }
+    mode = 'boot';
+    root.classList.remove('is-fallback');
+    root.dataset.mode = 'boot';
+    layer.dataset.mode = 'boot';
+    scheduleBeams();
   }
 
   // ── 生命周期接口 ──
@@ -450,6 +494,7 @@ export async function create(api) {
     paused = !!next;
     if (paused) { stopLoop(); }
     else if (mode === 'webgl') { wake(); }
+    else if (mode === 'boot') scheduleBeams();
   }
   function setReduced(next) {
     const val = !!next;
@@ -474,7 +519,10 @@ export async function create(api) {
   if (reduced) {
     switchToFallback('reduced');
   } else {
-    if (initBeams()) wake();
+    // 先显示静态霓虹背景，WebGL 舞台灯束延迟到下一帧初始化
+    root.dataset.mode = 'boot';
+    layer.dataset.mode = 'boot';
+    scheduleBeams();
   }
 
   return {

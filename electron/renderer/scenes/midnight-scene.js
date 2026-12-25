@@ -10,6 +10,14 @@
 import { GALAXY_VERTEX, GALAXY_FRAGMENT } from './galaxy-shader.js';
 
 const DPR_MAX = 1.5;
+const STAR_COLORS = new Float32Array([
+  0.86, 0.92, 1.0,
+  0.78, 0.86, 1.0,
+  1.0, 0.94, 0.84,
+  0.90, 0.88, 1.0,
+]);
+// 星空为柔光点阵：内部固定按 CSS 尺寸 0.6x 渲染后放大（≤1.5 上限，且不受高 DPI 放大影响），片元成本约为原来的 1/6
+const GALAXY_SCALE = 0.6;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 function createGalaxy(canvas, initial, onPerf) {
@@ -70,7 +78,7 @@ function createGalaxy(canvas, initial, onPerf) {
     rotation: [1, 0],
     starSpeed: 0.15,
     speed: 0.5,
-    density: 1.15,
+    density: 1.05,
     hueShift: 205,
     glowIntensity: 0.25,
     saturation: 0.12,
@@ -78,8 +86,8 @@ function createGalaxy(canvas, initial, onPerf) {
     repulsionStrength: 0.6,
     twinkleIntensity: 0.8,
     rotationSpeed: 0.02,
-    layers: 6,
-    starSize: 2.8,
+    layers: 3,
+    starSize: 2.7,
     flareIntensity: 1.0,
     opacity: 1,
   }, initial || {});
@@ -98,9 +106,10 @@ function createGalaxy(canvas, initial, onPerf) {
     const rect = canvas.getBoundingClientRect();
     const cssW = Math.max(1, rect.width || window.innerWidth || 1280);
     const cssH = Math.max(1, rect.height || window.innerHeight || 800);
-    const ratio = Math.min(window.devicePixelRatio || 1, DPR_MAX);
-    canvas.width = Math.max(1, Math.round(cssW * ratio));
-    canvas.height = Math.max(1, Math.round(cssH * ratio));
+    const ratio = Math.min(window.devicePixelRatio || 1, 1) * GALAXY_SCALE;
+    const nw = Math.max(1, Math.round(cssW * ratio));
+    const nh = Math.max(1, Math.round(cssH * ratio));
+    if (canvas.width !== nw || canvas.height !== nh) { canvas.width = nw; canvas.height = nh; }
     render();
     wake();
   }
@@ -140,6 +149,8 @@ function createGalaxy(canvas, initial, onPerf) {
     gl.uniform1f(u.uReveal, state.reveal);
     gl.uniform1f(u.uMode, 1); // transparent stars, premultiplied alpha
     gl.uniform1f(u.uOpacity, settings.opacity);
+    if (u.uColors) gl.uniform3fv(u.uColors, STAR_COLORS);
+    if (u.uColorCount) gl.uniform1i(u.uColorCount, 4);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -245,8 +256,14 @@ export async function create(api) {
     <div class="midnight-horizon" aria-hidden="true"></div>
     <div class="meteor-field" aria-hidden="true"></div>
   `;
-  layer.appendChild(root);
   const canvas = root.querySelector('.galaxy-canvas');
+  {
+    // 插入 DOM 前先定好初始内部尺寸（0.75x CSS，柔光星点放大后仍清晰），避免挂载后改尺寸卡顿
+    const ratio = Math.min(window.devicePixelRatio || 1, 1) * 0.75;
+    canvas.width = Math.max(1, Math.round((window.innerWidth || 1280) * ratio));
+    canvas.height = Math.max(1, Math.round((window.innerHeight || 800) * ratio));
+  }
+  layer.appendChild(root);
   const fallbackEl = root.querySelector('.midnight-stars-css');
   // 流星放在 UI 之上的透明覆盖层：穿透面板仍清晰可见（玻璃面板会把背后的细线模糊掉）
   const meteorField = document.createElement('div');
@@ -264,12 +281,25 @@ export async function create(api) {
   function useFallback(reason) {
     root.classList.add('css-stars');
     root.dataset.mode = 'fallback';
+    layer.dataset.mode = 'fallback';
     api.onFallback && api.onFallback(reason || 'fallback');
     if (galaxy) { try { galaxy.destroy(); } catch {} galaxy = null; }
     if (canvas) canvas.style.display = 'none';
     if (fallbackEl) fallbackEl.style.display = '';
   }
 
+  let galaxyPending = false;
+  function scheduleGalaxy() {
+    if (disposed || reduced || galaxy || galaxyPending) return;
+    galaxyPending = true;
+    root.dataset.mode = 'boot';
+    layer.dataset.mode = 'boot';
+    requestAnimationFrame(() => setTimeout(() => {
+      galaxyPending = false;
+      if (disposed || paused || reduced || galaxy) return;
+      tryGalaxy();
+    }, 0));
+  }
   function tryGalaxy() {
     if (disposed || reduced) { useFallback('reduced'); return; }
     try {
@@ -279,6 +309,7 @@ export async function create(api) {
       if (!galaxy) { useFallback('webgl'); return; }
       root.classList.remove('css-stars');
       root.dataset.mode = 'galaxy';
+      layer.dataset.mode = 'galaxy';
       if (fallbackEl) fallbackEl.style.display = 'none';
       if (canvas) canvas.style.display = '';
       api.onReady && api.onReady();
@@ -340,6 +371,7 @@ export async function create(api) {
   function setPaused(next) {
     paused = !!next;
     if (galaxy) galaxy.setPaused(paused);
+    else if (!paused && !reduced && !galaxy && root.dataset.mode === 'boot') scheduleGalaxy();
   }
 
   function setReduced(next) {
@@ -349,7 +381,7 @@ export async function create(api) {
     if (reduced) {
       useFallback('reduced');
     } else if (root.classList.contains('css-stars')) {
-      tryGalaxy();
+      scheduleGalaxy();
     }
   }
 
@@ -371,7 +403,8 @@ export async function create(api) {
     try { root.remove(); } catch {}
   }
 
-  tryGalaxy();
+  if (reduced) useFallback('reduced');
+  else scheduleGalaxy();
   scheduleMeteor();
 
   return {

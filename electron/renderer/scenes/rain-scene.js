@@ -11,7 +11,7 @@ const RAIN_LEVELS = [
   { label: '中雨', spawnInterval: [0.09, 0.2], spawnSize: [58, 118], spawnLimit: 1100, slipRate: 0.46, dropletsPerSeconds: 380, motionInterval: [0.1, 0.34] },
   { label: '大雨', spawnInterval: [0.035, 0.085], spawnSize: [66, 144], spawnLimit: 1700, slipRate: 0.72, dropletsPerSeconds: 760, motionInterval: [0.05, 0.18] },
 ];
-const DPR_MAX = 1.5;
+const DPR_MAX = 1.25; // 雨窗 WebGL 体积大：高 DPI 上限 1.25，兼顾清晰度与切台启动速度
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function hashStr(str) {
@@ -105,7 +105,7 @@ export async function create(api) {
       // 远景层：当前专辑封面放大铺满 + 高斯模糊（≥30px）+ 压暗
       ctx.save();
       ctx.globalAlpha = 0.86;
-      drawCover(ctx, img, w, h, Math.max(26, h * 0.042));
+      drawCover(ctx, img, w, h, Math.max(11, h * 0.036));
       ctx.restore();
     } else {
       // 无图时用色相光晕
@@ -175,7 +175,7 @@ export async function create(api) {
     // 轻微颗粒，避免大面积渐变断层
     ctx.save();
     ctx.globalAlpha = 0.05;
-    for (let i = 0; i < 1400; i++) {
+    for (let i = 0; i < 450; i++) {
       const x = rnd() * w, y = rnd() * h;
       ctx.fillStyle = rnd() > 0.5 ? '#fff' : '#000';
       ctx.fillRect(x, y, 1, 1);
@@ -192,15 +192,18 @@ export async function create(api) {
   function bgSizeFor() {
     const vw = Math.max(320, window.innerWidth || 1280);
     const vh = Math.max(240, window.innerHeight || 800);
-    const bw = Math.min(1280, Math.max(640, Math.round(vw * 0.88)));
-    const bh = Math.max(360, Math.round(bw * vh / vw));
+    // 远景为重度模糊图层，低分辨率合成后由浏览器放大即可（耗时降到约 1/5）
+    const bw = Math.min(560, Math.max(360, Math.round(vw * 0.4)));
+    const bh = Math.max(200, Math.round(bw * vh / vw));
     return { bw, bh };
   }
 
   function glSizeFor() {
     const vw = Math.max(320, window.innerWidth || 1280);
     const vh = Math.max(240, window.innerHeight || 800);
-    const s = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+    // raindrop-fx 内部会维护多张渲染目标：固定按 CSS 0.85x 渲染后放大（≤ DPR 上限），
+    // 高 DPI 屏幕下同样维持轻量帧率与更快的切台初始化
+    const s = Math.min(window.devicePixelRatio || 1, 1) * 0.85;
     return { w: Math.max(1, Math.round(vw * s)), h: Math.max(1, Math.round(vh * s)) };
   }
 
@@ -261,16 +264,39 @@ export async function create(api) {
     const opts = { ...fxOptions(rainLevel), canvas, width: w, height: h, background: bg };
     const fx = new window.RaindropFX(opts);
     applyFxOptions(fx);
-    const entry = { canvas, fx, bg, visual: v, key: visualKey(v), running: false, starting: false, destroyed: false };
+    const entry = {
+      canvas, fx, bg, visual: v, key: visualKey(v),
+      running: false, starting: false, destroyed: false, loaded: false,
+      paused: false, raf: 0, last: 0,
+    };
+    // raindrop-fx 的 start() 每次都会重新 loadAssets()（重传纹理/重建材质）；
+    // 这里仅在首次加载资源，之后由我们自己的 rAF 驱动 fx.update()，这样暂停/恢复
+    // 与切台复用同一上下文都不再重复加载资源，也不会触发 zogra 全局上下文缓存导致的二次实例黑屏。
+    const pump = (now) => {
+      entry.raf = 0;
+      if (entry.destroyed || entry.paused || paused) { entry.running = false; return; }
+      if (!entry.last) entry.last = now;
+      entry.last = now;
+      try { entry.fx.update({ dt: 0.03, total: now / 1000 }); } catch {}
+      if (!entry.destroyed && !entry.paused && !paused) entry.raf = requestAnimationFrame(pump);
+      else entry.running = false;
+    };
     entry.start = async () => {
       if (entry.destroyed || entry.starting || entry.running) return;
       entry.starting = true;
       try {
-        await fx.start();
+        if (!entry.loaded) {
+          await fx.start();
+          try { fx.stop(); } catch {}
+          entry.loaded = true;
+        }
         entry.starting = false;
-        if (entry.destroyed) { try { fx.stop(); } catch {} return; }
-        entry.running = !paused;
-        if (paused) { try { fx.stop(); } catch {} }
+        if (entry.destroyed) return;
+        entry.paused = false;
+        if (paused) return;
+        entry.running = true;
+        entry.last = 0;
+        if (!entry.raf) entry.raf = requestAnimationFrame(pump);
       } catch (e) {
         entry.starting = false;
         entry.running = false;
@@ -279,17 +305,17 @@ export async function create(api) {
     };
     entry.resume = () => {
       if (entry.destroyed) return;
+      entry.paused = false;
+      if (entry.starting || !entry.loaded) return;
       entry.running = true;
-      if (!entry.starting) {
-        try {
-          const p = fx.start();
-          if (p && typeof p.then === 'function') p.then(() => { if (paused || entry.destroyed) { try { fx.stop(); } catch {} entry.running = false; } }).catch(() => {});
-        } catch {}
-      }
+      entry.last = 0;
+      if (!entry.raf) entry.raf = requestAnimationFrame(pump);
     };
     entry.pause = () => {
+      entry.paused = true;
       entry.running = false;
-      if (!entry.starting) { try { fx.stop(); } catch {} }
+      if (entry.raf) cancelAnimationFrame(entry.raf);
+      entry.raf = 0;
     };
     entry.resize = () => {
       if (entry.destroyed) return;
@@ -313,6 +339,9 @@ export async function create(api) {
   function destroyGlEntry(entry) {
     if (!entry || entry.destroyed) return;
     entry.destroyed = true;
+    entry.paused = true;
+    if (entry.raf) { try { cancelAnimationFrame(entry.raf); } catch {} }
+    entry.raf = 0;
     activeGls.delete(entry);
     try { entry.fx && entry.fx.stop && entry.fx.stop(); } catch {}
     try {
@@ -329,15 +358,11 @@ export async function create(api) {
     if (!window.RaindropFX) throw new Error('no_raindrop_fx');
     const entry = createGlEntry(v);
     activeGls.add(entry);
-    if (!initial) {
-      entry.canvas.style.opacity = '0';
-      glStack.appendChild(entry.canvas);
-      requestAnimationFrame(() => { if (!entry.destroyed) entry.canvas.style.opacity = '1'; });
-    } else {
-      entry.canvas.style.opacity = '1';
-      glStack.appendChild(entry.canvas);
-    }
-    await entry.start();
+    // 先以透明挂载，等首帧真正绘制完成后再淡入（避免慢 GPU 上出现黑屏空窗）
+    entry.canvas.style.opacity = '0';
+    glStack.appendChild(entry.canvas);
+    try { await entry.start(); }
+    catch (e) { destroyGlEntry(entry); throw e; }
     if (disposed || entry.destroyed) { destroyGlEntry(entry); return null; }
     if (paused) entry.pause();
     return entry;
@@ -422,43 +447,87 @@ export async function create(api) {
     api.onFallback && api.onFallback(reason || 'fallback');
     glReady = false;
     glFailed = true;
-    if (cleanGl || currentGl) {
-      for (const entry of [...activeGls]) destroyGlEntry(entry);
-      currentGl = null;
-    }
-    glStack.innerHTML = '';
+    // 保留唯一的 RaindropFX 实例与 WebGL 上下文（暂停并隐藏）：
+    // zogra-renderer 存在模块级全局 GL 资源，销毁后重建第二个实例会黑屏；
+    // 保留单实例也让再次进入雨窗时立即恢复，无需重新编译/加载资源。
+    for (const entry of activeGls) entry.pause();
     glStack.hidden = true;
     fallbackEl.hidden = false;
     clearFallbackLayers();
     paintFallback(visual, { initial: true });
     root.dataset.mode = 'fallback';
+    layer.dataset.mode = 'fallback';
     stopPerf();
   }
 
+  // 延迟到下一帧之后启动 WebGL：切台瞬间先显示静态模糊封面，UI/交叉淡入不被阻塞；
+  // 若场景在初始化前已切走（paused）则跳过，避免无谓的 GPU 初始化。
+  let glPending = false;
+  let glInFlight = false;
+  function scheduleGlInit() {
+    if (disposed || api.getReduced() || glPending || glInFlight || currentGl || mode === 'gl') return;
+    glPending = true;
+    requestAnimationFrame(() => setTimeout(() => {
+      glPending = false;
+      if (disposed || api.getReduced() || paused || glInFlight || currentGl || mode === 'gl') return;
+      initGl();
+    }, 0));
+  }
+  function waitFrames(entry, count) {
+    return new Promise((resolve) => {
+      let n = 0;
+      const tick = () => {
+        if (disposed || glFailed || (currentGl && currentGl !== entry)) return resolve();
+        if (++n >= count) return resolve();
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+
   async function initGl() {
-    const reduced = !!api.getReduced();
-    if (reduced) { switchToFallback('reduced'); return; }
-    if (!window.RaindropFX) {
-      try { await api.loadScript('/vendor/raindrop-fx.js'); }
-      catch { glFailed = true; }
-    }
-    if (!window.RaindropFX) { switchToFallback('no_raindrop_fx'); return; }
+    if (glInFlight) return;
+    glInFlight = true;
     try {
-      const entry = await mountGl(visual, { initial: true });
-      if (disposed || glFailed) { if (entry) destroyGlEntry(entry); return; }
-      if (!entry) { switchToFallback('gl_init_failed'); return; }
-      if (api.getReduced()) { destroyGlEntry(entry); switchToFallback('reduced', true); return; }
-      currentGl = entry;
-      glReady = true;
-      mode = 'gl';
-      fallbackEl.hidden = true;
-      clearFallbackLayers();
-      glStack.hidden = false;
-      root.dataset.mode = 'gl';
-      api.onReady && api.onReady();
-      startPerf();
-    } catch (e) {
-      switchToFallback('gl_unavailable');
+      const reduced = !!api.getReduced();
+      if (reduced) { switchToFallback('reduced'); return; }
+      if (!window.RaindropFX) {
+        try { await api.loadScript('/vendor/raindrop-fx.js'); }
+        catch { glFailed = true; }
+      }
+      if (disposed || paused) return;
+      if (!window.RaindropFX) { switchToFallback('no_raindrop_fx'); return; }
+      try {
+        const entry = await mountGl(visual, { initial: true });
+        if (disposed || glFailed) { if (entry) destroyGlEntry(entry); return; }
+        if (!entry) { switchToFallback('gl_init_failed'); return; }
+        if (api.getReduced()) { destroyGlEntry(entry); switchToFallback('reduced', true); return; }
+        currentGl = entry;
+        // 等 raindrop-fx 至少绘制 3 帧后再淡入 GL 画布；期间静态模糊雨窗背景持续可见
+        await waitFrames(entry, 3);
+        if (disposed || glFailed || currentGl !== entry || entry.destroyed) return;
+        if (api.getReduced()) { destroyGlEntry(entry); currentGl = null; switchToFallback('reduced', true); return; }
+        entry.canvas.style.opacity = '1';
+        await new Promise((r) => setTimeout(r, 960));
+        if (disposed || glFailed || currentGl !== entry || entry.destroyed) return;
+        if (api.getReduced()) { destroyGlEntry(entry); currentGl = null; switchToFallback('reduced', true); return; }
+        glReady = true;
+        mode = 'gl';
+        fallbackEl.hidden = true;
+        clearFallbackLayers();
+        glStack.hidden = false;
+        root.dataset.mode = 'gl';
+        layer.dataset.mode = 'gl';
+        api.onReady && api.onReady();
+        if (paused) entry.pause(); else entry.resume();
+        startPerf();
+        // 启动期间如果曲目发生变化，首帧淡入完成后补一次背景过渡
+        if (visual && entry.key !== visualKey(visual)) crossfadeGl(visual);
+      } catch (e) {
+        switchToFallback('gl_unavailable');
+      }
+    } finally {
+      glInFlight = false;
     }
   }
 
@@ -530,6 +599,8 @@ export async function create(api) {
     }
     if (visual && !visual.loading && visualKey(visual) === visualKey(v)) return; // 同一封面重复通知不重挂 WebGL
     visual = v;
+    // 场景未激活（暂停/隐藏）时只记录最新封面，恢复时再统一做背景过渡，避免隐藏层后台跑动画
+    if (paused) return;
     if (mode === 'gl') crossfadeGl(v);
     else if (mode === 'fallback') paintFallback(v);
   }
@@ -544,25 +615,42 @@ export async function create(api) {
       if (mode === 'gl') {
         for (const entry of activeGls) entry.resume();
         startPerf();
+        if (currentGl && !currentGl.destroyed && visual && currentGl.key !== visualKey(visual)) crossfadeGl(visual);
+      } else if (mode === 'boot') {
+        scheduleGlInit();
       }
     }
   }
 
   // ── 降低动效切换 ──
   function setReduced(reduced) {
-    if (reduced) {
-      if (mode === 'gl') {
-        for (const entry of [...activeGls]) destroyGlEntry(entry);
-        currentGl = null; glReady = false;
+    const apiReduced = !!reduced;
+    if (apiReduced) {
+      if (mode === 'gl' || currentGl || activeGls.size) {
+        for (const entry of activeGls) entry.pause();
+        glReady = false;
         switchToFallback('reduced', true);
       }
     } else if (mode === 'fallback' && glFailed && root.dataset.mode === 'fallback') {
-      // 若由 reduced 降级且运行环境支持 WebGL，尝试回到 GL
+      // 从 reduced/降级恢复：已有常驻实例则直接恢复，否则首次创建
       glFailed = false;
       fallbackEl.hidden = true;
       clearFallbackLayers();
       visualSeq++;
-      initGl();
+      if (currentGl && !currentGl.destroyed) {
+        try { currentGl.resize(); } catch {}
+        glStack.hidden = false;
+        mode = 'gl';
+        glReady = true;
+        root.dataset.mode = 'gl';
+        layer.dataset.mode = 'gl';
+        api.onReady && api.onReady();
+        if (!paused) { currentGl.resume(); startPerf(); }
+        if (visual && currentGl.key !== visualKey(visual)) crossfadeGl(visual);
+      } else {
+        mode = 'boot';
+        scheduleGlInit();
+      }
     }
   }
 
@@ -611,7 +699,8 @@ export async function create(api) {
     fallbackEl.hidden = false;
     paintFallback(visual, { initial: true });
     root.dataset.mode = 'boot';
-    await initGl();
+    layer.dataset.mode = 'boot';
+    scheduleGlInit();
   }
   scheduleLightning();
 

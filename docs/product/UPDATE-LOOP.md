@@ -1,9 +1,9 @@
 # DeepAudio 更新迭代 Loop — v3.6 起的开发循环规约
 
-> 版本: v1.8（基于 v3.5.1 代码审查；迭代记录已更新至 v3.15.0，2026-12-25）
+> 版本: v1.9（基于 v3.5.1 代码审查；迭代记录已更新至 v3.14.0 整合发布 / Loop #28，2026-12-25）
 > 日期: 2026-12-25
 > 性质: 迭代开发循环规约 + 优先级 Backlog
-> 前置: `REQUIREMENTS.md`（需求）、`DEVELOPMENT.md`（版本演进史）；最新状态见 §7 迭代记录 #27
+> 前置: `REQUIREMENTS.md`（需求）、`DEVELOPMENT.md`（版本演进史）；最新状态见 §7 迭代记录 #28
 
 ---
 
@@ -114,16 +114,17 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 
 | 类别 | 命令/操作 | 预期 |
 |------|-----------|------|
-| 单测 | `npm run test:run` | 16 文件 / 96 用例全绿（lyric-engine / weather 单测 + v3.13.0/v3.14.0/v3.15.0 文档与场景守卫；歌词 DOM 渲染/真实切歌/真实登录仍未覆盖） |
+| 单测 | `npm run test:run` | 16 文件 / 97 用例全绿（lyric-engine / weather 单测 + v3.13.0/v3.14.0/v3.15.0 文档与场景守卫 + 性能优化/scenes E2E 守卫；歌词 DOM 渲染/真实切歌/真实登录仍未覆盖） |
 | E2E | `npm run test:e2e` | 20 个用例全绿（自动启停服务、真实点击、截图、ASR fake mic；跑前确保 21370 空闲） |
 | E2E v3 | `npm run test:e2e:v3` | 16 个用例全绿（假登录 + 种子数据；含词幕/播放控制/频道/面板/顶栏/登录过渡/场景 dataset；自动等待开机遮罩结束） |
+| E2E scenes | `npm run test:e2e:scenes` | 8 个用例全绿（假登录 + 种子数据；五台场景皮肤/环境音门控/HUD 持久化/切台顺滑度与快速切换/封面联动与封面墙/reduced-motion 与无 WebGL 降级/开机动画阶段/零错误） |
 | GUI 冒烟 | `npm start` → `curl localhost:21370/api/status` | HTTP 200 + JSON |
 | 登录/同步 | GUI 登录 → 同步 → `/api/songs?limit=5` | 返回歌曲且 uid 隔离 |
 | 推荐链路 | GUI 输入"来点 Lo-Fi" | 1-3s 出 DJ 播报 + 3 张卡片；▶ 可播放 |
 | 界面走查（v3.12.0 起） | 词幕菜单/滚轮/键盘、三歌词模式、拖动 seek、上一首/循环/随机、静音、频道浮层、顶栏 1440–1020 多档宽度、面板收起/快捷键/刷新记忆/跳转展开、登录界面 busy/ok/error 状态与入场过渡（TUNING→ON AIR→停顿 300ms→退场→主界面） | 交互与布局符合设计记录；0 重叠 0 溢出；过渡时间线 hold≈734/exit≈1021/end≈1704ms；控制台无 pageerror |
 | 开机/主题走查（v3.13.0） | 启动黑屏灯丝线→扫频→ON AIR→已登录进台面/未登录进登录页、reduced-motion；雨天台/深夜台切换场景皮肤；歌曲库列表/封面墙切换与刷新记忆；进度条拖动松手惯性；登录页与空状态黑胶意象 | 开机序列与退场按登录态正确；场景皮肤切换不破布局；封面墙 1440 下 6 列、默认列表；拖动无回跳；控制台 0 pageerror |
 | 真实场景走查（v3.14.0） | 切雨天台：雨滴物理/模糊封面+bokeh/雨量三档/雨声首击后播放/静音/hidden/切歌 2s 过渡；切深夜台：Galaxy 星空/流星 8–15s/弯月/夜虫音量；切默认场景销毁并释放 WebGL；reduced-motion 与禁用 WebGL 降级 | 场景仅手动切换；首次手势前无音频；HUD 三档/持久化/音量联动；切走 2s 后 layer 为空；降级无报错；真机 60fps（低帧率自动 liteN） |
-| 五台场景走查（v3.15.0） | 通勤台：光束/光尘/漂移 bokeh/光带/车速三档（音量+音调）；燃动台：灯束/火星/音画节拍脉冲（≤±30% 亮度）/暂停回落/能量三档；专注台：Aurora/浮尘/呼吸光晕开关/氛围两档/3s 切歌；五台互切只有一个场景渲染、切走 overlay 清空；reduced-motion/无 WebGL 降级 | 三台 HUD 三/两档与持久化正确；燃动脉冲 alpha ≤0.39、无全屏频闪；通勤浅玻璃文字 AA；专注底噪 0.04 最低；降级静态且不报错；控制台 0 pageerror |
+| 五台场景走查（v3.14.0 整合） | 通勤台：光束/光尘/漂移 bokeh/光带/车速三档（音量+音调）；燃动台：灯束/火星/音画节拍脉冲（≤±30% 亮度）/暂停回落/能量三档；专注台：Aurora/浮尘/呼吸光晕开关/氛围两档/3s 切歌；雨窗/星空；五台互切只有一个场景渲染、非雨窗切走 overlay 清空、雨窗单例隐藏复用且二进不黑屏；reduced-motion/无 WebGL 降级 | 三台 HUD 三/两档与持久化正确；燃动脉冲 alpha ≤0.39、无全屏频闪；切台准备 <1s/长任务受控；雨窗二次进入 <600ms 且动画继续；降级静态且不报错；控制台 0 pageerror；`npm run test:e2e:scenes` 8/8 |
 | 天气 | `curl localhost:21370/api/weather` | 返回真实城市/天气/温度（如 `江苏 南京 晴 7°C`）；失败时 `available:false` 不伪造温度 |
 | 播放 | GUI ▶ / ⏮ / 循环 / 随机 | 正常出声、可 skip/pause/previous/replay |
 | 回归守卫 | 游客模式（跳过登录）切账号 | 数据不串扰；文档/死代码/密钥守卫通过 |
@@ -182,6 +183,7 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | #25 | v3.13.0 | 启动开机动画 + 阳光唱片聆听室主题 | 新增 `boot.js` + `#boot-overlay`（`/boot.js` 路由）：黑屏灯丝线→显示窗点亮→SIGNAL SCAN 88→108→LOCKING→ON AIR（分段遥测刻度）→按登录态退场（已登录进台面/未登录进登录机壳），5s 兜底 + reduced-motion；主题层（Quietpress × Vinyl）：天空蓝/苔藓绿/黑胶 token、登录页逆光太阳+黑胶+苔藓、`#console-vinyl` 旋转唱盘、空状态黑胶、鼠标环境顶光 `--sun-x/--sun-y`；`syncSceneUI()` 写 `body.dataset.scene`，rainy/midnight Murmur 蓝调玻璃皮肤；`#btn-songs-view` 列表/Spindle 封面墙（确定性 CSS 封面 + `da_songs_view`）；Vinyl Scrub 黑胶进度手柄 + 190ms 惯性；MotionSites 调研文档 | 单测 94/94（新增 v3.13.0 文档/启动守卫）、`test:e2e:v3` 16/16（V3-12 增 `body.dataset.scene` 断言）、`test:e2e` 20/20；E2E 增 `waitAppBootDone`；截图 `v313-*.png` / `boot-*.png`，视频 `boot-sequence-preview.mp4`；`node --check` 通过；剩余缺口：开机动画/封面墙/皮肤/惯性未入自动断言 |
 | #26 | v3.14.0 | Murmur 真实雨窗 / 星空场景系统 | 新增 `scene-renderer.js` + `#scene-stage`：手动切换触发的双层 1.7s 交叉过渡、模块动态 import 懒加载、切走 1.88s 销毁并 `WEBGL_lose_context` 释放、加载竞态保护、DPR≤1.5、hidden 暂停、FPS<45 自动降密（liteN）、reduced-motion/无 WebGL 降级；`scenes/rain-scene.js`：`raindrop-fx@^1.0.8` WebGL2 雨滴 + 封面模糊远景（blur≥30px/brightness .58/压暗/主色 soft-light/bokeh）+ 三档雨量 `#rain-intensity`（`da_rain_intensity`）+ 20–40s 微闪电 + `.glass-bead`；`scenes/midnight-scene.js` + `galaxy-shader.js`：React Bits Galaxy shader vanilla WebGL2 移植（安静参数 + 鼠标斥力）+ 流星 8–15s/215°（`meteor-overlay`）+ 弯月 8s 呼吸 + 地平线雾光；环境音 `audio/{rain,night}-loop.wav`（12s 合成循环，首击前不播、1.7s crossfade、雨量/静音/hidden 联动）；`/api/cover?song_id=` 代理缓存 + canvas 取色 `--scene-accent*`（深夜降饱和）+ 切歌 2s 分步重载背景（单 RaindropFX 实例规避 zogra 全局上下文花屏）；`scenes.css` 冷调玻璃面板/雨量 HUD；文档 `MURMUR-SCENES-v3.14.md` | 单测 95/95（新增 v3.14.0 场景守卫）；`test:e2e:v3` 16/16、`test:e2e` 20/20；独立 Puppeteer 检查：真实播放→封面→切歌、DPR2 canvas 2160×1350、雨量/静音/隐藏/快速切、销毁清空、reduced-motion 与 `--disable-webgl` 降级、流星可见；截图 `v314-scene-comparison.png` 等；剩余缺口：场景未入常驻 E2E、闪电节奏/真机 60fps 待实机确认、大面板 blur 2/5px 偏差 |
 | #27 | v3.15.0 | 五台场景补齐（通勤/燃动/专注） | `scenes/commute-scene.js`：Light Rays vanilla WebGL2（右上暖金、34s 轻摆、overlay 在 UI 之上）+ 光束遮罩光尘 78 + 暖滤镜封面远景 + 8 组 CSS bokeh 右→左漂移 + 光带 15–30s/360ms/≤.24 + `#commute-speed` 三档（漂移 34/22/14s、光带频率、ambient 0.08/0.11/0.14 与 rate .92/1/1.08）+ 晨间浅玻璃 `rgba(235,242,248,.6)+blur(20px)`；`scenes/workout-scene.js`：红/橙舞台灯束 WebGL2 + 火星 overlay ≤96 + AnalyserNode 20–150Hz（attack 80ms/release 400ms + 速率限幅 ≤2Hz/±30%）驱动灯束/描边/火星 + 暂停回落 + `#workout-energy` 三档 + 碳黑玻璃 + ambient .06；`scenes/study-scene.js`：Aurora vanilla WebGL2（snoise 3 层、顶部 1/3、speed<.3）+ 浮尘 ≤22（无 hover）+ blur40/saturate.3 深青远景（切歌 3s）+ 6s 呼吸光晕（可选关）+ `#study-atmosphere` 两档 + 深青玻璃 + ambient .04；`scene-renderer.js` 五台 SCENE_KEYS/三 HUD/`getParams+setParam`/五路 ambient/封面主色调制/deactivate 即时暂停单实例渲染；`renderer.js` 暴露 `window.DeepAudioAudio`；`console-ui.js` 频率 88.1/101.7；三台环境音 loop；文档 `MURMUR-SCENES-v3.15.md` | 单测 96/96（新增 v3.15.0 守卫）；v3 E2E 16/16、full E2E 20/20；独立 Puppeteer：三台 WebGL/模式、单实例与清理、车速/能量/氛围/呼吸光晕持久化、燃动脉冲 alpha ≤0.372（上限 .39）、ambient .06/.04、reduced-motion/`--disable-webgl` 三台降级、0 pageerror；三张截图 + 五宫格 `v315-five-scenes-comparison.png`；**无新增 npm 依赖**；剩余缺口：常驻 E2E、真机 60fps/节拍/极光/光带观感 |
+| #28 | v3.14.0（整合发布） | 电台场景皮肤系统加入并优化（切台性能 + 雨窗单例修复 + scenes E2E） | 背景合成 ≤560px（雨/通勤/燃动/专注）；各场景 WebGL 延迟到首帧后初始化 + 空闲预加载模块/raindrop 脚本；雨窗 CSS 0.85× + 首帧 3 帧后 0.9s 淡入；Galaxy 0.6× + PALETTE 4 色预置星色；Aurora 0.45×；光束 0.75×；三台 2D 粒子改预渲染精灵缓存；五台大面板移除 backdrop-filter（小 HUD 保留 20px）；通勤 bokeh 移入光束 shader、移除 screen 混合；修复 raindrop-fx/zogra 二次实例黑屏 → `PERSISTENT_KEYS=['rainy']` 唯一常驻实例 + 自建 rAF 调 `fx.update()`（切走暂停隐藏、切回 14ms 恢复动画）；新增 `runSceneFlow` S-01~S-08 常驻 scenes E2E（环境音门控、五台/HUD/内部分辨率/清理/雨窗二进不黑屏、HUD 持久化、切台顺滑度与 10 次快速切台、封面取色与封面墙、reduced-motion 0 次 GL/无 WebGL、开机动画四阶段、零错误）；新增性能/测试守卫 | 单测 **16 文件/97 用例**全绿；`test:e2e:v3` **16/16**；`test:e2e:scenes` **8/8**；`test:e2e` **20/20**；GT 610 无头实测切台准备 8–106ms、切换窗口长任务 ≤320ms、最大帧间隔 ≤217ms、雨窗二次进入 14ms；截图 `docs/screenshots/v3140-*.png`；文档 `SCENE-PERF-TESTS-v3.14.md` 与交接 `HANDOFF-2026-12-25-v3.14.0.md` |
 
 **下一迭代排期**（对应 REQUIREMENTS §0.3）：
 
@@ -189,7 +191,7 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 - **v3.13.0**：✅ 启动开机动画 + 阳光聆听室主题 / Murmur 场景皮肤 / Spindle 封面墙 / Vinyl Scrub / Spotlight 环境光已落地；剩余可补：开机动画/封面墙/皮肤/惯性的自动化断言与截图基线。
 - **v3.14.0**：✅ Murmur 真实场景系统（雨窗/星空/流星/环境音/封面联动/降级）已落地；剩余可补：场景常驻 E2E、闪电节奏与真机 60fps 实测。
 - **v3.15.0**：✅ 五台场景补齐（通勤台晨光车窗 / 燃动台霓虹脉冲现场 / 专注台深流自习室）；无新增 npm 依赖；剩余可补：五台场景常驻 E2E、真机节拍/极光/光带观感确认。
-- **后续任务池**（用户 2026-12-24 指定）：~~启动动画~~（v3.13.0 已完成）→ 悬浮窗小界面 → ~~网易云登录界面改版~~（v3.12.3 已完成主体）→ 移动端适配（详见 `docs/handoffs/HANDOFF-2026-12-24-v3.15.0.md` §5）。
+- **后续任务池**（用户 2026-12-24 指定）：~~启动动画~~（v3.13.0 已完成）→ **悬浮窗小界面（建议下一任务）** → ~~网易云登录界面改版~~（v3.12.3 已完成主体）→ 移动端适配（详见 `docs/handoffs/HANDOFF-2026-12-25-v3.14.0.md` §5）。
 - ~~**v4.0.0（2027-01-15）**：QQ 音乐等外部备选音源 Provider + 跨设备云同步~~（❌ 2026-12-24 用户决定取消，后续任务待定）
 
 > 工程保障：已新增 `.github/workflows/ci.yml`（push/PR 自动跑单测；`workflow_dispatch` 可选 E2E，需配置 `DEEPSEEK_SECRETS_JSON` 与 `E2E_STATE_DB_B64` secrets，并上传 E2E 截图）。

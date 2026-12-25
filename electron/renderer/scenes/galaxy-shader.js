@@ -110,7 +110,7 @@ vec3 StarLayer(vec2 uv, vec2 radial, vec2 repelAt, float pushCells, float spread
       float flareSize = smoothstep(0.9, 1.0, size) * glossLocal;
 
 #ifdef PALETTE
-      float pick = Hash21(si + 7.0) * float(uColorCount);
+      float pick = fract(seed * 91.73 + size * 3.17) * float(uColorCount);
       vec3 base = uColors[int(min(floor(pick), float(uColorCount - 1)))];
 #else
       float red = smoothstep(STAR_COLOR_CUTOFF, 1.0, Hash21(si + 1.0)) + STAR_COLOR_CUTOFF;

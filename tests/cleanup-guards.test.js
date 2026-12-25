@@ -176,6 +176,71 @@ describe('清理与文档校正守卫（v3.10.3）', () => {
     expect(pkg.dependencies['raindrop-fx']).toBeTruthy();
   });
 
+  it('★ 场景切台性能优化与 scenes E2E 套件（延迟 WebGL / 低分辨率合成 / 精灵缓存 / 轻量着色器）', () => {
+    const pkg = JSON.parse(read('package.json'));
+    const e2e = read('tests/e2e/run-e2e.mjs');
+    const sceneRenderer = read('electron/renderer/scene-renderer.js');
+    const rain = read('electron/renderer/scenes/rain-scene.js');
+    const midnight = read('electron/renderer/scenes/midnight-scene.js');
+    const galaxy = read('electron/renderer/scenes/galaxy-shader.js');
+    const commute = read('electron/renderer/scenes/commute-scene.js');
+    const workout = read('electron/renderer/scenes/workout-scene.js');
+    const study = read('electron/renderer/scenes/study-scene.js');
+    const css = read('electron/renderer/scenes.css');
+    // E2E 专项模式与脚本
+    expect(pkg.scripts['test:e2e:scenes']).toBeTruthy();
+    expect(pkg.scripts['test:e2e:scenes']).toMatch(/--mode=scenes/);
+    expect(e2e).toMatch(/\['v3', 'scenes'\]/);
+    expect(e2e).toMatch(/runSceneFlow/);
+    expect(e2e).toMatch(/S-04/);
+    expect(e2e).toMatch(/切台准备 <1s/);
+    expect(e2e).toMatch(/快速连续切台/);
+    expect(e2e).toMatch(/expectedSceneAccent/);
+    expect(e2e).toMatch(/da_songs_view/);
+    // SceneRenderer：同步调度不再人为延迟、空闲预加载、切台状态 telemetry
+    expect(sceneRenderer).toMatch(/function scheduleSync\(delay = 0\)/);
+    expect(sceneRenderer).toMatch(/maybePreloadScenes/);
+    expect(sceneRenderer).toMatch(/trackTitle:/);
+    // 雨窗：低分辨率合成、0.85x 内部渲染、延迟启动、首帧淡入（避免黑屏空窗）
+    expect(rain).toMatch(/DPR_MAX = 1\.25/);
+    expect(rain).toMatch(/Math\.min\(560,/);
+    expect(rain).toMatch(/Math\.min\(window\.devicePixelRatio \|\| 1, 1\) \* 0\.85/);
+    expect(rain).toMatch(/scheduleGlInit/);
+    expect(rain).toMatch(/waitFrames\(entry, 3\)/);
+    expect(rain).toMatch(/setTimeout\(r, 960\)/);
+    // 雨窗唯一常驻实例（raindrop-fx 二次创建黑屏）：自定义 rAF 驱动 fx.update，切走仅暂停隐藏
+    expect(rain).toMatch(/fx\.update\(\{ dt: 0\.03/);
+    expect(sceneRenderer).toMatch(/PERSISTENT_KEYS = new Set\(\['rainy'\]\)/);
+    expect(sceneRenderer).toMatch(/PERSISTENT_KEYS\.has\(key\)/);
+    expect(e2e).toMatch(/rainy\*\.revisit/);
+    // 星空：PALETTE 轻量星色 + 0.6x 内部渲染 + 3 层 + 延迟启动
+    expect(galaxy).toMatch(/#ifdef PALETTE/);
+    expect(midnight).toMatch(/GALAXY_SCALE = 0\.6/);
+    expect(midnight).toMatch(/STAR_COLORS/);
+    expect(midnight).toMatch(/scheduleGalaxy/);
+    // 通勤台：低分辨率背景 + 延迟光束 + 散景移入 shader + 精灵缓存
+    expect(commute).toMatch(/Math\.min\(560,/);
+    expect(commute).toMatch(/scheduleRays/);
+    expect(commute).toMatch(/uBokeh/);
+    expect(commute).toMatch(/getDustSprite/);
+    expect(commute).not.toMatch(/commute-bokeh-overlay/);
+    // 燃动台 / 专注台：低分辨率背景 + 延迟 WebGL + 精灵缓存 + 轻量内部分辨率
+    expect(workout).toMatch(/Math\.min\(560,/);
+    expect(workout).toMatch(/scheduleBeams/);
+    expect(workout).toMatch(/getEmberSprite/);
+    expect(study).toMatch(/Math\.min\(560,/);
+    expect(study).toMatch(/scheduleAurora/);
+    expect(study).toMatch(/getDustSprite/);
+    expect(study).toMatch(/Math\.round\(vw \* 0\.45\)/);
+    // CSS：大面板不再对运动中的全屏场景做逐帧 backdrop 重模糊；小 HUD 玻璃保留 20px；场景层隔离绘制
+    expect(css).toMatch(/\.scene-layer \{[\s\S]*?contain: paint;/);
+    expect(css).toMatch(/body\[data-scene="commute"\] \.console,\s*body\[data-scene="commute"\] \.main \{[\s\S]*?backdrop-filter: none;/);
+    expect(css).toMatch(/body\[data-scene="rainy"\] \.console,\s*body\[data-scene="rainy"\] \.main \{[\s\S]*?backdrop-filter: none;/);
+    expect(css).toMatch(/\.scene-hud \{[\s\S]*?backdrop-filter: blur\(20px\)/);
+    expect(css).not.toMatch(/commute-rays-overlay[^}]*mix-blend-mode/);
+    expect(css).toMatch(/body\[data-scene="study"\] \.console,\s*body\[data-scene="study"\] \.main \{[\s\S]*?backdrop-filter: none;/);
+  });
+
   it('★ v3.13.0: 启动开机动画与聆听室主题落地（boot.js / 路由 / 场景皮肤 / 封面墙）', () => {
     const boot = read('electron/renderer/boot.js');
     const html = read('electron/renderer/index.html');
