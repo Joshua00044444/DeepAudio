@@ -1,10 +1,10 @@
 # DeepAudio 个人 AI 电台 — 开发文档
 
-> 版本: v3.14.0  
+> 版本: v3.15.0  
 > 日期: 2026-12-25  
-> 文档状态: **已更新至 v3.14.0（电台界面大改版 + 面板收起 + 天气/顶栏修复 + 登录界面与入场动画 + 测试补课 + 启动开机动画 + 阳光唱片聆听室主题 + Murmur 真实雨窗/星空场景系统）**  
+> 文档状态: **已更新至 v3.15.0（电台界面大改版 + 面板收起 + 天气/顶栏修复 + 登录界面与入场动画 + 测试补课 + 启动开机动画 + 阳光唱片聆听室主题 + Murmur 五台真实场景系统）**  
 > 对应需求文档: `../product/REQUIREMENTS.md`  
-> 交接文档: `../handoffs/HANDOFF-2026-12-24-v3.14.0.md`  
+> 交接文档: `../handoffs/HANDOFF-2026-12-24-v3.15.0.md`  
 > 文档索引: `../README.md`
 
 ---
@@ -51,12 +51,30 @@
 | **v3.12.4** | **2026-12-25** | **测试+修复** | **歌词纯逻辑拆出 `lyric-engine.js` + 单测 7；weather 单测 5（共 16 文件/93 用例）；v3 E2E 扩至 16 用例（词幕/播放控制/频道/面板/顶栏六档/登录过渡）；修复 `isWeatherUsable(null)` 误判、TTS 浏览器合成看门狗（TTS idle 超时根因）、歌词 rAF 隐藏/暂停空转** |
 | **v3.13.0** | **2026-12-25** | **体验增强** | **启动开机动画（`boot.js`：黑屏灯丝线 → 显示窗点亮 → SIGNAL SCAN 88→108 → LOCKING → ON AIR → 按登录态退场；分段遥测刻度；reduced-motion）；「阳光唱片聆听室」主题（Quietpress × Vinyl：天空蓝/苔藓绿/黑胶实体/鼠标环境顶光）；Murmur 雨天/深夜 `body[data-scene]` 皮肤；Spindle 歌曲库封面墙（`#btn-songs-view`）；Vinyl Scrub 黑胶进度手柄 + 190ms 惯性** |
 | **v3.14.0** | **2026-12-25** | **体验增强** | **Murmur 真实场景系统：雨天台 raindrop-fx WebGL2 雨窗（模糊封面远景 + bokeh + 三档雨量 + 雨声/闪电）与深夜台 Galaxy 星空（shader vanilla 移植 + 215° 流星 + 弯月/夜虫）；SceneRenderer 双层 1.7s 过渡 / 懒加载 / 销毁；`/api/cover` 封面代理 + canvas 取色；DPR≤1.5、hidden 暂停、FPS 自动降密、reduced-motion/无 WebGL 降级；新增依赖 `raindrop-fx@^1.0.8`** |
+| **v3.15.0** | **2026-12-25** | **体验增强** | **五台场景补齐：通勤台晨光车窗（Light Rays + 光尘 + 漂移 bokeh + 光带 + 车速三档联动音量/音调）、燃动台霓虹脉冲现场（舞台灯束 + 火星 + 20–150Hz Analyser 节拍脉冲，安全 ≤2Hz/±30%）、专注台深流自习室（Aurora 青绿极光 + 浮尘 + 6s 呼吸光晕 + 氛围两档 + 3s 切歌）；SceneRenderer 扩展五台/单实例渲染/封面主色调制/统一降级；无新增 npm 依赖** |
 
 ---
 
 ## 1. 版本演进详述
 
-### 1.1 v3.14.0 — Murmur 真实场景系统（2026-12-25）
+### 1.1 v3.15.0 — 五台场景补齐：通勤台 / 燃动台 / 专注台（2026-12-25）
+
+**版本类型**：体验增强（场景皮肤扩充）
+
+用户要求在已完成的雨天台/深夜台之外，为剩余三个电台各做一套真实场景皮肤，共用 SceneRenderer 与三层架构，切换交叉过渡 1.5–2s、手动切换、环境音 crossfade；各台有独立视觉/滑杆/音频联动/安全与降级要求，并需交付三张截图、五宫格对比图与新增依赖清单。详见 [`docs/design/MURMUR-SCENES-v3.15.md`](../design/MURMUR-SCENES-v3.15.md)。
+
+| 改动项 | 说明 |
+|--------|------|
+| ★ 五台编排 | `scene-renderer.js` 扩为 `SCENE_KEYS = ['rainy','midnight','commute','workout','study']`：五层 `#scene-stage`、三个新 HUD、`getParams/setParam` 模块契约、五路环境音与串行 crossfade、封面主色按台调制（通勤暖移 36° / 燃动 clamp 色相饱和度亮度 / 专注降饱和 70%）；`deactivate` 立即 `setPaused(true)`（旧场景最后一帧淡出），1.88s 后销毁 → 同一时刻只有一个场景在渲染 |
+| ★ 通勤台 | `scenes/commute-scene.js`：Light Rays vanilla WebGL2（右上角光源、暖金 #ffd9a0 系、haze、34s 周期轻摆）放 `body > .commute-rays-overlay`（z85，screen）避免被 20px 玻璃糊掉；光尘 78 颗（2D overlay z86，光束锥形遮罩、无鼠标交互）；封面暖光滤镜远景（blur≥30px/sepia/hue-rotate）+ 暖主色 soft-light + 8 组 CSS bokeh 右→左漂移；`.commute-sweep` 15–30s/360ms/峰值 0.24；`#commute-speed`（慢行/巡航/疾驰，`da_commute_speed`）→ 漂移 34/22/14s、光带频率、ambient 0.08/0.11/0.14 与 rate 0.92/1/1.08（`preservesPitch=false`）；晨间浅玻璃 `rgba(235,242,248,.6)+blur(20px)` + 暖金内发光 + 次级文字加深为 #555047；降级静态暖光渐变 + CSS 光束/光带 |
+| ★ 燃动台 | `scenes/workout-scene.js`：红/橙舞台灯束 WebGL2（uSpeed/uPulse/uDensity/uOpacity）；火星 2D overlay（z86，≤96，1.2–3.1px，底部上升渐隐，真实帧间隔生成）；封面主色两团霓虹雾光（HSL s .62–.9/l .48–.58）+ blur30 压暗；`window.DeepAudioAudio`（`renderer.js` 暴露）→ 场景自建 `AnalyserNode`（fft 2048，20–150Hz）→ attack 80ms / release 400ms + 斜率限幅 2.2/s（≤~1.1Hz）→ 灯束脉冲 1.0→1.3、面板描边 `--scene-pulse-alpha` 0.30→0.39（+30%）、火星生成率；暂停目标 0 回落；`#workout-energy`（热身/燃动/全开，`da_workout_energy`）→ 速度 0.6/1/1.5、火星 .55/1/1.4、脉冲 .5/.8/1；碳黑玻璃 `rgba(16,10,10,.6)` + 2px 模糊 + 余烬红描边；ambient 0.06（<雨声中雨 50%）；销毁/暂停 `tap.disconnect(analyser)`；reduced/无 WebGL → 静态光束 + 恒定辉光 |
+| ★ 专注台 | `scenes/study-scene.js`：Aurora vanilla WebGL2（snoise 3 层、青绿 stops、仅上部 1/3、uSpeed .16/.24、uAmp .55/1）；浮尘 2D canvas（≤22/近乎静默 9、冷白低透明、无 hover）；封面 `blur 40px + brightness .5 + saturate .3` + 深青渐变 `#06110F→#0A1A18` + 降饱和 70% 主色淡叠；切歌 3s 双层渐变；`.study-edge-halo`（fixed z87）6s 呼吸（0→66.7% 亮至 .12 =4s，→100% 暗至 .02 =2s），`#study-breath-toggle` 可关（`da_study_breath`）；`#study-atmosphere` 两档（近乎静默/标准，`da_study_atm`）；深青玻璃 `rgba(8,20,18,.6)` + 3px 模糊 + 冷绿描边；ambient 0.04（五台最低）；降级静态深青渐变 + 关极光/浮尘/光晕 |
+| ★ 其它 | `renderer.js` 新增 `window.DeepAudioAudio = {getContext,getTap,isPlaying}`；`console-ui.js` 通勤/燃动频率标签改 88.1/101.7；`main.js` 新场景脚本与 3 个音频 loop 路由；`audio/{commute,workout,study}-loop.wav`（12s 合成无缝：清晨街道+电车 / 场地空气 / 棕噪+远处咖啡馆）；`scenes.css` 将暗色皮肤选择器扩展到 workout/study，新增三台皮肤/HUD/overlay/fallback/亮色对比度规则；`index.html` 新增三层 stage 与三个 HUD；**无新增 npm 依赖**（React Bits/Aceternity 视觉均 vanilla 重实现） |
+| ★ 测试与产出 | `cleanup-guards.test.js` 新增 v3.15.0 守卫（单测 96/96）；v3 E2E 16/16、full E2E 20/20；独立 Puppeteer 检查三台 WebGL、单实例与清理、车速/能量/氛围/呼吸光晕 HUD+持久化、燃动脉冲 α≤0.372（上限 .39）、ambient .06/.04、reduced-motion/`--disable-webgl` 三台降级、0 pageerror；截图 `docs/screenshots/v315-{commute,workout,study}.png` 与五宫格 `v315-five-scenes-comparison.png` |
+
+**遗留**：三台场景未纳入常驻 E2E；真机 GPU 60fps/自动降密、燃动节拍主观观感、专注极光亮度、通勤光带/光尘密度待实机确认。
+
+### 1.2 v3.14.0 — Murmur 真实场景系统（2026-12-25）
 
 **版本类型**：体验增强（场景皮肤升级：渐变色贴图 → 有物理感的真实场景）
 
@@ -76,7 +94,7 @@
 
 **遗留**：场景系统未写入常驻 E2E（仅有守卫 + 临时 Puppeteer 脚本）；闪电节奏未实测；真机 GPU 60fps/自动降密阈值与雨滴密度观感需实机确认；大面板 blur 2px/5px 与原需求 blur(20px) 的偏差已记录。
 
-### 1.2 v3.13.0 — 启动开机动画 + 阳光唱片聆听室主题（2026-12-25）
+### 1.3 v3.13.0 — 启动开机动画 + 阳光唱片聆听室主题（2026-12-25）
 
 **版本类型**：体验增强（启动动效 + 视觉主题改造）
 
@@ -94,7 +112,7 @@
 
 **遗留**：开机动画仅手动验证（E2E 只等待其结束）；封面墙切换、场景皮肤视觉、Vinyl Scrub 惯性、开机黑屏序列尚未纳入自动化断言或截图基线；真实鼠标拖动惯性手感待实机确认。
 
-### 1.3 v3.12.4 — 测试补课 + 已知小问题修复（2026-12-25）
+### 1.4 v3.12.4 — 测试补课 + 已知小问题修复（2026-12-25）
 
 **版本类型**：测试补齐 + Bug 修复
 
@@ -112,7 +130,7 @@
 
 **遗留**：歌词三渲染器 DOM 结构/流式点击与拖拽 seek/词幕滚轮未做 DOM 断言；真实 `/api/lyric` 网络缓存与纯音乐/失败兜底未测；ended 实际重播/推荐批次随机切歌/上一首历史栈仍依赖手工或旧 E2E；<1024 堆叠与 CSS 截图基线未覆盖；真实扫码登录未回归；移动端未开始。
 
-### 1.4 v3.12.3 — 登录界面重做 + 登录成功入场动画（2026-12-25）
+### 1.5 v3.12.3 — 登录界面重做 + 登录成功入场动画（2026-12-25）
 
 **版本类型**：界面增强
 
@@ -129,7 +147,7 @@
 
 **遗留**：登录界面重做、状态流转与过渡动画尚无自动化测试/截图基线；登录界面目前只呈现网页登录一条路径（Cookie/手机号/二维码无 UI 入口）；演示视频为 mock 登录回调录制，未实机走完整扫码登录。
 
-### 1.5 v3.12.2 — 天气定位修复 + 顶栏响应式修复（2026-12-24）
+### 1.6 v3.12.2 — 天气定位修复 + 顶栏响应式修复（2026-12-24）
 
 **版本类型**：Bug 修复
 
@@ -145,7 +163,7 @@
 
 **遗留**：`weatherCodeToZh` / `isWeatherUsable` / 定位与天气失败兜底尚未补单测；顶栏宽度扫描尚未固化为自动化断言。
 
-### 1.6 v3.12.1 — 左侧台面收起/展开（2026-12-24）
+### 1.7 v3.12.1 — 左侧台面收起/展开（2026-12-24）
 
 **版本类型**：布局增强（小版本）
 
@@ -161,7 +179,7 @@
 
 **遗留**：面板收起/悬浮提示尚未加入自动化测试（与 v3.12.0 界面缺口一并列入 v3.12.x）。
 
-### 1.7 v3.12.0 — 电台界面大改版（2026-12-24）
+### 1.8 v3.12.0 — 电台界面大改版（2026-12-24）
 
 **版本类型**：界面重构 + 功能补齐（测试待补）
 
@@ -189,9 +207,9 @@
 
 **验证**：`npm run test:run` 81/81；`npm run test:e2e:v3` 9/9；`npm run test:e2e` 20/20；手动 Puppeteer 走查（1440/1280×800/1100 布局与顶栏胶囊同高、词幕菜单/滚轮/键盘/持久化、三种歌词模式渲染/seek/拖拽、credit/间奏、点击/拖动 seek、无 pageerror）。
 
-**遗留**：新增歌词引擎/界面控件无自动化测试；已知界面不足（歌词逐字插值、移动端未适配、P2 项等；登录界面旧样式已于 v3.12.3 重做）与后续任务池见 [`docs/handoffs/HANDOFF-2026-12-24-v3.14.0.md`](../handoffs/HANDOFF-2026-12-24-v3.14.0.md)。
+**遗留**：新增歌词引擎/界面控件无自动化测试；已知界面不足（歌词逐字插值、移动端未适配、P2 项等；登录界面旧样式已于 v3.12.3 重做）与后续任务池见 [`docs/handoffs/HANDOFF-2026-12-24-v3.15.0.md`](../handoffs/HANDOFF-2026-12-24-v3.15.0.md)。
 
-### 1.8 v3.11.4 — 体验补课（2026-12-24）
+### 1.9 v3.11.4 — 体验补课（2026-12-24）
 
 **版本类型**：体验增强
 
@@ -201,7 +219,7 @@
 | ★ 流式 TTS | DJ 播报按完整句入队，串行 worker 播放；收尾把剩余尾巴入队并等队列排空后恢复 ducking；`/api/tts` 501 时记录 `_ttsServerUnavailable` 转浏览器 `speechSynthesis`；`stopTts()` 清空队列 |
 | ★ playNow 确认流 | 播放中收到 `playNow` 不立即切歌，生成可点击确认条 + 语音提醒；`_pendingPlayNow` 2 分钟 TTL，用户说「确认切换/确定/换歌」或点击确认条才执行；空闲时直接自动点播 |
 
-### 1.9 v3.11.3 — 讲解增强 + 歌名点播识别（2026-12-22）
+### 1.10 v3.11.3 — 讲解增强 + 歌名点播识别（2026-12-22）
 
 **版本类型**：体验增强
 
@@ -221,7 +239,7 @@
 
 ---
 
-### 1.10 v3.11.2 — 电台历史统计可视化（2026-12-21）
+### 1.11 v3.11.2 — 电台历史统计可视化（2026-12-21）
 
 **版本类型**：功能增强
 
@@ -243,7 +261,7 @@
 
 ---
 
-### 1.11 v3.11.1 — 场景/心情模板 + 探索度控制（2026-12-21）
+### 1.12 v3.11.1 — 场景/心情模板 + 探索度控制（2026-12-21）
 
 **版本类型**：功能增强
 
@@ -266,7 +284,7 @@
 
 ---
 
-### 1.12 v3.10.5 + v3.11.0 — 安全加固 + 流式输出（2026-12-18）
+### 1.13 v3.10.5 + v3.11.0 — 安全加固 + 流式输出（2026-12-18）
 
 **版本类型**：安全加固 + 性能优化
 
@@ -303,7 +321,7 @@
 
 ---
 
-### 1.13 v3.10.3–v3.10.4 — 测试体系补齐 + 清理 + E2E 发现缺陷修复（2026-12-17）
+### 1.14 v3.10.3–v3.10.4 — 测试体系补齐 + 清理 + E2E 发现缺陷修复（2026-12-17）
 
 **版本类型**：测试 + 重构清理 + Bug修复
 
@@ -328,7 +346,7 @@
 
 ---
 
-### 1.14 v3.10.1–v3.10.2 — 浏览器自动化回归测试发现的问题修复（2026-12-16）
+### 1.15 v3.10.1–v3.10.2 — 浏览器自动化回归测试发现的问题修复（2026-12-16）
 
 **版本类型**：Bug 修复
 
@@ -344,7 +362,7 @@
 
 ---
 
-### 1.15 v3.8.4–v3.10.0 — 电台闭环 / GUI 增强 / 种子电台 / 备份与控制（2026-12-16）
+### 1.16 v3.8.4–v3.10.0 — 电台闭环 / GUI 增强 / 种子电台 / 备份与控制（2026-12-16）
 
 **版本类型**：功能增强 + Bug修复
 
@@ -376,7 +394,7 @@
 
 ---
 
-### 1.16 v3.8.0 — 去蒸馏电台式推荐 + 同步机制重构（2026-12-16）
+### 1.17 v3.8.0 — 去蒸馏电台式推荐 + 同步机制重构（2026-12-16）
 
 **版本类型**：重构
 
@@ -406,7 +424,7 @@
 
 ---
 
-### 1.17 v3.7.0 — GUI-only 清理 + 推荐系统升级 + 数据正确性修复（2026-12-16）
+### 1.18 v3.7.0 — GUI-only 清理 + 推荐系统升级 + 数据正确性修复（2026-12-16）
 
 **版本类型**：重构 + 功能新增
 
@@ -435,7 +453,7 @@
 
 ---
 
-### 1.18 v3.6.2 — GUI 语音对话：DeepSeek ASR + TTS（2026-12-16）
+### 1.19 v3.6.2 — GUI 语音对话：DeepSeek ASR + TTS（2026-12-16）
 
 **版本类型**：功能新增
 
@@ -459,7 +477,7 @@
 
 ---
 
-### 1.19 v3.6.1 — 音质降级链与二维码登录修复（2026-12-16）
+### 1.20 v3.6.1 — 音质降级链与二维码登录修复（2026-12-16）
 
 **版本类型**：Bug 修复（UPDATE-LOOP #2）
 
@@ -477,7 +495,7 @@
 
 ---
 
-### 1.20 v3.6.0 — 流派补齐链路修复（2026-12-16）
+### 1.21 v3.6.0 — 流派补齐链路修复（2026-12-16）
 
 **版本类型**：Bug 修复 + 测试补齐（UPDATE-LOOP #1）
 
@@ -498,7 +516,7 @@
 
 ---
 
-### 1.21 v3.3 — 数据源隔离与同步重构（2026-07-03 晚）
+### 1.22 v3.3 — 数据源隔离与同步重构（2026-07-03 晚）
 
 **版本类型**：重构
 
@@ -550,7 +568,7 @@
 
 ---
 
-### 1.22 v3.4 — 展示与播放分离（2026-07-12）
+### 1.23 v3.4 — 展示与播放分离（2026-07-12）
 
 **版本类型**：重构
 
@@ -580,7 +598,7 @@
 
 ---
 
-### 1.23 v3.5 — LLM 推荐链路全面修复（2026-07-12）
+### 1.24 v3.5 — LLM 推荐链路全面修复（2026-07-12）
 
 **版本类型**：Bug 修复 + 功能增强
 
@@ -608,7 +626,7 @@
 
 ---
 
-### 1.24 v3.5.1 — 推荐卡片播放按钮（2026-07-13）
+### 1.25 v3.5.1 — 推荐卡片播放按钮（2026-07-13）
 
 **版本类型**：功能增强
 
@@ -642,7 +660,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.25 v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
+### 1.26 v3.2 — 全模块 UID 数据隔离（2026-07-03 晚）
 
 **版本类型**：Bug修复 + 架构增强
 
@@ -674,7 +692,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.26 v3.1 — 功能增强（2026-07-03 白天）
+### 1.27 v3.1 — 功能增强（2026-07-03 白天）
 
 **版本类型**：功能增强
 
@@ -699,7 +717,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.27 v3.0 — Mineradio 方案迁移（2026-06-30）
+### 1.28 v3.0 — Mineradio 方案迁移（2026-06-30）
 
 **版本类型**：功能增强
 
@@ -721,7 +739,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.28 v2.2 — GA 正式版（2026-06-30）
+### 1.29 v2.2 — GA 正式版（2026-06-30）
 
 **版本类型**：GA（General Availability，正式发布版）
 
@@ -747,7 +765,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.29 v2.0 — 架构升级（2026-06-29）
+### 1.30 v2.0 — 架构升级（2026-06-29）
 
 **版本类型**：架构升级（Alpha）
 
@@ -770,7 +788,7 @@ LLM 推荐 3 首歌 → SSE nl-decision → 卡片即时渲染（1-2s）
 
 ---
 
-### 1.30 v1.0 — MVP 初始版本（2026-06-28）
+### 1.31 v1.0 — MVP 初始版本（2026-06-28）
 
 **版本类型**：MVP（最小可行产品）
 
@@ -862,8 +880,8 @@ deepaudio/
 ├── docs/                              # 文档（索引 docs/README.md）
 │   ├── product/                       #   REQUIREMENTS.md / UPDATE-LOOP.md
 │   ├── development/                   #   DEVELOPMENT.md / LOGIN-GUIDE.md
-│   ├── design/                        #   UI-REDESIGN-RESEARCH.md / UI-CONSOLE-REVIEW-v2.md / MOTIONSITES-EXPLORATION.md / MURMUR-SCENES-v3.14.md
-│   ├── handoffs/                      #   HANDOFF-2026-12-24-v3.14.0.md
+│   ├── design/                        #   UI-REDESIGN-RESEARCH.md / UI-CONSOLE-REVIEW-v2.md / MOTIONSITES-EXPLORATION.md / MURMUR-SCENES-v3.{14,15}.md
+│   ├── handoffs/                      #   HANDOFF-2026-12-24-v3.15.0.md
 │   └── archive/                       #   历史方案/分析/旧交接
 ├── config/
 │   ├── secrets.json                   # DeepSeek API Key（gitignore，不进仓库）
@@ -874,10 +892,10 @@ deepaudio/
 │   └── renderer/
 │       ├── index.html                 # 电台台面 + 节目手记（v3.12.0）+ 开机遮罩/登录场景（v3.13.0）
 │       ├── boot.js                    # ★ v3.13.0 启动开机动画（黑屏灯丝线/扫频/ON AIR/按登录态退场）
-│       ├── scene-renderer.js          # ★ v3.14.0 场景编排（#scene-stage/1.7s 过渡/懒加载/环境音/封面取色/降级）
-│       ├── scenes/                    # ★ v3.14.0 场景模块（rain-scene.js / midnight-scene.js / galaxy-shader.js）
-│       ├── scenes.css                 # ★ v3.14.0 Murmur 真实场景 + 冷调玻璃面板 + 雨量 HUD
-│       ├── audio/                     # ★ v3.14.0 环境音 loop（rain-loop.wav / night-loop.wav，12s 合成）
+│       ├── scene-renderer.js          # ★ v3.14/v3.15 五台场景编排（#scene-stage/1.7s 过渡/懒加载/五路环境音/封面取色/降级）
+│       ├── scenes/                    # ★ 场景模块：rain / midnight+galaxy-shader / commute / workout / study
+│       ├── scenes.css                 # ★ Murmur 五台真实场景 + 冷调玻璃面板 + 四个 HUD + fallback
+│       ├── audio/                     # ★ 五台环境音 loop（rain/night/commute/workout/study，12s 合成）
 │       ├── console-ui.js              # ★ 台面状态机 / 场景频道 / 静音 / 队列条 / 歌词渲染 /「词幕」/ 场景 dataset
 │       ├── lyric-engine.js            # ★ 歌词纯逻辑（parseLyric/getLyricState/splitPhrases，ESM+window.LyricEngine）
 │       ├── playback-intent.js         # 语音播放意图解析（可单测）
@@ -885,7 +903,7 @@ deepaudio/
 │       ├── style.css                  # v2 视觉体系 + 歌词三渲染器 + 响应式 + v3.13 聆听室/Murmur/封面墙/唱盘
 │       ├── fonts/                     # 自托管 woff2（Space Grotesk / Inter / JetBrains Mono）
 │       └── fx/                        # 动效资源（如有）
-├── tests/                             # vitest 单测 16 文件/95 用例 + tests/e2e 浏览器回归
+├── tests/                             # vitest 单测 16 文件/96 用例 + tests/e2e 浏览器回归
 ├── layer1-external/
 │   ├── ncm/                           # 登录(web-login/account/cookie-store) / 同步(sync-manager/sync-service) / 每日推荐
 │   ├── brain/                         # DeepSeek client（流式/整包/密钥）+ speech（ASR/TTS）
@@ -912,7 +930,7 @@ deepaudio/
 │   ├── parser.js                      # 可变数量 Zod 校验 + playNow + 截断修复
 │   └── prompts/persona.md             # 电台 DJ 角色（v3.11.4）
 ├── ui-mockup/                         # 设计原型（radio-console-deepaudio-v2.html 等）与预览脚本
-└── package.json                       # version 3.14.0；start → node electron/main.js；依赖 raindrop-fx
+└── package.json                       # version 3.15.0；start → node electron/main.js；依赖 raindrop-fx
 ```
 
 ---
@@ -934,7 +952,7 @@ deepaudio/
 | 调度 | node-cron | morning_plan / morning_brief / mood_check / alarm |
 | 校验 | zod | Decision / parser 校验与容错 |
 | 日志 | pino + pino-pretty | 敏感字段 redact |
-| 测试 | vitest + puppeteer-core E2E | 16 文件/95 单测；full E2E 20；v3 E2E 16 |
+| 测试 | vitest + puppeteer-core E2E | 16 文件/96 单测；full E2E 20；v3 E2E 16 |
 | 天气 | ip-api / myip.ipip.net 定位 + Open-Meteo 天气（wttr.in 最后兜底） | 内存缓存 30 分钟 + 后台刷新；不阻塞 NL 主链路；失败 `available:false` 不伪造温度 |
 
 ---
@@ -947,8 +965,8 @@ deepaudio/
 | --- | --- | --- |
 | `/`、`/index.html` | GET | 主界面 HTML（v3.12.0 电台台面 + 节目手记 + v3.13.0 开机遮罩 + v3.14.0 场景舞台/雨量 HUD） |
 | `/style.css`、`/scenes.css`、`/renderer.js`、`/console-ui.js`、`/lyric-engine.js`、`/playback-intent.js`、`/boot.js`、`/scene-renderer.js` | GET | 静态资源（`scenes.css` 为 v3.14.0 场景/玻璃皮肤；`lyric-engine.js` 为 ESM 模块） |
-| `/scenes/rain-scene.js`、`/scenes/midnight-scene.js`、`/scenes/galaxy-shader.js` | GET | v3.14.0 场景模块（动态 import 懒加载 ESM） |
-| `/audio/rain-loop.wav`、`/audio/night-loop.wav` | GET | v3.14.0 本地环境音循环（12s，`Cache-Control` 1 天） |
+| `/scenes/rain-scene.js`、`/scenes/midnight-scene.js`、`/scenes/galaxy-shader.js`、`/scenes/commute-scene.js`、`/scenes/workout-scene.js`、`/scenes/study-scene.js` | GET | v3.14/v3.15 五台场景模块（动态 import 懒加载 ESM） |
+| `/audio/rain-loop.wav`、`/audio/night-loop.wav`、`/audio/commute-loop.wav`、`/audio/workout-loop.wav`、`/audio/study-loop.wav` | GET | 五台本地环境音循环（各 12s，`Cache-Control` 1 天） |
 | `/vendor/raindrop-fx.js` | GET | v3.14.0 从 `node_modules/raindrop-fx/bundle/index.js` 提供的 UMD bundle（仅雨窗 WebGL 时加载） |
 | `/api/cover?song_id=` | GET | v3.14.0 专辑封面同源代理（getSongDetail → 域名白名单 → fetch → 160 条内存缓存；非数字/失败 404） |
 | `/fonts/*.woff2` | GET | 自托管字体（Space Grotesk / Inter / JetBrains Mono） |
@@ -1208,7 +1226,7 @@ npm start                # → 启动 http://127.0.0.1:21370 并打开浏览器
 - Chrome 或 Edge 浏览器（用于 Puppeteer 自动登录）
 - Windows / macOS / Linux 均可
 
-**版本**：`package.json` 当前为 `3.14.0`。
+**版本**：`package.json` 当前为 `3.15.0`。
 
 ---
 
@@ -1216,7 +1234,7 @@ npm start                # → 启动 http://127.0.0.1:21370 并打开浏览器
 
 ### 9.1 单元测试（vitest，`npm run test:run`）
 
-**16 文件 / 95 用例全部通过**（Windows 串行执行，`fileParallelism: false` 规避 EPERM）：
+**16 文件 / 96 用例全部通过**（Windows 串行执行，`fileParallelism: false` 规避 EPERM）：
 
 | 测试文件 | 覆盖 |
 | --- | --- |
@@ -1231,7 +1249,7 @@ npm start                # → 启动 http://127.0.0.1:21370 并打开浏览器
 | `playback-intent.test.js` | 数字解析/指令映射/自动续播条件 |
 | `similar-and-radio-continue.test.js` | similar 截断/异常 + 自动续播参数与回调 |
 | `sync-service.test.js` | 单飞同步复用/失败广播 |
-| `cleanup-guards.test.js` | 死代码不复活/退役表不回归/文档校正与密钥单一来源守卫；★v3.13.0 boot/主题/场景皮肤/封面墙守卫；★v3.14.0 场景守卫（SceneRenderer/#scene-stage/雨窗/星空/环境音/封面代理/降级/raindrop-fx 依赖） |
+| `cleanup-guards.test.js` | 死代码不复活/退役表不回归/文档校正与密钥单一来源守卫；★v3.13.0 boot/主题/封面墙守卫；★v3.14.0 雨窗/星空守卫；★v3.15.0 通勤/燃动/专注守卫（HUD、音频图引用、Analyser/disconnect、preservesPitch、snoise/呼吸光晕、音频 loop 文件） |
 | `audio-proxy.test.js` | 音频代理白名单（SSRF 防护）/Content-Type/头构造 |
 | `netease-url.test.js` | 音质降级链 |
 | `parser.test.js` | Zod 解析/数量补齐/playNow/截断修复/容错 |
@@ -1240,7 +1258,8 @@ npm start                # → 启动 http://127.0.0.1:21370 并打开浏览器
 > ✅ **v3.12.4 已补**：歌词纯逻辑（解析/状态机/短语）7 用例、weather 工具与兜底 5 用例；v3 E2E 新增词幕/循环随机静音/频道浮层/面板收起/顶栏六档/登录过渡/错误检查 7 项。
 > ✅ **v3.13.0 适配**：E2E 等待开机遮罩结束（`waitAppBootDone`）；V3-12 增加 `body.dataset.scene`（rainy/midnight）断言；`cleanup-guards.test.js` 增加 v3.13.0 文档/启动守卫；单测 94/94、v3 E2E 16/16、full E2E 20/20。
 > ✅ **v3.14.0 适配**：`cleanup-guards.test.js` 新增场景系统守卫（单测 95/95）；v3 E2E 16/16 与 full E2E 20/20 回归通过；真实场景/降级由独立 Puppeteer 检查验证（未写入常驻 E2E）。场景设计/参数见 [`docs/design/MURMUR-SCENES-v3.14.md`](../design/MURMUR-SCENES-v3.14.md)。
-> ⚠️ **仍缺**：歌词三渲染器 DOM 结构/流式点击与拖拽 seek/词幕滚轮 DOM 断言；真实 `/api/lyric` 网络缓存/纯音乐/失败兜底；ended 实际重播/推荐批次随机切歌/上一首历史栈；<1024 堆叠与 CSS 截图基线；真实扫码登录；v3.13.0 开机黑屏/封面墙/场景/Vinyl Scrub 自动化断言；v3.14.0 场景系统常驻 E2E 断言与闪电/真机 60fps 实测。
+> ✅ **v3.15.0 适配**：`cleanup-guards.test.js` 新增三台场景守卫（单测 96/96）；v3 E2E 16/16、full E2E 20/20；通勤/燃动/专注由独立 Puppeteer 检查（WebGL/单实例/HUD/节拍安全/降级）；设计见 [`docs/design/MURMUR-SCENES-v3.15.md`](../design/MURMUR-SCENES-v3.15.md)。
+> ⚠️ **仍缺**：歌词三渲染器 DOM 结构/流式点击与拖拽 seek/词幕滚轮 DOM 断言；真实 `/api/lyric` 网络缓存/纯音乐/失败兜底；ended 实际重播/推荐批次随机切歌/上一首历史栈；<1024 堆叠与 CSS 截图基线；真实扫码登录；v3.13.0 开机/封面墙/Vinyl Scrub 自动化断言；v3.14/v3.15 五台场景常驻 E2E 断言与真机 60fps 实测。
 
 ### 9.2 E2E 浏览器回归
 
@@ -1265,10 +1284,11 @@ npm start                # → 启动 http://127.0.0.1:21370 并打开浏览器
 - **剩余自动化缺口**：歌词纯逻辑 / 天气 / 词幕菜单 / 播放控制状态 / 频道 / 面板 / 顶栏六档 / 登录过渡已在 v3.12.4 补测；v3.13.0 主题/封面墙/唱盘惯性/开机动画仅手动验证与截图走查；v3.14.0 场景系统由独立 Puppeteer 脚本验证、未入常驻 E2E；仍缺歌词 DOM 渲染与拖拽 seek、真实 ended 切歌、真实扫码登录、CSS 截图基线。
 - **v3.13.0 主题边界**：Murmur 皮肤只在雨天台/深夜台切换场景视觉，未提供全局深色机箱主题/自动日夜切换；Spindle 封面为确定性 CSS 生成（不拉取网易云封面图）；封面墙默认关闭以保持列表与旧选择器兼容。
 - **v3.14.0 场景边界**：①大面板 `backdrop-filter` 为 2px（雨）/5px（夜）而非需求原文 20px（小玻璃件仍是 20px）——否则全屏雨滴/星点会被抹掉，详见设计文档 §6；②Galaxy 是 React Bits shader 的 vanilla WebGL2 移植（未装 React/Tailwind/shadcn）；③流星 overlay 在 UI 之上以保证可见；④`raindrop-fx`/`zogra-renderer` 为全局单例 WebGL 上下文，禁止同时实例化两个 RaindropFX（切歌过渡采用单实例分步重载背景）；⑤闪电节奏/真机 60fps 与雨滴密度尚待实机确认。
+- **v3.15.0 场景边界**：①通勤台按要求保留 20px 大面板，光束/光尘通过 fixed 透明 overlay（z85/86）置于 UI 之上；燃动/专注大面板用 2px/3px 轻模糊让灯束/极光/浮尘可见；②三台均为 React Bits/Aceternity 的 vanilla WebGL2/Canvas 重实现，无新增 npm 依赖；③燃动亮度脉冲经 80ms/400ms + 斜率限幅，α 0.30→0.39（≤+30%）；④专注极光较克制，真机观感待确认；⑤频率标签同步为 88.1/101.7。
 - **移动端未适配**：当前仅 ≤1020px 纵向堆叠，无 mini player / bottom sheet / 手势；窄屏（<1100px / 1020 边界）待系统走查。
 - **登录界面已重做（v3.12.3）**：仅覆盖当前网页登录路径，Cookie/手机号/二维码无界面入口；登录状态流转与入场过渡无自动化测试/截图基线；演示视频为 mock 登录回调录制。
 - **P2 未落地**：动态副标题/自定义台、夜间深色机箱、队列推荐理由、反馈键升级。
 - **结构债**：歌词纯逻辑已拆出 `lyric-engine.js`；`console-ui.js` 仍含 UI 状态机 + 三渲染器 + 队列轮询，可继续按渲染器拆分；歌词 rAF 已改为页面隐藏/音频暂停时跳过（v3.12.4）。
 - **E2E 偶发**：full 套件偶发 TTS idle 等待超时（v3.12.4 已为浏览器 speechSynthesis 加看门狗修复根因；等待阈值仍保留 60s/120s 观察）。
 
-后续任务池（悬浮窗 / 移动端；登录界面改版已随 v3.12.3 完成主体，启动动画已随 v3.13.0 完成，Murmur 真实场景已随 v3.14.0 完成）与验收顺序见 [`docs/handoffs/HANDOFF-2026-12-24-v3.14.0.md`](../handoffs/HANDOFF-2026-12-24-v3.14.0.md)。
+后续任务池（悬浮窗 / 移动端；登录界面改版已随 v3.12.3 完成主体，启动动画已随 v3.13.0 完成，五台 Murmur 真实场景已随 v3.14.0/v3.15.0 完成）与验收顺序见 [`docs/handoffs/HANDOFF-2026-12-24-v3.15.0.md`](../handoffs/HANDOFF-2026-12-24-v3.15.0.md)。

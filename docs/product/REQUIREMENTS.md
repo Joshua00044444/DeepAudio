@@ -1,10 +1,10 @@
 # DeepAudio 个人 AI 电台 — 需求文档
 
-> 版本: v3.14.0  
+> 版本: v3.15.0  
 > 日期: 2026-12-25  
-> 文档状态: **v3.14.0 Murmur 真实场景系统（真实雨窗 / Galaxy 星空 / 流星 / 环境音 / 封面联动）已完成（单测 16 文件/95、v3 E2E 16、full E2E 20）；含 v3.12.0 界面大改版 / v3.12.1 面板收起 / v3.12.2 天气与顶栏修复 / v3.12.3 登录界面与入场动画 / v3.12.4 测试补课 / v3.13.0 启动开机动画与聆听室主题；v4.0.0 已取消，后续任务见交接文档**  
+> 文档状态: **v3.15.0 Murmur 五台场景系统（新增通勤台晨光车窗 / 燃动台霓虹脉冲现场 / 专注台深流自习室）已完成（单测 16 文件/96、v3 E2E 16、full E2E 20）；含 v3.12.0 界面大改版 / v3.12.1 面板收起 / v3.12.2 天气与顶栏修复 / v3.12.3 登录界面与入场动画 / v3.12.4 测试补课 / v3.13.0 启动开机动画与聆听室主题 / v3.14.0 真实雨窗与星空；v4.0.0 已取消，后续任务见交接文档**  
 > 对应开发文档: `../development/DEVELOPMENT.md`  
-> 交接文档: `../handoffs/HANDOFF-2026-12-24-v3.14.0.md`
+> 交接文档: `../handoffs/HANDOFF-2026-12-24-v3.15.0.md`
 
 ---
 
@@ -51,11 +51,24 @@
 | **v3.12.4** | **2026-12-25** | **测试补课+Bug修复** | **歌词纯逻辑拆出 `lyric-engine.js` + 单测；新增 weather 单测；v3 E2E 扩至 16 用例（词幕/播放控制/频道浮层/面板收起/顶栏 1440–1024/登录过渡）；修复 `isWeatherUsable(null)` 误判、TTS 浏览器合成无 onend 卡死、歌词 rAF 隐藏/暂停空转** | ✅（测试补课完成） |
 | **v3.13.0** | **2026-12-25** | **体验增强（启动动效+主题）** | **启动开机动画（黑屏灯丝线 → 显示窗点亮 → 88→108 扫频 → LOCKING → ON AIR → 按登录态退场）；「阳光唱片聆听室」主题（Quietpress × Vinyl：天空蓝/苔藓绿/黑胶/Spotlight 环境光）；Murmur 雨天/深夜场景皮肤；Spindle 歌曲库封面墙（`#btn-songs-view`）；Vinyl Scrub 进度条黑胶手柄 + 惯性** | ✅（主题/动效自动化断言待补） |
 | **v3.14.0** | **2026-12-25** | **体验增强（真实场景皮肤）** | **Murmur 真实场景系统：雨天台真实雨窗（raindrop-fx WebGL2 雨滴 + 模糊封面远景/bokeh + 雨量三档 + 雨声/闪电）与深夜台真实星空（Galaxy shader vanilla 移植 + 215° 流星 + 弯月/夜虫）；SceneRenderer 双层 1.7s 过渡、懒加载/销毁、封面代理/取色、DPR≤1.5、hidden 暂停、自动降密、reduced-motion/无 WebGL 降级** | ✅（独立场景校验通过；常驻 E2E 断言待补） |
+| **v3.15.0** | **2026-12-25** | **体验增强（五台场景补齐）** | **新增三套真实场景皮肤：通勤台「晨光车窗」（Light Rays + 光尘 + 漂移 bokeh + 光带 + 车速三档联动音量/音调）、燃动台「霓虹脉冲现场」（背景灯束 + 火星 + 20–150Hz 低频 AnalyserNode 节拍脉冲，attack 80ms/release 400ms，≤2Hz/±30%，能量三档）、专注台「深流自习室」（Aurora 青绿极光 + 稀疏浮尘 + 6s 呼吸光晕可关 + 氛围两档 + 3s 慢切歌）；五台共用 SceneRenderer、单实例渲染、封面取色联动、统一降级** | ✅（独立场景校验通过；常驻 E2E 断言待补） |
 | ~~v4.0.0~~ | ~~2027-01-15~~ | ~~架构升级~~ | ~~QQ 音乐等外部备选音源 Provider + 跨设备自动云同步~~ | ❌ 已取消（2026-12-24 用户决定） |
 
 ---
 
 ### 0.2 已发布版本明细
+
+#### v3.15.0 — Murmur 五台场景系统（通勤 / 燃动 / 专注）（2026-12-25）
+
+**版本类型**：体验增强（场景皮肤扩充）
+
+| 需求ID | 内容 | 状态 |
+|--------|------|------|
+| UI-024 | 通勤台「晨光车窗」：Light Rays 暖金右上光束（34s 周期轻摆）+ 光尘（78，高光束遮罩）+ 封面暖滤镜模糊远景 + 右→左 bokeh 漂移 + 光带（15–30s，≤400ms，峰值≤0.25）；车速三档（慢行/巡航/疾驰，`da_commute_speed`）联动漂移速度、光带频率、环境音音量与音调；晨间浅玻璃 `rgba(235,242,248,.6)` + `blur(20px)` + 暖金内发光 | ✅ |
+| UI-025 | 燃动台「霓虹脉冲现场」：红/橙舞台灯束（Background Beams 风格）+ 底部上升火星（≤96，1.2–3.1px）+ 封面主色霓虹雾光；`AnalyserNode` 20–150Hz 低频 → attack 80ms/release 400ms + 斜率限幅（≤2Hz、亮度 ≤±30%）驱动灯束/面板描边辉光/火星生成；暂停回落基线；能量三档（`da_workout_energy`）；碳黑玻璃 + 余烬红呼吸描边；环境音 0.06（<雨声中雨 50%） | ✅ |
+| UI-026 | 专注台「深流自习室」：Aurora 青绿极光（上部 1/3、speed<0.3、低幅）+ 稀疏浮尘（≤22，无鼠标互动）+ 封面 `blur 40px/saturate .3` 深青远景（切歌 3s）+ 6s 边缘呼吸光晕（4s 亮/2s 暗，峰值 0.12，HUD 可关）+ 氛围两档（近乎静默/标准，`da_study_atm`）；深青玻璃；环境音 0.04（五台最低）；降级关闭极光/光晕 | ✅ |
+| UI-027 | 五台共用 `SceneRenderer`：三台新增 HUD、`getParams/setParam` 模块契约、单实例渲染（切走即时暂停 + 1.7s 淡出 + 1.88s 销毁）、`window.DeepAudioAudio` 音频图引用、三台环境音 loop（本地合成 12s）、封面主色调制（通勤暖移 / 燃动 clamp 色相 / 专注降饱和 70%）、DPR≤1.5、hidden 暂停、FPS 自动降密、reduced-motion/无 WebGL 静态降级；频率标签同步 88.1/101.7 | ✅ |
+| DOC-003 | `docs/design/MURMUR-SCENES-v3.15.md`、三张场景截图 + 五宫格对比图、文档与版本同步 | ✅ |
 
 #### v3.14.0 — Murmur 真实雨窗 / 星空场景系统（2026-12-25）
 
@@ -404,11 +417,12 @@
 | ✅ v3.12.4 | 2026-12-25 | 测试补课 + 已知小问题修复 | `lyric-engine.js` 拆分 + 单测 7；weather 单测 5；v3 E2E 扩至 16；修复 isWeatherUsable(null)/TTS 看门狗/歌词 rAF 空转 | 单测 93/93、v3 E2E 16/16、full E2E 20/20；剩余缺口见交接文档 §3 |
 | ✅ v3.13.0 | 2026-12-25 | 启动开机动画 + 阳光唱片聆听室主题 | 黑屏 CRT 灯丝线 + 分段遥测刻度开机动画；Quietpress × Vinyl 聆听室主题；Murmur 场景皮肤；Spindle 封面墙；Vinyl Scrub 惯性；Spotlight 环境光 | 单测 94/94、v3 E2E 16/16（含 `body.dataset.scene`）、full E2E 20/20；截图与视频产出；主题/动效自动化断言待补 |
 | ✅ v3.14.0 | 2026-12-25 | Murmur 真实雨窗 / 星空场景系统 | raindrop-fx 雨窗 + 三档雨量 + 雨声/闪电；Galaxy 星空 + 流星 + 弯月/夜虫；SceneRenderer 双层过渡/懒加载/销毁；封面代理与取色；DPR/hidden/自动降密/reduced-motion/无 WebGL 降级 | 单测 95/95、v3 E2E 16/16、full E2E 20/20；独立 Puppeteer 场景检查通过；对比截图 `docs/screenshots/v314-scene-comparison.png`；场景常驻 E2E 断言待补 |
+| ✅ v3.15.0 | 2026-12-25 | Murmur 五台场景系统（通勤/燃动/专注） | 晨光车窗（Light Rays/光尘/bokeh/光带/车速三档）；霓虹脉冲现场（灯束/火星/低频节拍联动/安全约束/能量三档）；深流自习室（Aurora/浮尘/呼吸光晕/氛围两档/3s 切歌）；五台共用 SceneRenderer 单实例渲染与统一降级 | 单测 96/96、v3 E2E 16/16、full E2E 20/20；独立 Puppeteer 五台检查通过；五宫格对比图 `docs/screenshots/v315-five-scenes-comparison.png`；场景常驻 E2E 断言待补 |
 | ✅ v3.12.x | 2026-12-25 | 测试补课 + 界面细节修复 | 歌词引擎/天气单测、新 UI E2E 扩至 16、天气/TTS/rAF 修复；界面不足持续记录 | 单测 94/94、v3 E2E 16/16、full E2E 20/20；已知不足见交接文档 §4 |
-| ⏳ 后续 | 待定 | 悬浮窗迷你播放器 / 移动端适配（登录界面 v3.12.3、启动动画 v3.13.0、Murmur 真实场景 v3.14.0 已完成） | 见 `docs/handoffs/HANDOFF-2026-12-24-v3.14.0.md` §5（用户指定任务池）；场景跟进见 [`design/MURMUR-SCENES-v3.14.md`](../design/MURMUR-SCENES-v3.14.md) | 分阶段交付 |
+| ⏳ 后续 | 待定 | 悬浮窗迷你播放器 / 移动端适配（登录界面 v3.12.3、启动动画 v3.13.0、五台真实场景 v3.14.0/v3.15.0 已完成） | 见 `docs/handoffs/HANDOFF-2026-12-24-v3.15.0.md` §5（用户指定任务池）；场景跟进见 [`design/MURMUR-SCENES-v3.15.md`](../design/MURMUR-SCENES-v3.15.md) | 分阶段交付 |
 | ~~v4.0.0~~ | ~~2027-01-15~~ | ~~外部备选音源~~ | ~~抽象 `MusicSourceProvider`（NetEase 主源 + QQ 音乐备选）……~~ | ❌ 已取消（2026-12-24 用户决定，详见历史版本记录） |
 
-> 已完成：v3.5 桌面 GUI 增强（v3.9.0 补齐音量/进度/队列/Aurora，画像可视化改为 v3.11.2 电台历史统计）；原 v3.6 增量蒸馏随 v3.8.0 去蒸馏作废；v3.10.5 安全加固（Code Review 修复，2026-12-18）；v3.11.0 流式输出提前完成（2026-12-18，`chatStream` + say 增量解码器 + 整包兜底）；v3.11.1 场景/心情模板 + 探索度控制完成（2026-12-21，`scene-presets.js` + 候选池配额 + radio_sessions 持久化）；v3.11.2 电台历史统计可视化完成（2026-12-21，`radio-stats.js` 即时 SQL + 顶栏统计面板，守卫测试确保无蒸馏回归）；v3.11.3 讲解增强 + 歌名点播识别完成（2026-12-22，persona say 分级 + playNow + 截断修复安全网）；v3.11.4 讲解三档 + 流式 TTS + playNow 确认流完成（2026-12-24）；v3.12.0 界面大改版主体落地（2026-12-24，单测 81 用例 + v3 E2E 9 + full E2E 20 回归通过，新界面自动化覆盖待补）；v3.12.1 左侧台面收起/展开（`#btn-toggle-console` + `Ctrl+Alt+B` + 状态记忆）；v3.12.2 天气定位修复（ip-api + myip.ipip.net + Open-Meteo，去除「本地 未知 22°C」）+ 顶栏响应式修复（1021–1366px 0 重叠/0 溢出，单测 81 + E2E 9 + 20 全绿，新增自动化覆盖待补）；v3.12.3 登录界面重做（电台机壳双栏、去 emoji、三步引导、状态 LED、机械 START 键）+ 登录成功入场过渡（TUNING → ON AIR → 停顿约 300ms → 机壳淡出 → 台面/手记分层滑入，演示视频 `docs/screenshots/login-enter-transition.mp4`）；v3.12.4 测试补课（单测 16 文件/93 用例：歌词纯逻辑拆出 `lyric-engine.js` + 7 用例、weather 5 用例；v3 E2E 16 用例覆盖词幕/播放控制/频道浮层/面板收起/顶栏六档宽度/登录过渡；full E2E 20/20）+ 修复 `isWeatherUsable(null)` 误判、TTS 浏览器合成无 onend 看门狗、歌词 rAF 隐藏/暂停空转；v3.13.0 启动开机动画（`boot.js` 黑屏灯丝线 + 遥测刻度 + 按登录态退场）+「阳光唱片聆听室」主题（Quietpress × Vinyl：天空蓝/苔藓绿/黑胶实体/Spotlight 环境光）+ Murmur 雨天/深夜场景皮肤 + Spindle 歌曲库封面墙（`#btn-songs-view`）+ Vinyl Scrub 进度条黑胶手柄与惯性；单测 94/94、v3 E2E 16/16、full E2E 20/20；v3.14.0 Murmur 真实场景系统（雨天台 raindrop-fx 真实雨窗 + 模糊封面远景/bokeh + 三档雨量/雨声/闪电；深夜台 Galaxy 星空 vanilla 移植 + 215° 流星 + 弯月/夜虫；SceneRenderer 1.7s 双层过渡/懒加载/销毁；/api/cover 代理 + canvas 取色；DPR≤1.5、hidden 暂停、FPS 自动降密、reduced-motion/无 WebGL 降级；新增依赖 raindrop-fx@^1.0.8）；单测 95/95、v3 E2E 16/16、full E2E 20/20，独立场景检查通过。
+> 已完成：v3.5 桌面 GUI 增强（v3.9.0 补齐音量/进度/队列/Aurora，画像可视化改为 v3.11.2 电台历史统计）；原 v3.6 增量蒸馏随 v3.8.0 去蒸馏作废；v3.10.5 安全加固（Code Review 修复，2026-12-18）；v3.11.0 流式输出提前完成（2026-12-18，`chatStream` + say 增量解码器 + 整包兜底）；v3.11.1 场景/心情模板 + 探索度控制完成（2026-12-21，`scene-presets.js` + 候选池配额 + radio_sessions 持久化）；v3.11.2 电台历史统计可视化完成（2026-12-21，`radio-stats.js` 即时 SQL + 顶栏统计面板，守卫测试确保无蒸馏回归）；v3.11.3 讲解增强 + 歌名点播识别完成（2026-12-22，persona say 分级 + playNow + 截断修复安全网）；v3.11.4 讲解三档 + 流式 TTS + playNow 确认流完成（2026-12-24）；v3.12.0 界面大改版主体落地（2026-12-24，单测 81 用例 + v3 E2E 9 + full E2E 20 回归通过，新界面自动化覆盖待补）；v3.12.1 左侧台面收起/展开（`#btn-toggle-console` + `Ctrl+Alt+B` + 状态记忆）；v3.12.2 天气定位修复（ip-api + myip.ipip.net + Open-Meteo，去除「本地 未知 22°C」）+ 顶栏响应式修复（1021–1366px 0 重叠/0 溢出，单测 81 + E2E 9 + 20 全绿，新增自动化覆盖待补）；v3.12.3 登录界面重做（电台机壳双栏、去 emoji、三步引导、状态 LED、机械 START 键）+ 登录成功入场过渡（TUNING → ON AIR → 停顿约 300ms → 机壳淡出 → 台面/手记分层滑入，演示视频 `docs/screenshots/login-enter-transition.mp4`）；v3.12.4 测试补课（单测 16 文件/93 用例：歌词纯逻辑拆出 `lyric-engine.js` + 7 用例、weather 5 用例；v3 E2E 16 用例覆盖词幕/播放控制/频道浮层/面板收起/顶栏六档宽度/登录过渡；full E2E 20/20）+ 修复 `isWeatherUsable(null)` 误判、TTS 浏览器合成无 onend 看门狗、歌词 rAF 隐藏/暂停空转；v3.13.0 启动开机动画（`boot.js` 黑屏灯丝线 + 遥测刻度 + 按登录态退场）+「阳光唱片聆听室」主题（Quietpress × Vinyl：天空蓝/苔藓绿/黑胶实体/Spotlight 环境光）+ Murmur 雨天/深夜场景皮肤 + Spindle 歌曲库封面墙（`#btn-songs-view`）+ Vinyl Scrub 进度条黑胶手柄与惯性；单测 94/94、v3 E2E 16/16、full E2E 20/20；v3.14.0 Murmur 真实场景系统（雨天台 raindrop-fx 真实雨窗 + 模糊封面远景/bokeh + 三档雨量/雨声/闪电；深夜台 Galaxy 星空 vanilla 移植 + 215° 流星 + 弯月/夜虫；SceneRenderer 1.7s 双层过渡/懒加载/销毁；/api/cover 代理 + canvas 取色；DPR≤1.5、hidden 暂停、FPS 自动降密、reduced-motion/无 WebGL 降级；新增依赖 raindrop-fx@^1.0.8）；单测 95/95、v3 E2E 16/16、full E2E 20/20，独立场景检查通过；v3.15.0 补齐五台场景（通勤台晨光车窗 Light Rays/光尘/漂移 bokeh/光带/车速三档联动音量与音调；燃动台霓虹脉冲现场 舞台灯束/火星/20–150Hz Analyser 节拍脉冲 attack 80ms·release 400ms/≤2Hz·±30%/能量三档/场噪 0.06；专注台深流自习室 Aurora 极光/稀疏浮尘/6s 呼吸光晕可关/氛围两档/3s 切歌/底噪 0.04；五台共用 SceneRenderer 单实例渲染、封面取色调制、统一降级；无新增 npm 依赖）；单测 96/96、v3 E2E 16/16、full E2E 20/20。
 
 ---
 
@@ -573,6 +587,7 @@
 | DST-035 | 阳光聆听室主题 + Murmur 雨天/深夜场景皮肤 + Spindle 封面墙 + Vinyl Scrub 进度惯性 + Spotlight 环境光 | P1 | ✅ v3.13.0（自动化断言待补） |
 | DST-036 | Murmur 真实雨窗（raindrop-fx / 模糊封面+bokeh / 雨量三档 / 雨声 loop / 闪电）与真实星空（Galaxy shader / 流星 / 弯月 / 夜虫 loop） | P1 | ✅ v3.14.0（常驻 E2E 断言待补） |
 | DST-037 | 场景系统性能与降级（DPR≤1.5、hidden 暂停、FPS 自动降密、懒加载/销毁、reduced-motion/无 WebGL 降级、风格面板 2/5px 偏差记录） | P1 | ✅ v3.14.0 |
+| DST-038 | 通勤台晨光车窗 + 燃动台霓虹脉冲现场 + 专注台深流自习室场景皮肤（三台 HUD / 环境音 / 降级 / 单实例渲染） | P1 | ✅ v3.15.0（常驻 E2E 断言待补） |
 
 ---
 

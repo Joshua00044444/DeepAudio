@@ -1404,8 +1404,14 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/scenes/rain-scene.js') return serveFile(res, 'scenes/rain-scene.js', 'application/javascript');
   if (url.pathname === '/scenes/midnight-scene.js') return serveFile(res, 'scenes/midnight-scene.js', 'application/javascript');
   if (url.pathname === '/scenes/galaxy-shader.js') return serveFile(res, 'scenes/galaxy-shader.js', 'application/javascript');
+  if (url.pathname === '/scenes/commute-scene.js') return serveFile(res, 'scenes/commute-scene.js', 'application/javascript');
+  if (url.pathname === '/scenes/workout-scene.js') return serveFile(res, 'scenes/workout-scene.js', 'application/javascript');
+  if (url.pathname === '/scenes/study-scene.js') return serveFile(res, 'scenes/study-scene.js', 'application/javascript');
   if (url.pathname === '/audio/rain-loop.wav') return serveBinaryFile(res, 'audio/rain-loop.wav', 'audio/wav');
   if (url.pathname === '/audio/night-loop.wav') return serveBinaryFile(res, 'audio/night-loop.wav', 'audio/wav');
+  if (url.pathname === '/audio/commute-loop.wav') return serveBinaryFile(res, 'audio/commute-loop.wav', 'audio/wav');
+  if (url.pathname === '/audio/workout-loop.wav') return serveBinaryFile(res, 'audio/workout-loop.wav', 'audio/wav');
+  if (url.pathname === '/audio/study-loop.wav') return serveBinaryFile(res, 'audio/study-loop.wav', 'audio/wav');
   if (url.pathname === '/vendor/raindrop-fx.js') return serveVendorFile(res, 'raindrop-fx/bundle/index.js', 'application/javascript');
   if (RENDERER_FONT_ROUTES[url.pathname]) {
     return serveBinaryFile(res, 'fonts/' + RENDERER_FONT_ROUTES[url.pathname], 'font/woff2');

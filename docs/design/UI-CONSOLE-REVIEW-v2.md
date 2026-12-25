@@ -2,8 +2,8 @@
 
 > 日期: 2026-12-24
 > 范围: `electron/renderer/` 真实界面（v2「触感模拟 Hi-Fi 电台台面 × 节目手记」）
-> 状态: P0 与 P1 已全部落地并通过回归；v2.2~v3.0 增量已随 **v3.12.0** 发布；v3.12.4 已补界面自动化回归；v3.13.0 已落地启动开机动画与「阳光唱片聆听室」主题；v3.14.0 已将 Murmur 皮肤升级为真实雨窗 / 星空场景（见 [`MURMUR-SCENES-v3.14.md`](./MURMUR-SCENES-v3.14.md)）；P2 与加分项留待后续迭代
-> 交接文档: [`../handoffs/HANDOFF-2026-12-24-v3.14.0.md`](../handoffs/HANDOFF-2026-12-24-v3.14.0.md)
+> 状态: P0 与 P1 已全部落地并通过回归；v2.2~v3.0 增量已随 **v3.12.0** 发布；v3.12.4 已补界面自动化回归；v3.13.0 已落地启动开机动画与「阳光唱片聆听室」主题；v3.14.0 升级真实雨窗/星空；v3.15.0 补齐通勤台/燃动台/专注台三套真实场景（见 [`MURMUR-SCENES-v3.15.md`](./MURMUR-SCENES-v3.15.md)）；P2 与加分项留待后续迭代
+> 交接文档: [`../handoffs/HANDOFF-2026-12-24-v3.15.0.md`](../handoffs/HANDOFF-2026-12-24-v3.15.0.md)
 
 ## 背景
 
@@ -110,9 +110,17 @@ v2 真实界面迁移后，收到一轮实机评审，按 P0（硬伤）/ P1（�
 - **玻璃面板**：`scenes.css` 冷调玻璃/内发光描边/深色磨砂卡片与浅色文字；HUD/输入框/浮层 `blur(20px) saturate(1.2)`；大面板因全屏覆盖改用 `blur(2px)`/`blur(5px)` 以便物理层可见（偏差与理由见设计文档 §6）。
 - **验证**：单测 16 文件/95 用例；v3 E2E 16/16；full E2E 20/20；独立 Puppeteer 场景检查（真实播放→封面→切歌、DPR、雨量/静音/隐藏、快速切、销毁、reduced-motion/无 WebGL 降级、流星）；截图 `docs/screenshots/v314-scene-comparison.png`、`v314-rainy-window.png`、`v314-midnight-galaxy.png`、`v314-*-fallback.png`。
 
+### v3.15.0 增量（2026-12-25 五台场景补齐：通勤 / 燃动 / 专注）
+
+- **通勤台 88.1 晨光车窗**：Light Rays 暖金右上光束（vanilla WebGL2，34s 轻摆，UI 之上透明覆盖层）+ 78 颗光束遮罩光尘 + 暖光滤镜封面远景 + 8 组右→左漂移 bokeh + 光带（15–30s/360ms/峰值 0.24）；车速三档（慢行/巡航/疾驰）联动漂移速度、光带频率、环境音音量+音调；晨间浅玻璃 `rgba(235,242,248,.6)+blur(20px)` + 暖金内发光 + 次级文字加深。
+- **燃动台 101.7 霓虹脉冲现场**：红/橙舞台灯束 WebGL2 + 火星 overlay（≤96）+ 封面主色霓虹雾光；`AnalyserNode` 20–150Hz 低频 → attack 80ms/release 400ms + 速率限幅（≤2Hz、亮度/描边 ≤±30%）→ 灯束/描边/火星；暂停回落；能量三档；碳黑玻璃 + 余烬红描边；环境音 0.06。
+- **专注台 105.8 深流自习室**：Aurora 青绿极光（vanilla WebGL2，上部 1/3，speed<0.3）+ ≤22 颗无互动浮尘；封面 `blur40/saturate .3` 深青远景（切歌 3s）；6s 边缘呼吸光晕（4s 亮/2s 暗，峰值 0.12，HUD 可关）；氛围两档；深青玻璃；环境音 0.04（五台最低）。
+- **共用**：五台共用 `SceneRenderer` 单实例渲染（切走即时暂停 + 1.7s 淡出 + 1.88s 销毁）、五路环境音 crossfade、封面主色调制、统一 DPR≤1.5/hidden/自动降密/降级；`window.DeepAudioAudio`；频率同步 88.1/101.7；无新增 npm 依赖。
+- **验证**：单测 16 文件/96 用例；v3 E2E 16/16；full E2E 20/20；独立 Puppeteer 三台检查通过；截图 `docs/screenshots/v315-{commute,workout,study}.png` 与五宫格 `v315-five-scenes-comparison.png`。
+
 ## 验证
 
-- `npm run test:run`: 95 / 95 通过（16 文件，含 v3.13.0 文档/启动守卫 + v3.14.0 场景守卫）
+- `npm run test:run`: 96 / 96 通过（16 文件，含 v3.13.0 启动守卫 + v3.14.0 场景守卫 + v3.15.0 三台场景守卫）
 - `npm run test:e2e:v3`: 16 / 16 通过
 - `npm run test:e2e`: 20 / 20 通过
 - 手动验证：ON AIR 三态、换台/旋钮/静音联动、歌词三样式与真实 LRC 同步、词幕菜单/滚轮/键盘切换耗时 ms 级、流式逐字填色+固定40%播放头+走带、台阶三行居中/三角播放头/点击 seek、族群当前旗唯一描边+点击 seek、credit/间奏状态、进度拖动至 70% 且不回调、单曲循环立即重播、随机播放命中推荐批次歌曲、`/api/lyric` 返回、频道按钮悬停浮层与切换同步、1440/1280/1100 顶栏同高无重叠、800px 下双栏同时展示且定位跳转可用、无横向溢出与控制台错误；v3.13.0：开机黑屏→扫频→ON AIR→已登录/未登录退场、reduced-motion、雨天/深夜皮肤、封面墙切换与 100 项/6 列、进度惯性、登录页/空状态黑胶场景截图走查均无 pageerror；v3.14.0：真实雨窗/星空、雨量三档与雨声、首击前静音、静音/hidden/切歌过渡、降级与流星截图走查无 pageerror。
@@ -127,8 +135,8 @@ v2 真实界面迁移后，收到一轮实机评审，按 P0（硬伤）/ P1（�
 
 - `electron/renderer/index.html`：台面显示舱重构、视图切换入口、旋钮量程、场景选项文案统一、开机遮罩、登录场景、`#console-vinyl`、`#btn-songs-view`
 - `electron/renderer/boot.js`（v3.13.0）：启动开机动画（黑屏灯丝线/扫频/ON AIR/按登录态退场）
-- `electron/renderer/scene-renderer.js` + `scenes/*.js` + `scenes.css` + `audio/*.wav`（v3.14.0）：Murmur 真实场景系统（雨窗/星空/环境音/降级）
-- `docs/design/MURMUR-SCENES-v3.14.md`（v3.14.0）：场景系统设计、参数、依赖与偏差
+- `electron/renderer/scene-renderer.js` + `scenes/*.js` + `scenes.css` + `audio/*.wav`（v3.14.0/v3.15.0）：Murmur 五台真实场景系统（雨窗/星空/晨光车窗/霓虹脉冲现场/深流自习室/环境音/降级）
+- `docs/design/MURMUR-SCENES-v3.14.md`、`MURMUR-SCENES-v3.15.md`：五台场景设计、参数、依赖与偏差
 - `electron/renderer/style.css`：三态 ON AIR、机械开关、视图切换、曲目主角排版、范围标识；v3.13.0 聆听室主题/Murmur 场景皮肤/Spindle 封面墙/Vinyl Scrub
 - `electron/renderer/console-ui.js`：三态状态机、非互斥定位跳转、静音/音量联动、歌词引擎（LRC 解析/三样式/同步/缓存）、场景 dataset、环境顶光、唱盘旋转
 - `electron/renderer/renderer.js`：LLM 编排中状态钩子、开关状态类、静音 TTS 支持、登录过渡、boot 接入、封面墙、进度惯性

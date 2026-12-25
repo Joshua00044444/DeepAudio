@@ -14,12 +14,23 @@
   const RAIN_LABELS = ['细雨', '中雨', '大雨'];
   const RAIN_VOL = [0.10, 0.17, 0.25];
   const NIGHT_VOL = 0.12; // 比中雨低约 30%
+  const COMMUTE_LABELS = ['慢行', '巡航', '疾驰'];
+  const COMMUTE_VOL = [0.08, 0.11, 0.14];
+  const COMMUTE_RATE = [0.92, 1.0, 1.08]; // 音调联动（playbackRate + preservesPitch=false）
+  const WORKOUT_LABELS = ['热身', '燃动', '全开'];
+  const WORKOUT_VOL = 0.06; // 低于雨声台中雨 0.17 的 50%
+  const STUDY_LABELS = ['近乎静默', '标准'];
+  const STUDY_VOL = 0.04; // 五台最低
   const TRANSITION_MS = 1700;
   const AMBIENT_MS = 1700;
   const RAIN_KEY = 'da_rain_intensity';
+  const SCENE_KEYS = ['rainy', 'midnight', 'commute', 'workout', 'study'];
   const SCENE_URLS = {
     rainy: '/scenes/rain-scene.js',
     midnight: '/scenes/midnight-scene.js',
+    commute: '/scenes/commute-scene.js',
+    workout: '/scenes/workout-scene.js',
+    study: '/scenes/study-scene.js',
   };
 
   const docEl = document.documentElement;
@@ -29,6 +40,9 @@
   const entries = {
     rainy: { key: 'rainy', layer: null, instance: null, loading: null, leaveTimer: null, epoch: 0 },
     midnight: { key: 'midnight', layer: null, instance: null, loading: null, leaveTimer: null, epoch: 0 },
+    commute: { key: 'commute', layer: null, instance: null, loading: null, leaveTimer: null, epoch: 0 },
+    workout: { key: 'workout', layer: null, instance: null, loading: null, leaveTimer: null, epoch: 0 },
+    study: { key: 'study', layer: null, instance: null, loading: null, leaveTimer: null, epoch: 0 },
   };
 
   const state = {
@@ -39,6 +53,10 @@
     trackKey: '',
     coverSeq: 0,
     rainLevel: clampInt(Number(readLS(RAIN_KEY, 1)), 0, 2),
+    commuteSpeed: clampInt(Number(readLS('da_commute_speed', 1)), 0, 2),
+    workoutEnergy: clampInt(Number(readLS('da_workout_energy', 1)), 0, 2),
+    studyAtm: clampInt(Number(readLS('da_study_atm', 1)), 0, 1),
+    studyBreath: readLS('da_study_breath', '1') !== '0',
     muted: false,
     interacted: false,
     hidden: !!document.hidden,
@@ -49,11 +67,22 @@
     ambient: {
       rainy: { el: null, cur: 0, from: 0, to: 0, t0: 0, dur: 0, wantPlay: false },
       midnight: { el: null, cur: 0, from: 0, to: 0, t0: 0, dur: 0, wantPlay: false },
+      commute: { el: null, cur: 0, from: 0, to: 0, t0: 0, dur: 0, wantPlay: false },
+      workout: { el: null, cur: 0, from: 0, to: 0, t0: 0, dur: 0, wantPlay: false },
+      study: { el: null, cur: 0, from: 0, to: 0, t0: 0, dur: 0, wantPlay: false },
     },
     ambientTimer: 0,
     hudEl: null,
     rainInput: null,
     rainLabel: null,
+    huds: {},
+    commuteInput: null,
+    commuteLabel: null,
+    workoutInput: null,
+    workoutLabel: null,
+    studyInput: null,
+    studyLabel: null,
+    studyBreathBtn: null,
   };
 
   function readLS(k, fb) { try { const v = localStorage.getItem(k); return v == null ? fb : v; } catch { return fb; } }
@@ -83,23 +112,45 @@
 
   // ── DOM refs ──
   function cacheDom() {
-    layers.rainy = document.querySelector('#scene-stage [data-layer="rainy"]');
-    layers.midnight = document.querySelector('#scene-stage [data-layer="midnight"]');
-    entries.rainy.layer = layers.rainy;
-    entries.midnight.layer = layers.midnight;
+    for (const key of SCENE_KEYS) {
+      layers[key] = document.querySelector(`#scene-stage [data-layer="${key}"]`);
+      entries[key].layer = layers[key];
+      state.huds[key] = document.querySelector(`.scene-hud[data-hud="${key}"]`);
+    }
     state.hudEl = document.querySelector('#scene-hud');
     state.rainInput = document.querySelector('#rain-intensity');
     state.rainLabel = document.querySelector('#rain-intensity-label');
+    state.commuteInput = document.querySelector('#commute-speed');
+    state.commuteLabel = document.querySelector('#commute-speed-label');
+    state.workoutInput = document.querySelector('#workout-energy');
+    state.workoutLabel = document.querySelector('#workout-energy-label');
+    state.studyInput = document.querySelector('#study-atmosphere');
+    state.studyLabel = document.querySelector('#study-atmosphere-label');
+    state.studyBreathBtn = document.querySelector('#study-breath-toggle');
   }
 
   function applyPaletteToCss(palette, scene) {
-    const isMidnight = scene === 'midnight' || (!scene && state.desired === 'midnight');
-    let accent = palette?.accent || (isMidnight ? [124, 152, 214] : [116, 170, 214]);
-    if (isMidnight) {
-      const [h, s, l] = rgbToHsl(accent[0], accent[1], accent[2]);
+    const active = scene || state.desired;
+    const defaults = {
+      midnight: [124, 152, 214], commute: [228, 178, 112], workout: [232, 86, 44], study: [76, 150, 130],
+    };
+    let accent = palette?.accent || defaults[active] || [116, 170, 214];
+    const [h, s, l] = rgbToHsl(accent[0], accent[1], accent[2]);
+    if (active === 'midnight') {
       accent = hslToRgb(h, Math.min(0.38, s * 0.55), clamp(l, 0.58, 0.72));
+    } else if (active === 'commute') {
+      // 封面主色往暖色方向偏移 → 用于晨光滤镜 / 描边
+      let warmHue = 36;
+      const diff = ((h - warmHue + 540) % 360) - 180;
+      warmHue = warmHue + diff * 0.22;
+      accent = hslToRgb(warmHue, clamp(s * 0.9 + 0.18, 0.45, 0.72), clamp(l, 0.6, 0.72));
+    } else if (active === 'workout') {
+      // 燃动台：主色保留色相，只 clamp 饱和度/亮度作为霓虹雾光与强调色
+      accent = hslToRgb(h, clamp(s, 0.62, 0.9), clamp(l, 0.48, 0.6));
+    } else if (active === 'study') {
+      // 专注台：主色降饱和 70%，只做极淡色调
+      accent = hslToRgb(h, clamp(s * 0.3, 0.08, 0.3), clamp(l, 0.56, 0.66));
     } else {
-      const [h, s, l] = rgbToHsl(accent[0], accent[1], accent[2]);
       accent = hslToRgb(h, clamp(s, 0.32, 0.72), clamp(l, 0.58, 0.76));
     }
     const soft = accent.map((c) => Math.round(c + (255 - c) * 0.45));
@@ -291,6 +342,18 @@
     return p;
   }
 
+  function applyParams(key, inst) {
+    if (!inst) return;
+    if (typeof inst.setRainLevel === 'function') { try { inst.setRainLevel(state.rainLevel); } catch {} }
+    if (typeof inst.setParam === 'function') {
+      try {
+        if (key === 'commute') inst.setParam('commuteSpeed', state.commuteSpeed);
+        else if (key === 'workout') inst.setParam('workoutEnergy', state.workoutEnergy);
+        else if (key === 'study') { inst.setParam('studyAtm', state.studyAtm); inst.setParam('studyBreath', state.studyBreath); }
+      } catch {}
+    }
+  }
+
   async function activate(key) {
     const entry = entries[key];
     if (!entry || !entry.layer) return;
@@ -299,9 +362,7 @@
     const epoch = ++entry.epoch;
     if (entry.instance) {
       try { entry.instance.setPaused(state.hidden); } catch {}
-      if (typeof entry.instance.setRainLevel === 'function') {
-        try { entry.instance.setRainLevel(state.rainLevel); } catch {}
-      }
+      applyParams(key, entry.instance);
       if (state.visual) {
         try { entry.instance.setVisual(state.visual); } catch {}
       }
@@ -318,6 +379,13 @@
           getPalette: () => state.palette,
           getRainLevel: () => state.rainLevel,
           getReduced: () => state.reduced,
+          getParams: () => ({
+            rainLevel: state.rainLevel,
+            commuteSpeed: state.commuteSpeed,
+            workoutEnergy: state.workoutEnergy,
+            studyAtm: state.studyAtm,
+            studyBreath: state.studyBreath,
+          }),
           loadScript: loadScriptOnce,
           onReady: () => { entry.layer.dataset.ready = '1'; },
           onFallback: (reason) => { entry.layer.dataset.fallback = reason || '1'; },
@@ -332,6 +400,7 @@
         }
         entry.instance = instance;
         entry.layer.dataset.ready = '1';
+        applyParams(key, instance);
         if (state.visual) { try { instance.setVisual(state.visual); } catch {} }
         try { instance.setPaused(state.hidden); } catch {}
         entry.loading = null;
@@ -349,6 +418,9 @@
     if (!entry || !entry.layer) return;
     entry.layer.classList.remove('is-active');
     entry.epoch++;
+    // 五个场景同一时刻只允许一个在渲染：离开的场景立即暂停 rAF / WebGL / AnalyserNode 读取，
+    // 保留最后一帧由 CSS opacity 淡出（仍为 1.7s 交叉过渡），1.88s 后销毁上下文
+    try { entry.instance?.setPaused?.(true); } catch {}
     if (entry.leaveTimer) clearTimeout(entry.leaveTimer);
     entry.leaveTimer = setTimeout(() => {
       entry.leaveTimer = null;
@@ -378,13 +450,15 @@
   function computeDesired() {
     const key = body.dataset.scene;
     if (!isAppRevealed()) return null;
-    return (key === 'rainy' || key === 'midnight') ? key : null;
+    return SCENE_KEYS.includes(key) ? key : null;
   }
 
   function refreshBodyClasses() {
-    body.classList.toggle('scene-live-rainy', state.scene === 'rainy');
-    body.classList.toggle('scene-live-midnight', state.scene === 'midnight');
-    if (state.hudEl) state.hudEl.setAttribute('aria-hidden', state.scene === 'rainy' ? 'false' : 'true');
+    for (const key of SCENE_KEYS) {
+      body.classList.toggle(`scene-live-${key}`, state.scene === key);
+      const hud = state.huds[key];
+      if (hud) hud.setAttribute('aria-hidden', state.scene === key ? 'false' : 'true');
+    }
   }
 
   function syncScene(force = false) {
@@ -413,13 +487,40 @@
     }, delay);
   }
 
-  // ── Rain intensity HUD ──
+  // ── Scene HUDs（雨量 / 车速 / 能量 / 氛围 + 呼吸光晕开关） ──
   function syncRainHud() {
     if (state.rainInput && String(state.rainInput.value) !== String(state.rainLevel)) state.rainInput.value = String(state.rainLevel);
     if (state.rainLabel) state.rainLabel.textContent = RAIN_LABELS[state.rainLevel];
     if (state.hudEl) state.hudEl.dataset.level = String(state.rainLevel);
     if (state.rainInput) state.rainInput.setAttribute('aria-valuetext', RAIN_LABELS[state.rainLevel]);
     docEl.style.setProperty('--rain-level', String(state.rainLevel));
+  }
+
+  function syncSceneHuds() {
+    syncRainHud();
+    if (state.commuteInput && String(state.commuteInput.value) !== String(state.commuteSpeed)) state.commuteInput.value = String(state.commuteSpeed);
+    if (state.commuteLabel) state.commuteLabel.textContent = COMMUTE_LABELS[state.commuteSpeed];
+    if (state.huds.commute) state.huds.commute.dataset.level = String(state.commuteSpeed);
+    if (state.commuteInput) state.commuteInput.setAttribute('aria-valuetext', COMMUTE_LABELS[state.commuteSpeed]);
+    if (state.workoutInput && String(state.workoutInput.value) !== String(state.workoutEnergy)) state.workoutInput.value = String(state.workoutEnergy);
+    if (state.workoutLabel) state.workoutLabel.textContent = WORKOUT_LABELS[state.workoutEnergy];
+    if (state.huds.workout) state.huds.workout.dataset.level = String(state.workoutEnergy);
+    if (state.workoutInput) state.workoutInput.setAttribute('aria-valuetext', WORKOUT_LABELS[state.workoutEnergy]);
+    if (state.studyInput && String(state.studyInput.value) !== String(state.studyAtm)) state.studyInput.value = String(state.studyAtm);
+    if (state.studyLabel) state.studyLabel.textContent = STUDY_LABELS[state.studyAtm];
+    if (state.huds.study) state.huds.study.dataset.level = String(state.studyAtm);
+    if (state.studyInput) state.studyInput.setAttribute('aria-valuetext', STUDY_LABELS[state.studyAtm]);
+    if (state.studyBreathBtn) {
+      state.studyBreathBtn.setAttribute('aria-pressed', String(!!state.studyBreath));
+      state.studyBreathBtn.classList.toggle('on', !!state.studyBreath);
+    }
+  }
+
+  function setModuleParam(key, name, value) {
+    const inst = entries[key] && entries[key].instance;
+    if (inst && typeof inst.setParam === 'function') {
+      try { inst.setParam(name, value); } catch {}
+    }
   }
 
   function setRainLevel(level, { persist = true, fromUser = false } = {}) {
@@ -434,23 +535,80 @@
     syncAmbientTargets(500);
   }
 
+  function setCommuteSpeed(level, { persist = true } = {}) {
+    const next = clampInt(level, 0, 2);
+    if (next === state.commuteSpeed) { syncSceneHuds(); return; }
+    state.commuteSpeed = next;
+    if (persist) { try { localStorage.setItem('da_commute_speed', String(next)); } catch {} }
+    syncSceneHuds();
+    setModuleParam('commute', 'commuteSpeed', next);
+    syncAmbientTargets(500);
+  }
+
+  function setWorkoutEnergy(level, { persist = true } = {}) {
+    const next = clampInt(level, 0, 2);
+    if (next === state.workoutEnergy) { syncSceneHuds(); return; }
+    state.workoutEnergy = next;
+    if (persist) { try { localStorage.setItem('da_workout_energy', String(next)); } catch {} }
+    syncSceneHuds();
+    setModuleParam('workout', 'workoutEnergy', next);
+  }
+
+  function setStudyAtmosphere(level, { persist = true } = {}) {
+    const next = clampInt(level, 0, 1);
+    if (next === state.studyAtm) { syncSceneHuds(); return; }
+    state.studyAtm = next;
+    if (persist) { try { localStorage.setItem('da_study_atm', String(next)); } catch {} }
+    syncSceneHuds();
+    setModuleParam('study', 'studyAtm', next);
+  }
+
+  function setStudyBreath(on, { persist = true } = {}) {
+    const next = !!on;
+    if (next === state.studyBreath) { syncSceneHuds(); return; }
+    state.studyBreath = next;
+    if (persist) { try { localStorage.setItem('da_study_breath', next ? '1' : '0'); } catch {} }
+    syncSceneHuds();
+    setModuleParam('study', 'studyBreath', next);
+  }
+
+  function bindRange(input, handler) {
+    if (!input) return;
+    input.addEventListener('input', handler);
+    input.addEventListener('change', handler);
+  }
+
   function bindHud() {
-    if (state.rainInput) {
-      const handler = () => setRainLevel(Number(state.rainInput.value), { fromUser: true });
-      state.rainInput.addEventListener('input', handler);
-      state.rainInput.addEventListener('change', handler);
+    bindRange(state.rainInput, () => setRainLevel(Number(state.rainInput.value), { fromUser: true }));
+    bindRange(state.commuteInput, () => setCommuteSpeed(Number(state.commuteInput.value)));
+    bindRange(state.workoutInput, () => setWorkoutEnergy(Number(state.workoutInput.value)));
+    bindRange(state.studyInput, () => setStudyAtmosphere(Number(state.studyInput.value)));
+    if (state.studyBreathBtn) {
+      state.studyBreathBtn.addEventListener('click', () => setStudyBreath(!state.studyBreath));
     }
-    syncRainHud();
+    syncSceneHuds();
   }
 
   // ── Ambient audio (local loops, gesture-gated) ──
-  function ambientFile(key) { return key === 'rainy' ? '/audio/rain-loop.wav' : '/audio/night-loop.wav'; }
+  const AMBIENT_FILES = {
+    rainy: '/audio/rain-loop.wav',
+    midnight: '/audio/night-loop.wav',
+    commute: '/audio/commute-loop.wav',
+    workout: '/audio/workout-loop.wav',
+    study: '/audio/study-loop.wav',
+  };
+  function ambientFile(key) { return AMBIENT_FILES[key] || ''; }
   function ambientTargetFor(key) {
     if (state.scene !== key) return 0;
     if (!state.interacted || state.muted || state.hidden) return 0;
     if (key === 'rainy') return RAIN_VOL[state.rainLevel];
-    return NIGHT_VOL;
+    if (key === 'midnight') return NIGHT_VOL;
+    if (key === 'commute') return COMMUTE_VOL[state.commuteSpeed];
+    if (key === 'workout') return WORKOUT_VOL;
+    if (key === 'study') return STUDY_VOL;
+    return 0;
   }
+  function ambientRateFor(key) { return key === 'commute' ? COMMUTE_RATE[state.commuteSpeed] : 1; }
   function ensureAmbient(key) {
     const a = state.ambient[key];
     if (a.el) return a;
@@ -460,19 +618,27 @@
       el.preload = 'auto';
       el.volume = 0;
       el.setAttribute('data-ambient', key);
+      if (key === 'commute') {
+        // 音调联动：关闭音高保持，让 playbackRate 真正改变音调
+        try { el.preservesPitch = false; el.mozPreservesPitch = false; el.webkitPreservesPitch = false; } catch {}
+      }
       a.el = el;
     } catch { a.el = null; }
     return a;
   }
   function syncAmbientTargets(dur = AMBIENT_MS) {
-    for (const key of ['rainy', 'midnight']) {
+    for (const key of SCENE_KEYS) {
       const a = state.ambient[key];
       const target = ambientTargetFor(key);
-      if (target === a.to && a.el) continue;
+      if (target === a.to && a.el) {
+        try { a.el.playbackRate = ambientRateFor(key); } catch {}
+        continue;
+      }
       if (!a.el && target === 0) { a.to = 0; continue; }
       if (target > 0) ensureAmbient(key);
       const el = a.el;
       if (!el) continue;
+      try { el.playbackRate = ambientRateFor(key); } catch {}
       a.from = a.cur;
       a.to = target;
       a.t0 = performance.now();
@@ -495,7 +661,7 @@
   function tickAmbient() {
     const now = performance.now();
     let active = false;
-    for (const key of ['rainy', 'midnight']) {
+    for (const key of SCENE_KEYS) {
       const a = state.ambient[key];
       const el = a.el;
       if (!el) continue;
@@ -525,17 +691,18 @@
     }
   }
   function pauseAllAmbient() {
-    for (const key of ['rainy', 'midnight']) {
+    for (const key of SCENE_KEYS) {
       const a = state.ambient[key];
       if (a.el && !a.el.paused) { try { a.el.pause(); } catch {} }
     }
   }
   function resumeAmbientIfNeeded() {
-    for (const key of ['rainy', 'midnight']) {
+    for (const key of SCENE_KEYS) {
       const target = ambientTargetFor(key);
       const a = state.ambient[key];
       if (target > 0) {
         ensureAmbient(key);
+        try { a.el.playbackRate = ambientRateFor(key); } catch {}
         if (a.el && a.el.paused) {
           a.wantPlay = true;
           try { const p = a.el.play(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch {}
@@ -550,7 +717,7 @@
     if (next === state.muted) return;
     state.muted = next;
     if (next) {
-      for (const key of ['rainy', 'midnight']) {
+      for (const key of SCENE_KEYS) {
         const a = state.ambient[key];
         if (!a.el) continue;
         a.from = a.cur; a.to = 0; a.t0 = performance.now(); a.dur = 400; a.wantPlay = false;
@@ -574,14 +741,14 @@
     state.hidden = !!document.hidden;
     if (state.hidden) {
       pauseAllAmbient();
-      for (const key of ['rainy', 'midnight']) {
+      for (const key of SCENE_KEYS) {
         const inst = entries[key].instance;
         if (inst) { try { inst.setPaused(true); } catch {} }
       }
     } else {
-      for (const key of ['rainy', 'midnight']) {
+      for (const key of SCENE_KEYS) {
         const inst = entries[key].instance;
-        if (inst) { try { inst.setPaused(false); } catch {} }
+        if (inst && key === state.scene) { try { inst.setPaused(false); } catch {} }
       }
       if (state.scene && state.interacted && !state.muted) resumeAmbientIfNeeded();
       else syncAmbientTargets();
@@ -589,7 +756,7 @@
   }
   function onReducedChange(e) {
     state.reduced = !!e.matches;
-    for (const key of ['rainy', 'midnight']) {
+    for (const key of SCENE_KEYS) {
       const inst = entries[key].instance;
       if (inst && typeof inst.setReduced === 'function') { try { inst.setReduced(state.reduced); } catch {} }
     }
@@ -608,7 +775,7 @@
 
   function init() {
     cacheDom();
-    if (!layers.rainy || !layers.midnight) return;
+    if (SCENE_KEYS.some((k) => !layers[k])) return;
     bindHud();
     bindObservers();
     window.addEventListener('pointerdown', onFirstGesture, true);
@@ -620,19 +787,32 @@
       if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onReducedChange);
       else if (typeof mq.addListener === 'function') mq.addListener(onReducedChange);
     }
-    applyPaletteToCss(null, body.dataset.scene === 'midnight' ? 'midnight' : null);
+    applyPaletteToCss(null, SCENE_KEYS.includes(body.dataset.scene) ? body.dataset.scene : null);
     syncScene(true);
+  }
+
+  function ambientState(key) {
+    const a = state.ambient[key];
+    return { cur: a.cur, to: a.to, paused: a.el ? a.el.paused : true, rate: a.el ? a.el.playbackRate : 1 };
   }
 
   window.SceneRenderer = {
     setTrack,
     setMuted,
     setRainLevel: (n) => setRainLevel(n, { fromUser: false }),
+    setCommuteSpeed: (n) => setCommuteSpeed(n),
+    setWorkoutEnergy: (n) => setWorkoutEnergy(n),
+    setStudyAtmosphere: (n) => setStudyAtmosphere(n),
+    setStudyBreath: (on) => setStudyBreath(on),
     refresh: () => syncScene(true),
     getState: () => ({
       scene: state.scene,
       desired: state.desired,
       rainLevel: state.rainLevel,
+      commuteSpeed: state.commuteSpeed,
+      workoutEnergy: state.workoutEnergy,
+      studyAtm: state.studyAtm,
+      studyBreath: state.studyBreath,
       muted: state.muted,
       interacted: state.interacted,
       hidden: state.hidden,
@@ -641,16 +821,10 @@
       visualReady: !!(state.visual && !state.visual.loading && state.visual.image),
       fallback: !!(state.visual && state.visual.fallback),
       palette: state.palette,
-      ambient: {
-        rainy: { cur: state.ambient.rainy.cur, to: state.ambient.rainy.to, paused: state.ambient.rainy.el ? state.ambient.rainy.el.paused : true },
-        midnight: { cur: state.ambient.midnight.cur, to: state.ambient.midnight.to, paused: state.ambient.midnight.el ? state.ambient.midnight.el.paused : true },
-      },
-      instances: {
-        rainy: !!entries.rainy.instance,
-        midnight: !!entries.midnight.instance,
-      },
-      ready: { rainy: layers.rainy?.dataset.ready || '', midnight: layers.midnight?.dataset.ready || '' },
-      fallbackReason: { rainy: layers.rainy?.dataset.fallback || '', midnight: layers.midnight?.dataset.fallback || '' },
+      ambient: Object.fromEntries(SCENE_KEYS.map((key) => [key, ambientState(key)])),
+      instances: Object.fromEntries(SCENE_KEYS.map((key) => [key, !!entries[key].instance])),
+      ready: Object.fromEntries(SCENE_KEYS.map((key) => [key, layers[key]?.dataset.ready || ''])),
+      fallbackReason: Object.fromEntries(SCENE_KEYS.map((key) => [key, layers[key]?.dataset.fallback || ''])),
     }),
   };
 

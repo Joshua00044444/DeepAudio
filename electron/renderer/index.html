@@ -13,15 +13,46 @@
 <div id="scene-stage" class="scene-stage" aria-hidden="true">
   <div class="scene-layer scene-layer-rainy" data-layer="rainy"></div>
   <div class="scene-layer scene-layer-midnight" data-layer="midnight"></div>
+  <div class="scene-layer scene-layer-commute" data-layer="commute"></div>
+  <div class="scene-layer scene-layer-workout" data-layer="workout"></div>
+  <div class="scene-layer scene-layer-study" data-layer="study"></div>
 </div>
 <!-- 雨天台雨量控制（仅 rainy 场景显示） -->
-<div id="scene-hud" class="scene-hud" role="group" aria-label="雨量" data-level="1">
+<div id="scene-hud" class="scene-hud" data-hud="rainy" role="group" aria-label="雨量" data-level="1">
   <div class="scene-hud-head">
     <span class="scene-hud-label">RAIN · 雨量</span>
     <output id="rain-intensity-label" for="rain-intensity">中雨</output>
   </div>
   <input id="rain-intensity" class="rain-range" type="range" min="0" max="2" step="1" value="1" aria-label="雨量档位" title="雨量：细雨 / 中雨 / 大雨">
   <div class="rain-ticks" aria-hidden="true"><span>细雨</span><span>中雨</span><span>大雨</span></div>
+</div>
+<!-- 通勤台车速（慢行/巡航/疾驰） -->
+<div id="scene-hud-commute" class="scene-hud scene-hud-light" data-hud="commute" role="group" aria-label="车速" data-level="1">
+  <div class="scene-hud-head">
+    <span class="scene-hud-label">SPEED · 车速</span>
+    <output id="commute-speed-label" for="commute-speed">巡航</output>
+  </div>
+  <input id="commute-speed" class="rain-range" type="range" min="0" max="2" step="1" value="1" aria-label="车速档位" title="车速：慢行 / 巡航 / 疾驰">
+  <div class="rain-ticks" aria-hidden="true"><span>慢行</span><span>巡航</span><span>疾驰</span></div>
+</div>
+<!-- 燃动台能量（热身/燃动/全开） -->
+<div id="scene-hud-workout" class="scene-hud" data-hud="workout" role="group" aria-label="能量" data-level="1">
+  <div class="scene-hud-head">
+    <span class="scene-hud-label">ENERGY · 能量</span>
+    <output id="workout-energy-label" for="workout-energy">燃动</output>
+  </div>
+  <input id="workout-energy" class="rain-range" type="range" min="0" max="2" step="1" value="1" aria-label="能量档位" title="能量：热身 / 燃动 / 全开">
+  <div class="rain-ticks" aria-hidden="true"><span>热身</span><span>燃动</span><span>全开</span></div>
+</div>
+<!-- 专注台氛围（近乎静默/标准）+ 边缘呼吸光晕开关 -->
+<div id="scene-hud-study" class="scene-hud" data-hud="study" role="group" aria-label="氛围" data-level="1">
+  <div class="scene-hud-head">
+    <span class="scene-hud-label">ATMOS · 氛围</span>
+    <output id="study-atmosphere-label" for="study-atmosphere">标准</output>
+  </div>
+  <input id="study-atmosphere" class="rain-range" type="range" min="0" max="1" step="1" value="1" aria-label="氛围档位" title="氛围：近乎静默 / 标准">
+  <div class="rain-ticks" aria-hidden="true"><span>近乎静默</span><span>标准</span></div>
+  <button id="study-breath-toggle" class="study-breath-toggle" type="button" aria-pressed="true" title="边缘呼吸光晕开关">◌ 边缘呼吸光晕</button>
 </div>
 
 <!-- SVG icon definitions -->
@@ -94,7 +125,7 @@
     <div class="boot-bottom">
       <span class="boot-led-line" id="boot-bottom-line"><i></i><b id="boot-bottom-state">STANDBY</b></span>
       <span class="boot-progress"><i id="boot-progress-bar"></i></span>
-      <span class="boot-code">REV 3.14.0</span>
+      <span class="boot-code">REV 3.15.0</span>
     </div>
   </div>
 </div>

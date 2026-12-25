@@ -15,10 +15,10 @@
 
   // 与 layer3-context/scene-presets.js 的 5 个场景 + default 保持一一对应
   const STATIONS = [
-    { key: 'commute',  num: 1, freq: 89.4,  name: '通勤台', desc: '节奏适中 · 耐听 · 适合放空或跟唱' },
+    { key: 'commute',  num: 1, freq: 88.1,  name: '通勤台', desc: '节奏适中 · 耐听 · 适合放空或跟唱' },
     { key: 'rainy',    num: 2, freq: 93.2,  name: '雨天台', desc: '抒情 · 后摇 · Lo-Fi · 爵士，与雨声相融' },
     { key: 'midnight', num: 3, freq: 97.8,  name: '深夜台', desc: '安静 · 情绪化 · 适合独处，避免嘈杂 EDM' },
-    { key: 'workout',  num: 4, freq: 101.6, name: '燃动台', desc: '高能量 · 强节奏 · BPM 偏高' },
+    { key: 'workout',  num: 4, freq: 101.7, name: '燃动台', desc: '高能量 · 强节奏 · BPM 偏高' },
     { key: 'study',    num: 5, freq: 105.8, name: '专注台', desc: '无人声 · 轻音乐 · 器乐为主，不易分心' },
     { key: 'default',  num: 0, freq: 88.0,  name: '自由台', desc: '不预设场景，按你的原话自由点播' },
   ];

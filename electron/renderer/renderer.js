@@ -166,6 +166,14 @@ function fadeOut(d = 420) {
 }
 function proxyUrl(u) { return u && !u.includes('/api/audio') ? `/api/audio?url=${encodeURIComponent(u)}` : u || ''; }
 
+// ★ v3.15: 向场景模块暴露当前音频图（燃动台 AnalyserNode 低频频谱联动）
+// 只读引用；场景自行创建 AnalyserNode 并在销毁时断开，避免持有额外连接。
+window.DeepAudioAudio = {
+  getContext: () => audioCtx,
+  getTap: () => muteGainNode,
+  isPlaying: () => !!(currentStatus && currentStatus.state === 'playing' && !audioPlayer.paused),
+};
+
 // ★ v3.10.4: 暂停/切歌的 400ms 延迟定时器统一管理，避免旧定时器覆盖新的播放/恢复指令
 let _pauseTimer = null;
 function clearPauseTimer() {

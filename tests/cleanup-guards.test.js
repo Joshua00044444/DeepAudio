@@ -107,7 +107,43 @@ describe('清理与文档校正守卫（v3.10.3）', () => {
     expect(doc).toMatch(/启动开机动画/);
     expect(doc).toMatch(/v3\.14\.0/);
     expect(doc).toMatch(/真实雨窗/);
+    expect(doc).toMatch(/v3\.15\.0/);
+    expect(doc).toMatch(/晨光车窗/);
     // v4.0.0（QQ 备选音源/云同步）已于 2026-12-24 由用户决定取消，不再要求排期
+  });
+
+  it('★ v3.15.0: 通勤/燃动/专注三套场景落地（晨光车窗 / 霓虹脉冲 / 深流自习室）', () => {
+    const html = read('electron/renderer/index.html');
+    const main = read('electron/main.js');
+    const renderer = read('electron/renderer/renderer.js');
+    const sceneRenderer = read('electron/renderer/scene-renderer.js');
+    const commute = read('electron/renderer/scenes/commute-scene.js');
+    const workout = read('electron/renderer/scenes/workout-scene.js');
+    const study = read('electron/renderer/scenes/study-scene.js');
+    for (const k of ['commute', 'workout', 'study']) {
+      expect(html).toMatch(new RegExp(`id="scene-hud-${k}"`));
+      expect(main).toMatch(new RegExp(`/scenes/${k}-scene\\.js`));
+      expect(main).toMatch(new RegExp(`/audio/${k}-loop\\.wav`));
+      expect(fs.existsSync(path.join(ROOT, `electron/renderer/audio/${k}-loop.wav`))).toBe(true);
+    }
+    expect(html).toMatch(/id="commute-speed"/);
+    expect(html).toMatch(/id="workout-energy"/);
+    expect(html).toMatch(/id="study-atmosphere"/);
+    expect(html).toMatch(/id="study-breath-toggle"/);
+    expect(renderer).toMatch(/window\.DeepAudioAudio/);
+    expect(sceneRenderer).toMatch(/commuteSpeed/);
+    expect(sceneRenderer).toMatch(/workoutEnergy/);
+    expect(sceneRenderer).toMatch(/studyBreath/);
+    expect(commute).toMatch(/commute-rays-overlay|commute-sweep/);
+    expect(sceneRenderer).toMatch(/preservesPitch/);
+    expect(workout).toMatch(/createAnalyser/);
+    expect(workout).toMatch(/0\.08/);
+    expect(workout).toMatch(/0\.4/);
+    expect(workout).toMatch(/disconnect\(analyser\)/);
+    expect(workout).toMatch(/uPulse/);
+    expect(study).toMatch(/snoise/);
+    expect(study).toMatch(/studyHalo|study-edge-halo/);
+    expect(study).toMatch(/saturate\(\.3\)|saturate\(0\.3\)/);
   });
 
   it('★ v3.14.0: Murmur 真实场景系统落地（SceneRenderer / 雨窗 / 星空 / 环境音 / 封面代理 / raindrop-fx）', () => {

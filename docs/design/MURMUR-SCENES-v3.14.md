@@ -110,5 +110,5 @@ raindrop-fx 关键参数：`backgroundBlurSteps: 2`、`mist: true`、`mistColor:
 
 - 新增：`electron/renderer/scene-renderer.js`、`electron/renderer/scenes/rain-scene.js`、`electron/renderer/scenes/midnight-scene.js`、`electron/renderer/scenes/galaxy-shader.js`、`electron/renderer/scenes.css`、`electron/renderer/audio/{rain,night}-loop.wav`
 - 修改：`electron/renderer/index.html`（scene-stage、scene-hud、scenes.css、scene-renderer.js）、`electron/renderer/renderer.js`（updateNowPlaying → setTrack）、`electron/renderer/console-ui.js`（setMuted → SceneRenderer.setMuted）、`electron/main.js`（/api/cover、静态/场景/音频/vendor 路由）、`package.json`/`package-lock.json`（raindrop-fx）、`tests/cleanup-guards.test.js`
-- 文档：本文件、`docs/handoffs/HANDOFF-2026-12-24-v3.14.0.md`、`README.md`、`docs/product/{REQUIREMENTS,UPDATE-LOOP}.md`、`docs/development/DEVELOPMENT.md`、`docs/design/UI-CONSOLE-REVIEW-v2.md`
+- 文档：本文件、`docs/handoffs/HANDOFF-2026-12-24-v3.15.0.md`、`README.md`、`docs/product/{REQUIREMENTS,UPDATE-LOOP}.md`、`docs/development/DEVELOPMENT.md`、`docs/design/UI-CONSOLE-REVIEW-v2.md`
 - 截图：`docs/screenshots/v314-scene-comparison.png`、`v314-rainy-window.png`、`v314-midnight-galaxy.png`、`v314-rainy-fallback.png`、`v314-midnight-fallback.png`
