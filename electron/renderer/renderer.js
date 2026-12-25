@@ -1408,9 +1408,20 @@ $('#btn-skip-login').addEventListener('click', () => {
 
 // 登录按钮（已登录时显示登录页）
 $('#btn-login').addEventListener('click', () => {
+  const ov = $('#login-overlay');
   $('#app').classList.add('hidden');
-  $('#login-overlay').classList.remove('hidden');
+  ov.classList.remove('hidden', 'boot-revealed');
   resetLoginUI();
+  // 手动打开登录页时给机壳一次入场动画；结束后移除类，避免切回时重播
+  ov.classList.remove('login-enter');
+  try { void ov.offsetWidth; } catch {}
+  ov.classList.add('login-enter');
+  const clearEnter = (e) => {
+    if (e && e.target !== ov.querySelector('.login-shell')) return;
+    ov.classList.remove('login-enter');
+    ov.removeEventListener('animationend', clearEnter);
+  };
+  ov.addEventListener('animationend', clearEnter);
 });
 
 // ---------------------------------------------------------------------------

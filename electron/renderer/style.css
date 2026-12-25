@@ -2870,8 +2870,9 @@ button:focus-visible, input:focus-visible, [role="slider"]:focus-visible {
     0 14px 28px rgba(46, 42, 32, .16),
     inset 0 1px 0 rgba(255, 255, 255, .96),
     inset 0 -2px 3px rgba(84, 78, 64, .18);
-  animation: modalUp .32s ease-out;
 }
+/* 仅由「点击登录/手动打开」触发入场；开机 reveal 使用 bootLoginIn，避免移除 boot-revealed 后基础动画重启造成二次闪烁 */
+#login-overlay.login-enter .login-shell { animation: modalUp .32s ease-out; }
 .login-shell .screw { width: 9px; height: 9px; }
 .login-shell .screw.s1 { top: 9px; left: 9px; }
 .login-shell .screw.s2 { top: 9px; right: 9px; }
@@ -3407,7 +3408,7 @@ button:focus-visible, input:focus-visible, [role="slider"]:focus-visible {
   100% { transform: scale(1.065); opacity: 0; filter: blur(10px); }
 }
 
-#login-overlay.boot-revealed .login-shell { animation: bootLoginIn .62s cubic-bezier(.22, 1, .36, 1) both; }
+#login-overlay.boot-revealed .login-shell { animation: bootLoginIn .56s cubic-bezier(.22, 1, .36, 1) both; }
 @keyframes bootLoginIn {
   0% { opacity: 0; transform: translateY(12px) scale(.975); filter: blur(5px); }
   100% { opacity: 1; transform: none; filter: none; }

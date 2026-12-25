@@ -124,7 +124,7 @@
     } else {
       app?.classList.add('hidden');
       login?.classList.remove('hidden');
-      login?.classList.remove('boot-revealed');
+      login?.classList.remove('boot-revealed', 'login-enter');
       try { void login.offsetWidth; } catch {}
       login?.classList.add('boot-revealed');
     }
@@ -133,7 +133,7 @@
     setTimeout(() => {
       overlay.classList.add('hidden');
       app?.classList.remove('app-enter');
-      login?.classList.remove('boot-revealed');
+      login?.classList.remove('boot-revealed', 'login-enter');
       try { window.dispatchEvent(new Event('resize')); } catch {}
       if (typeof cb === 'function') { try { cb(); } catch { /* ignore */ } }
     }, exitMs);
