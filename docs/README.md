@@ -1,6 +1,6 @@
 # DeepAudio 文档索引
 
-> 当前版本：**v3.12.1**（2026-12-24）
+> 当前版本：**v3.12.2**（2026-12-24）
 > 文档根目录已按「产品 / 开发 / 设计 / 交接 / 归档」分类。新文档请放入对应目录并在本索引登记。
 
 ## 目录结构
@@ -18,7 +18,7 @@ docs/
 │   ├── UI-REDESIGN-RESEARCH.md   # 界面风格调研（历史选型背景）
 │   └── UI-CONSOLE-REVIEW-v2.md   # v2 台面评审落地记录 + v2.2~v3.0 增量
 ├── handoffs/                 # 交接文档（按日期/版本）
-│   └── HANDOFF-2026-12-24-v3.12.1.md
+│   └── HANDOFF-2026-12-24-v3.12.2.md
 └── archive/                  # 历史方案/分析/旧交接（只读参考）
     ├── BUGFIX-PLAN.md
     ├── CLI-DEVELOPMENT-PLAN.md
@@ -32,7 +32,7 @@ docs/
 
 | 我想了解 / 要做什么 | 先看 |
 | --- | --- |
-| 当前版本做到哪了、下一步做什么 | [`handoffs/HANDOFF-2026-12-24-v3.12.1.md`](./handoffs/HANDOFF-2026-12-24-v3.12.1.md) |
+| 当前版本做到哪了、下一步做什么 | [`handoffs/HANDOFF-2026-12-24-v3.12.2.md`](./handoffs/HANDOFF-2026-12-24-v3.12.2.md) |
 | 版本演进史、架构、API、模块、测试 | [`development/DEVELOPMENT.md`](./development/DEVELOPMENT.md) |
 | 产品需求与路线图 | [`product/REQUIREMENTS.md`](./product/REQUIREMENTS.md) |
 | 每个迭代的规约与验证清单 | [`product/UPDATE-LOOP.md`](./product/UPDATE-LOOP.md) |

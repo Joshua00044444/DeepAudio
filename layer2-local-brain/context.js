@@ -128,7 +128,9 @@ function buildUserSlot(slots) {
     const lines = [`- 当前时间: ${nowText}`];
     if (slots.env.weather) {
       const w = slots.env.weather;
-      lines.push(`- 天气: ${w.city} ${w.weather} ${w.temperature}°C`);
+      if (w.available !== false && w.city && w.weather && Number.isFinite(Number(w.temperature))) {
+        lines.push(`- 天气: ${w.city} ${w.weather} ${w.temperature}°C`);
+      }
     }
     if (slots.env.calendar?.length > 0) lines.push(`- 日程: ${slots.env.calendar.length} 项`);
     parts.push(`## 当前环境\n${lines.join('\n')}`);
@@ -219,7 +221,12 @@ function buildUserSlot(slots) {
         `- 当前时间：${new Date(slots.env?.now || Date.now()).toLocaleTimeString('zh-CN')}`,
       ];
       if (ctx.last_liked) ctxLines.push(`- 用户最近点赞：${ctx.last_liked}`);
-      if (slots.env?.weather) ctxLines.push(`- 天气：${slots.env.weather.city} ${slots.env.weather.weather} ${slots.env.weather.temperature}°C`);
+      if (slots.env?.weather) {
+        const w = slots.env.weather;
+        if (w.available !== false && w.city && w.weather && Number.isFinite(Number(w.temperature))) {
+          ctxLines.push(`- 天气：${w.city} ${w.weather} ${w.temperature}°C`);
+        }
+      }
       lines.push(`## 会话上下文\n${ctxLines.join('\n')}`);
     }
     if (lines.length > 0) parts.push(lines.join('\n'));

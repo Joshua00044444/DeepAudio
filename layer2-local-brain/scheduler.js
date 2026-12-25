@@ -84,9 +84,9 @@ async function handleMorningBrief(_payload) {
     // 获取天气
     let weatherText = '';
     try {
-      const { getCurrentWeather } = await import('../layer1-external/voice/weather.js');
+      const { getCurrentWeather, isWeatherUsable } = await import('../layer1-external/voice/weather.js');
       const w = await getCurrentWeather();
-      weatherText = `${w.city} ${w.weather} ${w.temperature}°C`;
+      if (isWeatherUsable(w)) weatherText = `${w.city} ${w.weather} ${w.temperature}°C`;
     } catch {}
 
     const today = new Date().toLocaleDateString('zh-CN', { month:'long', day:'numeric', weekday:'long' });

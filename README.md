@@ -162,7 +162,7 @@ deepaudio/
 │   ├── product/               #   需求（REQUIREMENTS.md）与迭代规约（UPDATE-LOOP.md）
 │   ├── development/           #   开发文档（DEVELOPMENT.md）与登录指南（LOGIN-GUIDE.md）
 │   ├── design/                #   界面调研与台面评审记录
-│   ├── handoffs/              #   交接文档（当前：HANDOFF-2026-12-24-v3.12.1.md）
+│   ├── handoffs/              #   交接文档（当前：HANDOFF-2026-12-24-v3.12.2.md）
 │   └── archive/               #   历史方案/分析/旧交接
 ├── config/
 │   ├── secrets.json           # DeepSeek API Key（gitignore，不进仓库）
@@ -250,8 +250,9 @@ E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifac
 
 ## 版本
 
-当前版本：**v3.12.1**（2026-12-24）
+当前版本：**v3.12.2**（2026-12-24）
 
+- **v3.12.2** 天气定位修复 + 顶栏响应式修复：多源 IP 定位 + Open-Meteo 天气（不再出现「本地 未知 22°C」）；1021–1366px 窄桌面顶栏自动紧凑单行/两行，不再重叠截断
 - **v3.12.1** 面板收起/展开：主栏顶栏新增 ZCode 式「切换面板」按钮（侧栏图标 + 悬浮提示 `Ctrl+Alt+B`），收起左侧电台台面后节目手记占满整行；支持快捷键与状态记忆
 - **v3.12.0** 电台界面大改版：v2「触感模拟 Hi-Fi 电台台面 × 节目手记」、歌词屏与单键「词幕」（流式/台阶/族群）、静音、上一首/单曲循环/随机播放、进度拖动、场景频道浮层、顶栏胶囊统一（⚠️ 新界面自动化测试待补）
 - **v3.11.4** 体验补课：讲解长度三档（短/标/详）、流式 TTS 句子队列、playNow 播放中确认流
@@ -261,7 +262,7 @@ E2E 说明见 `tests/e2e/run-e2e.mjs`，截图证据输出到 `tests/e2e/artifac
 - **v3.11.0** 流式输出：DJ 播报首句 <1.5s 上屏，流式失败自动回退整包模式
 - **v3.10.5** 安全加固：回环绑定、音频代理白名单（SSRF）、注入转义、备份事务化、死代码清理
 
-详见 [`docs/development/DEVELOPMENT.md`](docs/development/DEVELOPMENT.md) 完整版本演进史，以及 [`docs/handoffs/HANDOFF-2026-12-24-v3.12.1.md`](docs/handoffs/HANDOFF-2026-12-24-v3.12.1.md) 最新交接与任务池；文档总索引见 [`docs/README.md`](docs/README.md)。
+详见 [`docs/development/DEVELOPMENT.md`](docs/development/DEVELOPMENT.md) 完整版本演进史，以及 [`docs/handoffs/HANDOFF-2026-12-24-v3.12.2.md`](docs/handoffs/HANDOFF-2026-12-24-v3.12.2.md) 最新交接与任务池；文档总索引见 [`docs/README.md`](docs/README.md)。
 
 ---
 
