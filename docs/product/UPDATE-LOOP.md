@@ -1,9 +1,9 @@
 # DeepAudio 更新迭代 Loop — v3.6 起的开发循环规约
 
-> 版本: v1.3（基于 v3.5.1 代码审查；迭代记录已更新至 v3.12.2，2026-12-24）
-> 日期: 2026-12-24
+> 版本: v1.4（基于 v3.5.1 代码审查；迭代记录已更新至 v3.12.3，2026-12-25）
+> 日期: 2026-12-25
 > 性质: 迭代开发循环规约 + 优先级 Backlog
-> 前置: `REQUIREMENTS.md`（需求）、`DEVELOPMENT.md`（版本演进史）；最新状态见 §7 迭代记录 #22
+> 前置: `REQUIREMENTS.md`（需求）、`DEVELOPMENT.md`（版本演进史）；最新状态见 §7 迭代记录 #23
 
 ---
 
@@ -114,13 +114,13 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 
 | 类别 | 命令/操作 | 预期 |
 |------|-----------|------|
-| 单测 | `npm run test:run` | 14 文件 / 81 用例全绿（含流式、场景、统计、安全、守卫；**v3.12.0–v3.12.2 歌词/新界面/面板收起/天气定位未覆盖**） |
+| 单测 | `npm run test:run` | 14 文件 / 81 用例全绿（含流式、场景、统计、安全、守卫；**v3.12.0–v3.12.3 歌词/新界面/面板收起/天气定位/登录过渡未覆盖**） |
 | E2E | `npm run test:e2e` | 20 个用例全绿（自动启停服务、真实点击、截图、ASR fake mic；跑前确保 21370 空闲） |
 | E2E v3 | `npm run test:e2e:v3` | 9 个用例全绿（假登录 + 种子数据，无需真实账号/API Key） |
 | GUI 冒烟 | `npm start` → `curl localhost:21370/api/status` | HTTP 200 + JSON |
 | 登录/同步 | GUI 登录 → 同步 → `/api/songs?limit=5` | 返回歌曲且 uid 隔离 |
 | 推荐链路 | GUI 输入"来点 Lo-Fi" | 1-3s 出 DJ 播报 + 3 张卡片；▶ 可播放 |
-| 界面走查（v3.12.0 起） | 词幕菜单/滚轮/键盘、三歌词模式、拖动 seek、上一首/循环/随机、静音、频道浮层、顶栏 1440–1020 多档宽度、面板收起/快捷键/刷新记忆/跳转展开 | 交互与布局符合设计记录；0 重叠 0 溢出；控制台无 pageerror |
+| 界面走查（v3.12.0 起） | 词幕菜单/滚轮/键盘、三歌词模式、拖动 seek、上一首/循环/随机、静音、频道浮层、顶栏 1440–1020 多档宽度、面板收起/快捷键/刷新记忆/跳转展开、登录界面 busy/ok/error 状态与入场过渡（TUNING→ON AIR→停顿 300ms→退场→主界面） | 交互与布局符合设计记录；0 重叠 0 溢出；过渡时间线 hold≈734/exit≈1021/end≈1704ms；控制台无 pageerror |
 | 天气 | `curl localhost:21370/api/weather` | 返回真实城市/天气/温度（如 `江苏 南京 晴 7°C`）；失败时 `available:false` 不伪造温度 |
 | 播放 | GUI ▶ / ⏮ / 循环 / 随机 | 正常出声、可 skip/pause/previous/replay |
 | 回归守卫 | 游客模式（跳过登录）切账号 | 数据不串扰；文档/死代码/密钥守卫通过 |
@@ -174,11 +174,12 @@ REQUIREMENTS §0.3 旧规划中的 "v3.4/v3.5 未来项" 编号已被实际发�
 | #20 | v3.12.0 | 电台界面大改版（electro/renderer） | 文档分类整理 + 开发者文档补齐；落地 v2「触感模拟 Hi-Fi 电台台面 × 节目手记」：双栏始终同时展示、ON AIR 三态、旋钮/机械开关/静音、场景频道浮层、顶栏胶囊统一；示波器→LRC 歌词屏（流式/台阶/族群共享引擎、单键「词幕」契约、点击/拖拽 seek、credit/间奏/reduced-motion）；进度拖动、上一首、单曲循环、随机播放（推荐批次优先）；后端 `GET /api/lyric` + `getLyric` 缓存、`player.previous/replay` | `npm run test:run` 81/81、`test:e2e:v3` 9/9、`test:e2e` 20/20；手动 Puppeteer 走查通过；**新增界面/歌词引擎自动化测试未补齐（列入 v3.12.x）** |
 | #21 | v3.12.1 | 左侧台面收起/展开（ZCode 式切换面板） | 顶栏 `#btn-toggle-console`（侧栏图标 + 悬浮提示 `切换面板 Ctrl+Alt+B`）；点击/`Ctrl+Alt+B` 切换 `#app.console-collapsed`；`da_console_collapsed` 持久化；收起时手记占满整行、关闭菜单、450ms hover guard 防误触频道浮层；`jumpToSection('console')` 先展开再定位；同步 `aria-expanded`/`aria-label` | 手动 Puppeteer：1440/1280/1100/1020 无溢出；展开→收起→刷新保持→快捷键展开→跳转展开全通过；控制台 0 error；`test:run` 81/81、`test:e2e:v3` 9/9、`test:e2e` 20/20 回归通过 |
 | #22 | v3.12.2 | 天气定位修复 + 顶栏响应式修复 | `weather.js` 改用 `fetch`：ip-api（中文省市+经纬度）+ myip.ipip.net（省市）+ ipwho.is 兜底；Open-Meteo 当前天气（WMO 码转中文）；wttr.in 最后兜底；失败返回 `available:false`/`temperature:null` 不再伪造 22°C；新增 `weatherCodeToZh`/`isWeatherUsable`；`scheduler.js`/`context.js` 仅输出可用天气。`style.css` 新增顶栏响应式：≥1440 单行（搜索 160）/1340–1439 紧凑单行/≤1339 两行（不隐藏入口）/收起态 1021–1439 单行 | `/api/weather` 实测 `江苏 南京 晴 7°C`；顶栏 1440/1439/1366/1340/1339/1280/1260/1200/1150/1101/1100/1060/1024/1020 扫描全部 0 重叠/0 溢出，收起态 1280/1200/1100/1024 单行无重叠；`test:run` 81/81、`test:e2e:v3` 9/9、`test:e2e` 20/20 全绿 |
+| #23 | v3.12.3 | 登录界面重做 + 登录成功入场动画 | `#login-overlay` 重做为双栏电台机壳：左侧格栅 + 橙色 Logo + 石板显示窗（READY/FM 88.0/TUNE IN/刻度指针），右侧三步引导 + 状态条 LED（idle/busy/ok/error）+ 机械 START 键 + 文字跳过链接；去 emoji、保留原 ids/轮询/取消流程；`runLoginEnterTransition()` 统一轮询成功/SSE `login-done`（防重入）：TUNING 扫频/扫描线 → ON AIR（LED 绿）→ 静止停顿 300ms → 机壳放大模糊淡出 + 台面/手记分层滑入；reduced-motion 压缩；CDP screencast + ffmpeg 产出演示视频 | 模拟登录状态流转与过渡时间线（hold≈734ms / exit≈1021ms / end≈1704ms）通过；`node --check renderer.js`；演示视频 1440×900 / 30fps / 6.5s（`docs/screenshots/login-enter-transition.mp4`）；`test:run` 81/81、`test:e2e:v3` 9/9、`test:e2e` 20/20（首次 18/20 为已知 TTS idle 偶发超时，重跑 20/20）；新增自动化测试待补 |
 
 **下一迭代排期**（对应 REQUIREMENTS §0.3）：
 
-- **v3.12.x（优先）**：补歌词引擎单测 + 新界面/面板收起/天气工具函数与顶栏布局 E2E/自动化断言 + 窄屏走查 + 修复已知界面细节（见交接文档 §4）。
-- **后续任务池**（用户 2026-12-24 指定）：启动动画 → 悬浮窗小界面 → 网易云登录界面改版 → 移动端适配（详见 `docs/handoffs/HANDOFF-2026-12-24-v3.12.2.md` §5）。
+- **v3.12.x（优先）**：补歌词引擎单测 + 新界面/面板收起/天气工具函数/登录过渡与顶栏布局 E2E/自动化断言 + 窄屏走查 + 修复已知界面细节（见交接文档 §4）。
+- **后续任务池**（用户 2026-12-24 指定）：启动动画 → 悬浮窗小界面 → ~~网易云登录界面改版~~（v3.12.3 已完成主体）→ 移动端适配（详见 `docs/handoffs/HANDOFF-2026-12-24-v3.12.3.md` §5）。
 - ~~**v4.0.0（2027-01-15）**：QQ 音乐等外部备选音源 Provider + 跨设备云同步~~（❌ 2026-12-24 用户决定取消，后续任务待定）
 
 > 工程保障：已新增 `.github/workflows/ci.yml`（push/PR 自动跑单测；`workflow_dispatch` 可选 E2E，需配置 `DEEPSEEK_SECRETS_JSON` 与 `E2E_STATE_DB_B64` secrets，并上传 E2E 截图）。

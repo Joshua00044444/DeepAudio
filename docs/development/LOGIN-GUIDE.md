@@ -1,5 +1,7 @@
 # DeepAudio 网易云登录指南 (v3.0 Puppeteer 自动登录)
 
+> 📎 **UI 说明（v3.12.3）**：登录遮罩 `#login-overlay` 已重做为 v2「电台开机 / 连接网易云」双栏机壳，登录成功后增加 `TUNING → ON AIR → 停顿 → 主界面入场` 过渡；登录流程（`/api/login/web/start` → 轮询 → `login-done` SSE）与接口未变。本文档仍以流程/故障排查为主。
+
 ## 🎯 登录方案
 
 DeepAudio 使用 **Puppeteer 自动登录** 方案，通过系统浏览器打开网易云官方登录页，登录成功后自动读取 Cookie，完全规避 API 接口的风控限制，**全程零手动操作**。

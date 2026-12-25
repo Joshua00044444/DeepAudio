@@ -364,8 +364,8 @@ sse.addEventListener('login-done', (e) => {
   if (success) {
     isLoggedIn = true;
     setLoggedIn(nickname || '用户', avatarUrl);
-    $('#login-overlay').classList.add('hidden');
-    $('#app').classList.remove('hidden');
+    // ★ v3.12.3: 登录成功后播「电台开机」过渡动画（与轮询成功共用，内部防重入）
+    runLoginEnterTransition(nickname || '用户');
     setTimeout(() => syncData(), 800);
   } else if (error === 'logout' || error === 'cache_cleared') {
     // 后端触发的退出/清除 → 已经在 setLoggedOut 处理
@@ -895,24 +895,107 @@ async function syncData() {
 // Login
 // ---------------------------------------------------------------------------
 let loginSessionId = null, loginPollTimer = null;
+let loginTransitioning = false;
+
+/**
+ * ★ v3.12.3: 登录成功 → 进入主界面「电台开机」过渡
+ * TUNING（刻度扫频/扫描线）→ ON AIR → 登录机壳淡出 → 台面与手记分批入场
+ * 轮询成功与 SSE login-done 可能先后到达，用 loginTransitioning 防重入。
+ */
+function runLoginEnterTransition(nickname = '用户') {
+  if (loginTransitioning) return;
+  const overlay = $('#login-overlay');
+  const app = $('#app');
+  if (!overlay || !app) return;
+  // 已经在主界面（例如误触发）则直接跳过
+  if (app.classList.contains('hidden') === false && overlay.classList.contains('hidden')) return;
+  loginTransitioning = true;
+
+  const reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const powerMs = reduced ? 100 : 720;
+  const onairMs = reduced ? 30 : 380;
+  // ★ 节奏：ON AIR 亮起后停顿一拍（约 300ms）再让机壳退场，给「开机确认」留一个停顿
+  const holdMs = reduced ? 40 : 300;
+  const exitMs = reduced ? 80 : 620;
+
+  setLoginStatus(`登录成功！欢迎 ${nickname}`, 'ok');
+  // 进入开机过渡时收起等待态/取消键，避免与成功状态同屏
+  $('#web-login-progress')?.classList.add('hidden');
+  $('#btn-cancel-web-login')?.classList.add('hidden');
+  const displayState = $('#login-display-state');
+  const displayChip = $('#login-display-chip');
+  const brandState = $('#login-brand-state');
+  const ledLine = $('#login-led-line');
+
+  overlay.classList.remove('login-exit');
+  overlay.classList.add('login-powering');
+  if (displayState) displayState.textContent = 'TUNING';
+
+  setTimeout(() => {
+    if (displayState) displayState.textContent = 'ON AIR';
+    displayChip?.classList.add('is-onair');
+    if (brandState) brandState.textContent = 'ON AIR';
+    ledLine?.classList.add('is-onair');
+  }, onairMs);
+
+  // 扫频动画收束后进入短暂静止的 ON AIR 停顿拍
+  setTimeout(() => {
+    overlay.classList.add('login-hold');
+  }, powerMs);
+
+  setTimeout(() => {
+    addChat('dj', `欢迎回来，${nickname}！`);
+    app.classList.remove('hidden');
+    app.classList.add('app-enter');
+    try { syncPanelsTop(); } catch {}
+    overlay.classList.add('login-exit');
+
+    setTimeout(() => {
+      overlay.classList.add('hidden');
+      overlay.classList.remove('login-powering', 'login-hold', 'login-exit');
+      app.classList.remove('app-enter');
+      if (displayState) displayState.textContent = 'READY';
+      displayChip?.classList.remove('is-onair');
+      if (brandState) brandState.textContent = 'STANDBY';
+      ledLine?.classList.remove('is-onair');
+      resetLoginUI();
+      setLoginStatus('等待连接', 'idle');
+      loginTransitioning = false;
+      try { window.dispatchEvent(new Event('resize')); } catch {}
+    }, exitMs + 20);
+  }, powerMs + holdMs);
+}
+
+function setLoginBtnLabel(text) {
+  const btn = $('#btn-open-web-login');
+  if (!btn) return;
+  const label = btn.querySelector('.pbtn-label');
+  if (label) label.textContent = text;
+  else btn.textContent = text;
+}
+
+function setLoginStatus(text, state = 'idle') {
+  const el = $('#web-login-status');
+  if (el) el.textContent = text;
+  const strip = el?.closest('.login-status-strip');
+  if (strip) strip.dataset.state = state;
+}
 
 $('#btn-open-web-login').addEventListener('click', async () => {
   const btn = $('#btn-open-web-login');
-  btn.disabled = true; btn.textContent = '⏳ 启动中...';
+  btn.disabled = true; setLoginBtnLabel('启动中…');
   try {
     const r = await api('/api/login/web/start', {});
     if (!r.success) throw new Error(r.error);
     loginSessionId = r.sessionId;
-    btn.textContent = '⏳ 等待登录...'; btn.classList.add('hidden');
+    setLoginBtnLabel('等待登录…'); btn.classList.add('hidden');
     $('#web-login-progress').classList.remove('hidden');
     $('#btn-cancel-web-login').classList.remove('hidden');
-    $('#web-login-status').textContent = '🌐 浏览器已打开，请完成登录';
-    $('#web-login-status').style.color = '#1F6F45';
+    setLoginStatus('浏览器已打开，请在官方页面完成登录', 'busy');
     startLoginPoll();
   } catch (err) {
-    $('#web-login-status').textContent = '✗ ' + (err.message || '启动失败');
-    $('#web-login-status').style.color = '#B3261E';
-    btn.disabled = false; btn.textContent = '🔐 打开网易云音乐登录';
+    setLoginStatus('启动失败：' + (err.message || '未知错误'), 'error');
+    btn.disabled = false; setLoginBtnLabel('打开网易云音乐登录');
   }
 });
 
@@ -924,21 +1007,15 @@ function startLoginPoll() {
       const r = await api(`/api/login/web/status?sessionId=${encodeURIComponent(loginSessionId)}`);
       if (r.status === 'success') {
         clearInterval(loginPollTimer);
-        $('#web-login-status').textContent = `✓ 登录成功！欢迎 ${r.nickname || ''}`;
         isLoggedIn = true;
         updateUserProfile(r.nickname, r.avatarUrl);
-        setTimeout(() => {
-          $('#login-overlay').classList.add('hidden');
-          $('#app').classList.remove('hidden');
-          resetLoginUI();
-          addChat('dj', `欢迎回来，${r.nickname || '用户'}！`);
-          // 不再直接 syncData()：由 login-done SSE 统一触发一次，避免重复同步
-        }, 800);
+        // ★ v3.12.3: 走统一「电台开机」过渡（SSE login-done 若先到会先启动，此处自动防重入）
+        runLoginEnterTransition(r.nickname || '用户');
+        // 不再直接 syncData()：由 login-done SSE 统一触发一次，避免重复同步
         loginSessionId = null;
       } else if (['cancelled','timeout','error'].includes(r.status)) {
         clearInterval(loginPollTimer);
-        $('#web-login-status').textContent = '✗ ' + (r.error || r.status);
-        $('#web-login-status').style.color = '#B3261E';
+        setLoginStatus('登录失败：' + (r.error || r.status), 'error');
         resetLoginUI(); loginSessionId = null;
       }
     } catch {}
@@ -947,7 +1024,7 @@ function startLoginPoll() {
 
 function resetLoginUI() {
   const btn = $('#btn-open-web-login');
-  btn.disabled = false; btn.textContent = '🔐 打开网易云音乐登录'; btn.classList.remove('hidden');
+  btn.disabled = false; setLoginBtnLabel('打开网易云音乐登录'); btn.classList.remove('hidden');
   $('#web-login-progress').classList.add('hidden');
   $('#btn-cancel-web-login').classList.add('hidden');
 }
@@ -960,7 +1037,7 @@ $('#btn-cancel-web-login').addEventListener('click', async () => {
   if (loginSessionId) await api('/api/login/web/cancel', { sessionId: loginSessionId });
   if (loginPollTimer) { clearInterval(loginPollTimer); loginPollTimer = null; }
   loginSessionId = null;
-  $('#web-login-status').textContent = '✗ 已取消'; $('#web-login-status').style.color = '#B3261E';
+  setLoginStatus('已取消登录', 'error');
   resetLoginUI();
 });
 
